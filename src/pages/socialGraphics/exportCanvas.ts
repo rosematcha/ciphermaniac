@@ -7,11 +7,15 @@
  */
 import { interEmbedCss } from '../../utils/fontEmbed';
 
-/** Resolves once every image on the canvas has loaded or failed, so no thumbnail is caught half-decoded. */
+/**
+ * Resolves once every image on the canvas has loaded or failed, so no thumbnail
+ * is caught half-decoded. A complete image has already done one or the other,
+ * and its events will not fire again.
+ */
 function imagesSettled(node: HTMLElement): Promise<unknown> {
   return Promise.all(
     Array.from(node.querySelectorAll('img')).map(img =>
-      img.complete && img.naturalWidth > 0
+      img.complete
         ? Promise.resolve()
         : new Promise<void>(resolve => {
             img.addEventListener('load', () => resolve(), { once: true });
