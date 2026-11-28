@@ -1513,8 +1513,8 @@ test('the export inlines card art at the size it is drawn, not the size of its f
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'tap-to-place, on the phone project');
   // The rasteriser inlines every image into one SVG the phone has to decode,
-  // and a vintage card is a 180 KB file drawn 46px wide. A full Formats board
-  // put 7 MB into that SVG and took an Android phone down with it.
+  // and a vintage card is a 180 KB file drawn 46px wide. A Formats board put
+  // 5 MB into that SVG, and an Android phone went down exporting one.
   const heavy = `<svg xmlns="http://www.w3.org/2000/svg" width="460" height="644"><!--${'x'.repeat(100_000)}--><rect width="460" height="644" fill="#c33"/></svg>`;
   await page.route('**/thumbnails/**', route =>
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: heavy })
@@ -1526,8 +1526,13 @@ test('the export inlines card art at the size it is drawn, not the size of its f
         return src.get!.call(this) as string;
       },
       set(value: string) {
-        if (value.startsWith('data:image/svg+xml')) {
-          (window as unknown as { exportSvg: number }).exportSvg = value.length;
+        // The export, not the cards: those are SVG here too, and pass through
+        // image elements of their own while they are inlined.
+        const text = value.startsWith('data:image/svg+xml')
+          ? decodeURIComponent(value.slice(value.indexOf(',') + 1))
+          : '';
+        if (text.includes('<foreignObject')) {
+          (window as unknown as { exportSvg: string }).exportSvg = text;
         }
         src.set!.call(this, value);
       }
@@ -1541,9 +1546,13 @@ test('the export inlines card art at the size it is drawn, not the size of its f
   await expect(page.locator('.tl-board .card-stack-slot img[data-loaded]')).toHaveCount(12);
 
   await page.locator('.tl-dockbar .tl-btn.primary').tap();
-  const size = await page.waitForFunction(() => (window as unknown as { exportSvg?: number }).exportSvg);
-  // Twelve cards at full size would inline 1.6 MB of art alone.
-  expect(await size.jsonValue()).toBeLessThan(800_000);
+  const svg = await page.waitForFunction(() => (window as unknown as { exportSvg?: string }).exportSvg);
+  // The images alone, not the whole SVG: its embedded fonts and inline styles
+  // run to a megabyte on their own and are not what this is about.
+  const images = [...((await svg.jsonValue()) as string).matchAll(/src="(data:image\/[^"]*)"/g)].map(m => m[1]!.length);
+  expect(images).toHaveLength(12);
+  // A card at full size inlines 133 KB; drawn size is about 1 KB.
+  expect(Math.max(...images)).toBeLessThan(20_000);
 });
 
 test('on a phone quick rank empties the pile one archetype at a time @mobile', async ({ page }, testInfo) => {
