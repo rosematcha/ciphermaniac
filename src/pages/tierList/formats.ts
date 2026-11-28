@@ -20,7 +20,8 @@ interface RankedFormat {
 
 const FORMATS: readonly RankedFormat[] = [
   { id: 'standard', label: 'Standard', cards: ['TWM/130', 'MEG/104', 'PRE/037'] },
-  { id: 'expanded', label: 'Expanded', cards: ['SIT/136', 'PGO/055', 'CRE/075'] },
+  { id: 'expanded', label: 'Expanded (BLW+)', cards: ['SIT/136', 'CRE/075', 'SSP/036'] },
+  { id: 'expanded-sum', label: 'Expanded (SUM+)', cards: ['UPR/100', 'DAA/117', 'TWM/077'] },
   { id: 'base-fossil', label: 'Base-Fossil', cards: ['JU/038', 'BS/002', 'BS/007'] },
   { id: 'base-rocket', label: 'Base-Rocket', cards: ['WP/003', 'JU/005', 'FO/013'] },
   { id: '2004', label: '2004', cards: ['DR/096', 'MA/009', 'RS/003'] },
@@ -41,9 +42,12 @@ const FORMATS: readonly RankedFormat[] = [
   { id: '2018', label: '2018', cards: ['CES/109', 'FLI/077', 'FLI/073'] },
   { id: 'sum-lot', label: 'SUM-LOT', cards: ['SLG/053', 'FLI/051', 'LOT/052'] },
   { id: 'sum-unb', label: 'SUM-UNB', cards: ['UNB/020', 'TEU/033', 'TEU/040'] },
+  { id: 'teu-viv', label: 'TEU-VIV', cards: ['TEU/033', 'UNB/032', 'DAA/034'] },
   { id: 'teu-evs', label: 'TEU-EVS', cards: ['CEC/156', 'SSH/138', 'BST/088'] },
   { id: 'ssh-sit', label: 'SSH-SIT', cards: ['SIT/139', 'LOR/079', 'FST/185'] },
+  { id: 'ssh-crz', label: 'SSH-CRZ', cards: ['BRS/123', 'ASR/040', 'SSH/058'] },
   { id: 'efg', label: 'EFG', cards: ['LOR/131', 'OBF/125', 'FST/114'] },
+  { id: 'brs-pre', label: 'BRS-PRE', cards: ['SVI/081', 'SSP/130', 'SIT/147'] },
   { id: 'svi-asc', label: 'SVI-ASC', cards: ['SVI/086', 'PAR/139', 'TWM/130'] },
   { id: 'glc', label: 'GLC', cards: ['SCR/118', 'SIT/068', 'SSH/056'] },
   { id: 'eternal', label: 'Eternal', cards: ['BRS/123', 'FLI/024', 'SCR/128'] },
