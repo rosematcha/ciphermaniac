@@ -1,0 +1,60 @@
+import { type JSX, onCleanup, onMount } from 'solid-js';
+import { Portal } from 'solid-js/web';
+import { keepTabIn } from '../../lib/focusTrap';
+
+/** Matches the stylesheet's phone breakpoint, where the card dialog is a bottom sheet. */
+export const PHONE_QUERY = '(max-width: 640px)';
+
+/** Puts focus back on the pick control with this `data-pick` key, or on the open tab if it's gone or closed. */
+export function returnFocus(pickKey: string): void {
+  // Boards redraw their rows as prices move, so find the control by its key rather than the element.
+  const back = document.querySelector<HTMLElement>(`[data-pick="${pickKey}"]:not(:disabled, [aria-disabled='true'])`);
+  (back ?? document.querySelector<HTMLElement>('.dr-tabs [role="tab"][aria-selected="true"]'))?.focus();
+}
+
+interface SheetProps {
+  /** The `data-pick` key of the tile that opened it, to hand focus back to on close. */
+  pickKey: string;
+  onClose: () => void;
+  /** The field to focus on desktop (on a phone that would raise the keyboard, so the dialog takes focus instead). */
+  field: () => HTMLElement | undefined;
+  children: JSX.Element;
+}
+
+/**
+ * The card pick's frame: a centered dialog on desktop and a bottom sheet on
+ * phones, in its own layer over an inert page with a dimmed backdrop that
+ * closes it. Tab stays inside, Escape closes it, and focus goes back to the
+ * tile that opened it.
+ */
+export function Sheet(props: SheetProps) {
+  let root: HTMLDivElement | undefined;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      props.onClose();
+    } else if (root) {
+      keepTabIn(root, e);
+    }
+  };
+  onMount(() => {
+    document.documentElement.classList.add('dr-sheet-open');
+    document.getElementById('root')?.setAttribute('inert', '');
+    document.addEventListener('keydown', onKey);
+    queueMicrotask(() => (window.matchMedia(PHONE_QUERY).matches ? root : props.field())?.focus());
+  });
+  onCleanup(() => {
+    document.documentElement.classList.remove('dr-sheet-open');
+    document.getElementById('root')?.removeAttribute('inert');
+    document.removeEventListener('keydown', onKey);
+    returnFocus(props.pickKey);
+  });
+
+  return (
+    <Portal>
+      <div class='dr-scrim' aria-hidden='true' onClick={() => props.onClose()} />
+      <div ref={root} tabindex='-1' class='dr-dialog' role='dialog' aria-modal='true' aria-label='Your pick'>
+        {props.children}
+      </div>
+    </Portal>
+  );
+}

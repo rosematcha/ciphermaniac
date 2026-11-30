@@ -1,0 +1,767 @@
+/* Draft (/tools/draft): the play-money prototype. Tokens only; one marigold fill per
+   view (Place pick while a pick is open, or the house offer's Take it). */
+
+/* Everything but the card grid keeps to a readable column. */
+.dr-narrow {
+  max-width: 780px;
+  margin-inline: auto;
+}
+
+/* ---------- Head: event, where it stands with the replay controls, the wallet ---------- */
+.dr-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'title title points' 'status replay offer';
+  align-items: center;
+  gap: 4px var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.dr-event {
+  grid-area: title;
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.dr-status {
+  grid-area: status;
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--muted);
+}
+.dr-replay {
+  grid-area: replay;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.dr-replay .btn,
+.dr-offer-toggle {
+  padding: 5px 10px;
+}
+.dr-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-base);
+}
+.dr-balance {
+  grid-area: points;
+  justify-self: end;
+  margin: 0;
+  white-space: nowrap;
+  font-size: var(--text-base);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dr-balance b {
+  font-size: var(--text-lg);
+  color: var(--fg);
+}
+
+/* Tabs keep a 44px target on phones (DESIGN.md), the hit area growing into the gap. */
+.dr-tabs {
+  margin-bottom: var(--space-4);
+}
+.dr-tabs [role='tab'] {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* A board's state, with what it settles on in a tooltip. */
+.dr-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+}
+.dr-bar b {
+  font-weight: 600;
+}
+.dr-empty {
+  margin: var(--space-4) auto;
+  color: var(--muted);
+  font-size: var(--text-body);
+}
+
+/* ---------- Winner board ---------- */
+.dr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+.dr-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 3.5em 2.5em 5.5em;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: 4px 14px;
+}
+.dr-list.is-closed .dr-row {
+  grid-template-columns: auto minmax(0, 1fr) 3.5em 2.5em 3em;
+}
+.dr-row:nth-child(even of .dr-row),
+.dr-match:nth-child(even of .dr-match),
+.dr-table .data tbody tr:nth-child(even of :not(.dr-strip)) {
+  background: var(--zebra);
+}
+.dr-name {
+  display: grid;
+  font-size: var(--text-base);
+  font-weight: 600;
+  min-width: 0;
+}
+.dr-held {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--accent-ink);
+}
+.dr-chance {
+  text-align: right;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dr-chg {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dr-chg.up {
+  color: var(--positive);
+}
+.dr-chg.down {
+  color: var(--negative);
+}
+.dr-row.is-won .dr-name {
+  color: var(--accent-ink);
+}
+.dr-tag {
+  justify-self: end;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+/* A pick button: bordered; open shows an ink edge, not a fill, so Place pick
+   stays the one marigold control. Pressing it again closes the pick. */
+.dr-buy {
+  min-width: 4.5em;
+  min-height: 40px;
+  padding: 0 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ms-fast) var(--ease-base);
+}
+.dr-buy:hover {
+  background: var(--row-hover);
+}
+.dr-buy[aria-expanded='true'] {
+  background: var(--surface-2);
+  border-color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--fg);
+}
+
+/* ---------- The pick strip, opened under its row ---------- */
+.dr-row.is-sel,
+.dr-match.is-sel,
+.dr-table .data tbody tr.is-sel,
+.dr-strip {
+  background: var(--surface-2);
+}
+.dr-strip {
+  padding: var(--space-3) 14px;
+}
+.dr-table .data td.dr-strip-cell {
+  height: auto;
+  padding: var(--space-3) 12px;
+}
+/* Doubled so it beats the shared form's gap, defined below. */
+.dr-slip-form.dr-strip-form {
+  grid-template-columns: minmax(0, 1fr) 170px auto;
+  align-items: center;
+  gap: 0 var(--space-5);
+}
+.dr-strip-stake {
+  display: grid;
+  gap: 6px;
+}
+.dr-strip-stake .dr-slip-stake {
+  justify-content: flex-start;
+  gap: var(--space-3);
+}
+.dr-strip-figs {
+  display: grid;
+  gap: 4px;
+}
+.dr-strip-form .dr-slip-note {
+  grid-column: 1 / -1;
+  order: 1;
+}
+/* Spaced by margin, not a row gap, so an empty note leaves the strip's padding even. */
+.dr-strip-form .dr-slip-note:not(:empty) {
+  margin-top: var(--space-2);
+}
+.dr-strip-form .dr-slip-actions {
+  justify-content: flex-end;
+}
+.dr-strip-form .dr-slip-place {
+  flex: none;
+  padding-inline: 18px;
+}
+.dr-strip .dr-slip-full {
+  justify-self: start;
+  padding-inline: 18px;
+}
+
+/* ---------- Card picks: the /cards art grid ---------- */
+.dr-card-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+.dr-card-search {
+  flex: 1;
+  min-width: 12em;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-base);
+}
+.dr-card-search:focus-visible {
+  outline: none;
+  border-color: var(--fg);
+  box-shadow: var(--focus-ring);
+}
+.dr-tile {
+  align-content: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dr-tile .card-tile-card {
+  display: block;
+}
+.dr-tile[aria-disabled='true'] {
+  cursor: default;
+  transform: none;
+}
+/* The usage bar on the left and what a hit pays on the right, matched in height. */
+.dr-tile-overlay {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px;
+}
+.dr-tile-usage {
+  flex: 1 1 auto;
+  max-width: 62%;
+  height: 20px;
+}
+.dr-tile-usage .card-tile-usage-pct {
+  font-size: 12px;
+  /* Its own dark backing, so the white figure holds contrast however far the fill reaches. */
+  margin-right: -4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.7);
+}
+.dr-tile-x {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.dr-tile .dr-held {
+  font-size: 11px;
+}
+
+/* ---------- Matches: one row per table in a single list, a pick per seat ---------- */
+.dr-match {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 6px 14px;
+}
+.dr-table-no {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+.dr-seat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* The two seats are divided, so a seat's result can't be read as its neighbour's. */
+.dr-seat + .dr-seat {
+  padding-left: var(--space-3);
+  border-left: var(--border-width) solid var(--rule);
+}
+.dr-seat.is-won .dr-seat-who b {
+  color: var(--accent-ink);
+}
+.dr-seat-who {
+  display: grid;
+  min-width: 0;
+}
+.dr-sub {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dr-seat-who b {
+  font-size: var(--text-base);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Player table ---------- */
+.dr-table {
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  /* clip, not hidden or auto: it rounds the corners without becoming a scroll box, so the site's sticky
+     column heads keep working */
+  overflow: clip;
+}
+.dr-table .data td,
+.dr-table .data th {
+  padding: 0 12px;
+}
+.dr-table .data td {
+  height: 48px;
+}
+.dr-table .data td.num,
+.dr-table .data th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dr-table td b {
+  display: block;
+  font-weight: 600;
+}
+.dr-table .dr-held {
+  display: block;
+}
+.dr-deck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dr-picks {
+  text-align: right;
+  white-space: nowrap;
+}
+.dr-picks .dr-buy + .dr-buy {
+  margin-left: 6px;
+}
+.dr-table .is-up {
+  color: var(--positive);
+}
+.dr-table .is-down {
+  color: var(--negative);
+}
+
+/* ---------- My picks ---------- */
+.dr-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 0 var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+  border-bottom: var(--border-width) solid var(--border);
+}
+.dr-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  padding: 10px 0;
+}
+.dr-stats dt {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.dr-stats dd {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dr-h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+/* ---------- House offer: a disclosure in the head; its panel floats, so the board never moves ---------- */
+.dr-offer {
+  grid-area: offer;
+  justify-self: end;
+  position: relative;
+}
+.dr-offer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+.dr-house {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: min(420px, calc(100vw - 32px));
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-4);
+  background: var(--surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+}
+.dr-house-card {
+  width: 88px;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+.dr-house h2 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+}
+.dr-house p {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-base);
+}
+.dr-facts {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-base);
+}
+.dr-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 2px 0;
+}
+.dr-facts dt {
+  color: var(--muted);
+}
+.dr-facts dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- A pick's form, in a strip or the card dialog ---------- */
+.dr-slip-form,
+.dr-slip-done {
+  display: grid;
+  gap: var(--space-2);
+}
+.dr-slip-head {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.dr-slip-what {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.dr-slip-row,
+.dr-slip-stake {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--text-base);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dr-slip-row b {
+  color: var(--fg);
+}
+.dr-slip-stake input {
+  width: 112px;
+  height: var(--control-h);
+  padding: 0 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+.dr-slip-stake input::-webkit-inner-spin-button,
+.dr-slip-stake input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.dr-slip-stake input:focus-visible {
+  outline: none;
+  border-color: var(--fg);
+  box-shadow: var(--focus-ring);
+}
+.dr-slip-quick {
+  display: flex;
+  gap: 6px;
+}
+.dr-slip-quick .chip {
+  flex: 1;
+  justify-content: center;
+}
+.dr-slip-exact {
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-base);
+  color: var(--muted);
+}
+/* At most five chips (Skip and four counts), so they share one row. */
+.dr-slip-exact .chip {
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+.dr-slip-exact .chip[aria-pressed='true'] {
+  color: var(--fg);
+  border-color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--fg);
+  background: var(--surface-2);
+}
+.dr-slip-note {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: var(--text-base);
+  color: var(--muted);
+}
+.dr-slip-note:empty {
+  min-height: 0;
+}
+.dr-slip-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.dr-slip-place,
+.dr-slip-full {
+  flex: 1;
+  justify-content: center;
+  min-height: 44px;
+}
+.dr-slip-actions .btn-ghost {
+  min-height: 44px;
+}
+
+/* ---------- The card dialog: the art beside the pick; a bottom sheet on phones ---------- */
+.dr-sheet-open,
+.dr-sheet-open body {
+  overflow: hidden;
+}
+.dr-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: color-mix(in srgb, #000 32%, transparent);
+}
+.dr-dialog {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(600px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: center;
+  padding: var(--space-5);
+  background: var(--surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+}
+.dr-dialog-art {
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-lg);
+}
+
+/* ---------- Phones and narrow tablets ---------- */
+@media (max-width: 900px) {
+  .dr-buy,
+  .dr-slip-quick .chip,
+  .dr-replay .btn,
+  .dr-offer .btn,
+  .dr-card-tools .segmented button {
+    min-height: 44px;
+  }
+  .dr-slip-stake input,
+  .dr-card-search {
+    height: 44px;
+    font-size: 16px;
+  }
+  /* The rules marker keeps its size; its tap target grows over the space around it. */
+  .dr-bar .info-tip,
+  .dr-replay .info-tip {
+    min-width: 44px;
+    min-height: 44px;
+    margin: -10px -14px;
+  }
+  /* Start over sits 4px to its left: the slack goes right, and the marker stays where it was. */
+  .dr-replay .info-tip {
+    padding: 4px 20px 4px 0;
+    margin: -10px -24px -10px -4px;
+  }
+}
+@media (max-width: 640px) {
+  .dr-head {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title title' 'status points' 'replay offer';
+    row-gap: 6px;
+  }
+  /* The offer's panel spans the head, so it lines up with the page's edges. */
+  .dr-offer {
+    position: static;
+  }
+  .dr-house {
+    left: 0;
+    width: auto;
+  }
+  /* The strip stacks, the stake label above its field. */
+  .dr-strip {
+    padding: var(--space-3) 10px;
+  }
+  .dr-slip-form.dr-strip-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dr-strip-figs,
+  .dr-strip-form .dr-slip-actions {
+    margin-top: var(--space-2);
+  }
+  .dr-slip-stake {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .dr-slip-stake input,
+  .dr-strip-stake .dr-slip-stake input {
+    width: 100%;
+  }
+  .dr-strip-form .dr-slip-place {
+    flex: 1;
+  }
+  .dr-dialog {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    transform: none;
+    width: auto;
+    max-height: 88vh;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: var(--space-2) var(--space-3);
+    align-items: start;
+    padding: var(--space-3) max(16px, env(safe-area-inset-left)) calc(var(--space-3) + env(safe-area-inset-bottom));
+    border-width: var(--border-width) 0 0;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+  /* The small art sits beside the pick's name; everything else runs full width under them. */
+  .dr-dialog-art {
+    grid-row: 1 / span 2;
+    border-radius: var(--radius-sm);
+  }
+  .dr-dialog .dr-slip-form {
+    display: contents;
+  }
+  .dr-dialog .dr-slip-head,
+  .dr-dialog .dr-slip-what {
+    grid-column: 2;
+  }
+  .dr-dialog .dr-slip-head {
+    align-self: end;
+  }
+  .dr-dialog .dr-slip-form > :not(.dr-slip-head, .dr-slip-what) {
+    grid-column: 1 / -1;
+  }
+  /* A wide table scrolls sideways with plain heads. */
+  .dr-table {
+    overflow-x: auto;
+  }
+  .dr-table .data th {
+    position: static;
+  }
+  .dr-row {
+    grid-template-columns: auto minmax(0, 1fr) 3em 5em;
+    gap: var(--space-2);
+    padding: 4px 10px;
+  }
+  .dr-list.is-closed .dr-row {
+    grid-template-columns: auto minmax(0, 1fr) 3em 3em;
+  }
+  .dr-chg,
+  .dr-hide-s {
+    display: none;
+  }
+  .dr-chance {
+    font-size: var(--text-body);
+  }
+  .dr-table .data td,
+  .dr-table .data th {
+    padding: 0 8px;
+  }
+  .dr-match {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px var(--space-2);
+    padding: 8px 10px;
+  }
+  .dr-table-no {
+    grid-column: 1 / -1;
+  }
+  .dr-seat {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .dr-seat + .dr-seat {
+    padding-left: var(--space-2);
+  }
+}

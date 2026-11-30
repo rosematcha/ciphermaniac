@@ -24,7 +24,8 @@ export function keepTabIn(root: HTMLElement, event: KeyboardEvent): void {
     return;
   }
   const active = document.activeElement;
-  const outside = !root.contains(active);
+  // Focus on the layer itself (a sheet focused on open) counts as outside its controls.
+  const outside = !root.contains(active) || active === root;
   if (event.shiftKey && (outside || active === first)) {
     event.preventDefault();
     last.focus();

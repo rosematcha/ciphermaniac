@@ -91,3 +91,15 @@ test('a layer with nothing to focus keeps Tab from leaving', () => {
   keepTabIn(root, pressed.event);
   assert.equal(pressed.prevented(), true);
 });
+
+test('Shift+Tab from the layer itself, focused on open, wraps to its last control', () => {
+  const { root, focused } = layer(['close', 'name', 'send']);
+  // The layer contains itself, as a real element does.
+  const contains = root.contains.bind(root);
+  (root as unknown as { contains: (n: unknown) => boolean }).contains = n => n === root || contains(n as Node);
+  doc.document = { activeElement: root };
+  const press = tab(true);
+  keepTabIn(root, press.event);
+  assert.equal(press.prevented(), true);
+  assert.deepEqual(focused, ['send']);
+});

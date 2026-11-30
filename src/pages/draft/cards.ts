@@ -1,0 +1,265 @@
+/**
+ * Card picks: does a card turn up where it counts, and how surprising is it
+ * when it does. Every card played in at least about one list in two thousand
+ * at São Paulo can be picked. A card expected in at least 1% of lists is a top
+ * cut pick; anything rarer is a day 2 pick, since a top cut appearance would be
+ * too unlikely to price.
+ *
+ * Odds are set when picks open, from what was known then. A card's chance of
+ * being in a list is each deck's predicted share of the field, times how often
+ * that deck runs it (its pooled rate from the six majors before, less what the
+ * prototype's decks account for, for the rest). The predicted field is 0.6 of a
+ * deck's average share at the last two majors plus 0.4 of its online share in
+ * the two weeks before, since majors play the settled decks more than online
+ * does. A deck new since those majors counts at 0.4 of its online share and one
+ * whose set isn't legal yet counts as none, so Mega Rayquaza, 9% online before
+ * São Paulo, prices at 4%: still enough to lift Iron Thorns ex above what past
+ * majors alone would give. Picks are priced by the house, not the crowd,
+ * since hundreds of cards would never get enough picks to price themselves.
+ *
+ * A pick is a bundle of smaller picks, each paying 1 over its own chance, so it
+ * pays back about what was staked on average (less on a staple, whose deck
+ * steps past every deck in the cut go unstaked): most of the
+ * stake on "at least one deck", the rest on four steps of "more decks than
+ * expected" and on how far the best deck running it goes. A staple pays about what was staked; a
+ * rare card in several decks pays a fortune. An optional parlay on a top cut
+ * pick multiplies it by the odds of the exact copy count in that best deck,
+ * and a wrong count loses it. The total is capped so a fluke can't print a
+ * season's worth of points.
+ * @module src/pages/draft/cards
+ */
+
+import data from '../../data/draft-cards.json';
+import { DECK_SHARES } from './sim';
+
+interface CardRow {
+  name: string;
+  set: string;
+  number: string;
+  /** Share of lists outside the prototype's decks running it: what's left of its six-major rate. */
+  other: number;
+  /** Share of lists running 1, 2, 3 or 4 copies, among lists that run it. */
+  copies: number[];
+  /** Share of each prototype deck (DECKS order) that runs it, at São Paulo. */
+  decks: number[];
+}
+
+export interface CardInfo extends CardRow {
+  /** The chance a list at this event runs it, as priced when picks open. */
+  rate: number;
+}
+
+const otherShare = 1 - DECK_SHARES.reduce((sum, share) => sum + share, 0);
+
+/** Basic energy isn't a pick; special energy is. */
+const BASIC_ENERGY = /^(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal) Energy$/;
+
+export const CARD_LIST: readonly CardInfo[] = data.cards
+  .filter((card: CardRow) => !BASIC_ENERGY.test(card.name))
+  // The residual can land a hair outside a share's range, so it is held to 0..1.
+  .map((card: CardRow) => ({ ...card, other: Math.min(1, Math.max(0, card.other)) }))
+  .map(card => ({
+    ...card,
+    rate: DECK_SHARES.reduce((sum, share, deck) => sum + share * (card.decks[deck] ?? 0), otherShare * card.other)
+  }));
+
+export type CardTier = 'cut' | 'day2';
+/** At or above this rate a card is a top cut pick; below it, a day 2 pick. */
+export const CUT_TIER_PLAY = 0.01;
+/**
+ * The share of the field in day 2, for pricing day 2 picks before day 1 ends.
+ * The prototype's eight-round day 1 sends about 16.5% through (84 of 512 on
+ * average); a real regional would take it from past events (18% at São Paulo).
+ */
+export const DAY2_SHARE = 0.165;
+export const MULTIPLIER_CAP = 250;
+/**
+ * A card nearly sure to be in the cut is a safe pick: priced fairly it could
+ * only lose, so the house pays a small flat profit instead, on a limited stake
+ * so it stays a freebie and not a way to bank a season. The limit is for the
+ * event, shared by every safe pick.
+ */
+const SAFE_CHANCE = 0.95;
+export const SAFE_PAYS = 1.1;
+export const SAFE_STAKE = 100;
+
+export function tierOf(card: CardInfo): CardTier {
+  return card.rate >= CUT_TIER_PLAY ? 'cut' : 'day2';
+}
+
+/**
+ * How far the best deck running the card went. Top cut picks: win, finals,
+ * top4, cut. Day 2 picks: topcut, top16, top32, day2.
+ */
+export type Placement = 'win' | 'finals' | 'top4' | 'cut' | 'topcut' | 'top16' | 'top32' | 'day2';
+/** How far up each finish is, within its tier. */
+const RANK: Record<Placement, number> = { cut: 0, top4: 1, finals: 2, win: 3, day2: 0, top32: 1, top16: 2, topcut: 3 };
+
+/** The share of the stake on each part of the bundle; they sum to 1. Most of it rides on the hit. */
+const HIT_WEIGHT = 0.85;
+/**
+ * A plain hit always pays a little over the stake, so being right never loses
+ * points. Where this floor lifts the hit, the pick has no bonus legs, as with
+ * a safe pick, or a near-certain card would pay back more than was staked.
+ */
+const HIT_FLOOR = 1.02;
+/** The deck legs start one past the expected count, so a staple's bonus is for every deck, not for two. */
+const DECK_WEIGHTS = [0.04, 0.025, 0.015, 0.01];
+/** The finish legs: the placement, the seats that reach it, and its share of the stake. */
+const FINISH_LEGS: Record<CardTier, { place: Placement; seats: (cut: number) => number; weight: number }[]> = {
+  cut: [
+    { place: 'top4', seats: () => 4, weight: 0.025 },
+    { place: 'finals', seats: () => 2, weight: 0.02 },
+    { place: 'win', seats: () => 1, weight: 0.015 }
+  ],
+  day2: [
+    { place: 'top32', seats: () => 32, weight: 0.025 },
+    { place: 'top16', seats: () => 16, weight: 0.02 },
+    { place: 'topcut', seats: cut => cut, weight: 0.015 }
+  ]
+};
+
+/** P(X = k) for k = 0..n, X ~ Binomial(n, q). */
+function pmf(n: number, q: number): number[] {
+  const p = Math.min(q, 0.999);
+  const out = [(1 - p) ** n];
+  for (let k = 1; k <= n; k += 1) {
+    out.push(out[k - 1] * ((n - k + 1) / k) * (p / (1 - p)));
+  }
+  return out;
+}
+
+/** P(X ≥ k) for X ~ Binomial(n, q). */
+export function atLeast(n: number, q: number, k: number): number {
+  return Math.min(
+    1,
+    pmf(n, q).reduce((sum, p, i) => (i >= k ? sum + p : sum), 0)
+  );
+}
+
+/** The chance that k decks drawn at random from n seats include one of the top `seats`. */
+function reaches(n: number, seats: number, k: number): number {
+  let none = 1;
+  for (let i = 0; i < k; i += 1) {
+    none *= Math.max(0, n - seats - i) / (n - i);
+  }
+  return 1 - none;
+}
+
+/** What a leg pays per point on it: fair, 1 over its chance, capped. */
+const odds = (chance: number, weight: number) =>
+  chance > 0 ? Math.min(MULTIPLIER_CAP, weight / chance) : MULTIPLIER_CAP;
+
+export interface CardOdds {
+  /** Pays for a hit: one deck, no finish. */
+  hit: number;
+  /** Added when at least this many decks run it. */
+  decks: { decks: number; x: number }[];
+  /** Added when the best deck running it gets this far. */
+  finish: { place: Placement; x: number }[];
+}
+
+/** The posted odds for a card: the hit and every bonus on top of it, as multiples of the stake. */
+export function cardOdds(card: CardInfo, sizes: { cut: number; day2: number }): CardOdds {
+  if (isSafe(card, sizes)) {
+    return { hit: SAFE_PAYS, decks: [], finish: [] };
+  }
+  const tier = tierOf(card);
+  const n = tier === 'cut' ? sizes.cut : sizes.day2;
+  const p = pmf(n, card.rate);
+  const first = Math.max(2, Math.floor(n * card.rate) + 1);
+  const tail = (k: number) => p.reduce((sum, pk, i) => (i >= k ? sum + pk : sum), 0);
+  const finishChance = (seats: number) => p.reduce((sum, pk, k) => sum + pk * reaches(n, seats, k), 0);
+  const hit = odds(tail(1), HIT_WEIGHT);
+  if (hit < HIT_FLOOR) {
+    return { hit: HIT_FLOOR, decks: [], finish: [] };
+  }
+  return {
+    hit,
+    decks: DECK_WEIGHTS.map((weight, i) => ({ decks: first + i, x: odds(tail(first + i), weight) })).filter(
+      leg => leg.decks <= n
+    ),
+    finish: FINISH_LEGS[tier].map(leg => ({
+      place: leg.place,
+      x: odds(finishChance(leg.seats(sizes.cut)), leg.weight)
+    }))
+  };
+}
+
+/** The most a pick can pay per point staked: every leg landing, times the parlay if taken, capped. */
+export function maxMultiplier(card: CardInfo, sizes: { cut: number; day2: number }, exact?: number): number {
+  const posted = cardOdds(card, sizes);
+  const legs = [...posted.decks, ...posted.finish].reduce((sum, leg) => sum + leg.x, posted.hit);
+  return Math.min(MULTIPLIER_CAP, legs * (exact === undefined ? 1 : exactMultiplier(card, exact)));
+}
+
+/** Whether the card is a safe pick: a top cut pick at least one cut deck all but surely runs. */
+export function isSafe(card: CardInfo, sizes: { cut: number; day2: number }): boolean {
+  return tierOf(card) === 'cut' && atLeast(sizes.cut, card.rate, 1) >= SAFE_CHANCE;
+}
+
+/** The parlay prices any count seen as at least this common, so it multiplies by ×20 at most. */
+const EXACT_FLOOR = 0.05;
+
+/** The odds of an exact copy count, for the parlay leg. */
+export function exactMultiplier(card: CardInfo, copies: number): number {
+  const share = card.copies[copies - 1] ?? 0;
+  // A count that's all but certain still can't make the parlay pay less than the plain pick.
+  return share > 0 ? Math.max(1, 1 / Math.max(share, EXACT_FLOOR)) : 0;
+}
+
+export interface CardOutcome {
+  /** Decks in the cut (or day 2) running the card. */
+  decks: number;
+  placement: Placement;
+  /** Copies in the best-placed deck running it. */
+  copies: number;
+}
+
+/** What a hit pays per point staked; 0 for a miss or a wrong parlay. */
+export function payoutMultiplier(
+  card: CardInfo,
+  sizes: { cut: number; day2: number },
+  outcome: CardOutcome,
+  exact?: number
+): number {
+  if (outcome.decks === 0 || (exact !== undefined && exact !== outcome.copies)) {
+    return 0;
+  }
+  const posted = cardOdds(card, sizes);
+  const total =
+    posted.hit +
+    posted.decks.reduce((sum, leg) => (outcome.decks >= leg.decks ? sum + leg.x : sum), 0) +
+    posted.finish.reduce((sum, leg) => (RANK[outcome.placement] >= RANK[leg.place] ? sum + leg.x : sum), 0);
+  return Math.min(MULTIPLIER_CAP, total * (exact === undefined ? 1 : exactMultiplier(card, exact)));
+}
+
+/** A seeded 0–1 roll for one player and one card, so a list is the same every time it's asked for. */
+function roll(seed: number, player: number, card: number, salt: number): number {
+  let h = (seed * 73856093) ^ (player * 19349663) ^ (card * 83492791) ^ (salt * 2654435761);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Copies of a card in a made-up player's list (0 if they don't run it). The
+ * prototype's players have no real lists, so each card is dealt from its rate
+ * in the player's deck at São Paulo (its other-deck rate for "other" decks).
+ */
+export function copiesIn(seed: number, player: { id: number; deck: number }, cardIndex: number): number {
+  const card = CARD_LIST[cardIndex];
+  const rate = card.decks[player.deck] ?? card.other;
+  if (roll(seed, player.id, cardIndex, 1) >= rate) {
+    return 0;
+  }
+  let edge = 0;
+  const r = roll(seed, player.id, cardIndex, 2);
+  for (const [i, share] of card.copies.entries()) {
+    edge += share;
+    if (r < edge) {
+      return i + 1;
+    }
+  }
+  return card.copies.length;
+}
