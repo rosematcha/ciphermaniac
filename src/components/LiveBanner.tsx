@@ -1,5 +1,5 @@
 import { A, useLocation } from '@solidjs/router';
-import { createSignal, For, type JSX, onCleanup, Show } from 'solid-js';
+import { type Accessor, createSignal, For, type JSX, onCleanup, Show } from 'solid-js';
 import { eventsOn } from '../../shared/live/schedule';
 import type { LiveEvent, LiveIndex } from '../../shared/live/types';
 import { roundName } from '../../shared/live/rounds';
@@ -14,10 +14,16 @@ import { latestValue } from '../lib/resource';
  */
 export function WhileEventsOn(props: { children: (event: LiveEvent) => JSX.Element }) {
   const schedule = useLiveSchedule();
-  const [now, setNow] = createSignal(Date.now());
-  const timer = setInterval(() => setNow(Date.now()), 60_000);
+  const now = useMinuteClock();
+  return <For each={eventsOn(schedule()?.events ?? [], now())}>{event => props.children(event)}</For>;
+}
+
+/** The time, moved on each minute so a rule over the schedule follows the clock. */
+export function useMinuteClock(): Accessor<Date> {
+  const [now, setNow] = createSignal(new Date());
+  const timer = setInterval(() => setNow(new Date()), 60_000);
   onCleanup(() => clearInterval(timer));
-  return <For each={eventsOn(schedule()?.events ?? [], new Date(now()))}>{event => props.children(event)}</For>;
+  return now;
 }
 
 /**

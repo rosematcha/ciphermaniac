@@ -23,6 +23,10 @@
 .live-banner:hover {
   text-decoration: none;
 }
+/* Inside the strip: the nav covers its top edge and its sides run off the screen. */
+.live-banner:focus-visible {
+  outline-offset: -4px;
+}
 .live-banner:hover .live-banner-name {
   text-decoration: underline;
 }

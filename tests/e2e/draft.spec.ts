@@ -306,3 +306,31 @@ test('with nothing scheduled, the boards show their closed states', async ({ pag
   await expect(page.getByText('Picks are closed')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Pick: / })).toHaveCount(0);
 });
+
+test('the day before round 1 at the venue, every page but Draft links to it', async ({ page }) => {
+  // 06:00 on Friday in Brisbane, still Thursday in UTC.
+  await page.clock.setFixedTime(new Date('2026-09-24T20:00:00Z'));
+  const event = {
+    slug: 'brisbane-2027',
+    name: 'Brisbane Regional Championships',
+    kind: 'regional',
+    rk9Id: 'BR001',
+    pod: 2,
+    firstDay: '2026-09-26',
+    lastDay: '2026-09-27',
+    timeZone: 'Australia/Brisbane'
+  };
+  await page.route('**/live/v1/schedule.json', route =>
+    route.fulfill({ json: { generatedAt: '2026-09-24T00:00:00Z', events: [event] } })
+  );
+  await page.goto('/trends');
+  const notice = page.getByRole('link', { name: 'Draft is open for Brisbane Regional Championships' });
+  await expect(notice).toHaveAttribute('href', '/tools/draft');
+  // The design package's 16 px chevron-right.
+  await expect(notice.locator('svg.icon')).toBeVisible();
+  await expect(notice.locator('svg.icon path')).toHaveAttribute('d', 'M9 6l6 6-6 6');
+  await notice.click();
+  await expect(page).toHaveURL(/\/tools\/draft$/);
+  await expect(page.getByRole('tab', { name: 'Cards' })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});

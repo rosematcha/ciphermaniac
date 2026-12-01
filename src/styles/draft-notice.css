@@ -1,0 +1,19 @@
+/* Draft notice: the live banner's strip, centred, with a chevron for the link.
+   Loaded with the notice, out of the initial bundle. */
+.live-banner.draft-notice {
+  flex-wrap: nowrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.draft-notice b {
+  font-weight: 500;
+}
+.draft-notice svg {
+  flex: none;
+  color: var(--accent-ink);
+}
+.draft-notice:hover span {
+  text-decoration: underline;
+}

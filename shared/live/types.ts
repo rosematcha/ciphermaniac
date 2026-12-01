@@ -63,6 +63,8 @@ export interface LiveEvent {
   pod: number;
   firstDay: string;
   lastDay: string;
+  /** The venue's IANA time zone; absent when RK9 lists no venue we can place. */
+  timeZone?: string;
 }
 
 /** Where the top cut starts: its first round, and how many players it holds. */

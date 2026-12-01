@@ -24,6 +24,7 @@
  */
 
 import { decodeHtmlEntities } from '../api/upcomingParser';
+import { venueTimeZone } from './timeZones';
 import type { LiveEvent, LiveEventKind } from './types';
 
 const MONTHS = [
@@ -51,7 +52,8 @@ const KINDS: [RegExp, LiveEventKind][] = [
 const MASTERS_POD = 2;
 
 const EVENT_LINK_RE = /<a\b[^>]*\bhref="\/event\/pokemon-([a-z0-9-]+)"[^>]*>([^<]*)<\/a>/i;
-const FIRST_CELL_RE = /<td\b[^>]*>([^<]*)<\/td>/i;
+/** Cells holding only text: the dates, then the venue. */
+const TEXT_CELL_RE = /<td\b[^>]*>([^<]*)<\/td>/gi;
 const TOURNAMENT_HREF = 'href="/tournament/';
 
 export interface Rk9EventsParse {
@@ -127,12 +129,14 @@ function readRow(row: string): RowRead {
   if (!kind || !rk9Id) {
     return 'skipped';
   }
-  const days = parseRk9Dates(decodeHtmlEntities(FIRST_CELL_RE.exec(row)?.[1] ?? ''));
+  const [dates = '', venue = ''] = Array.from(row.matchAll(TEXT_CELL_RE), cell => decodeHtmlEntities(cell[1]));
+  const days = parseRk9Dates(dates);
   const name = displayName(title);
   if (!days || !name) {
     return 'unreadable';
   }
-  return { slug: link[1], name, kind, rk9Id, pod: MASTERS_POD, ...days };
+  const timeZone = venueTimeZone(venue);
+  return { slug: link[1], name, kind, rk9Id, pod: MASTERS_POD, ...days, ...(timeZone && { timeZone }) };
 }
 
 export function parseRk9Events(html: string): Rk9EventsParse {

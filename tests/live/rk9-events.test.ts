@@ -38,9 +38,11 @@ test('an event carries its TCG tournament, not the GO or VG one, and a plain nam
     rk9Id: 'BR001-abcDEF1',
     pod: 2,
     firstDay: '2026-09-26',
-    lastDay: '2026-09-27'
+    lastDay: '2026-09-27',
+    timeZone: 'Australia/Brisbane'
   });
   assert.equal(parsed.events[1].name, 'Gdansk Regional Championships');
+  assert.equal(parsed.events[1].timeZone, 'Europe/Warsaw');
 });
 
 test('special championships and finished events are left out without counting as unreadable', () => {
