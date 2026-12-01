@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { prices } from '../../shared/draft/lmsr.ts';
-import { advance, cardRoom, cardSizes, DECK_ID, marketById, newBook, placeCard } from '../../src/pages/draft/book.ts';
+import {
+  cardRoom,
+  cardSizes,
+  deckMarket,
+  newWallet,
+  quoteCard,
+  settleCard,
+  type Wallet
+} from '../../shared/draft/book.ts';
 import {
   atLeast,
-  CARD_LIST,
   cardOdds,
   exactMultiplier,
   isSafe,
@@ -14,11 +20,27 @@ import {
   payoutMultiplier,
   SAFE_PAYS,
   tierOf
-} from '../../src/pages/draft/cards.ts';
-import { DECK_SHARES, makePlayers } from '../../src/pages/draft/sim.ts';
+} from '../../shared/draft/cards.ts';
+import { prices } from '../../shared/draft/lmsr.ts';
+import { cardOutcome, playOut } from '../__utils__/draft/replay.ts';
+import { BOOK, CARD_LIST, DECK_SHARES, makePlayers } from '../__utils__/draft/sim.ts';
+import { REPLAY_EVENT } from '../__utils__/draft/state.ts';
 
 const find = (name: string, set?: string) => CARD_LIST.find(c => c.name === name && (!set || c.set === set))!;
 const sizes = { cut: 8, day2: 92 };
+const AT = { event: REPLAY_EVENT, now: 0 };
+
+/** A card pick at the replay's sizes, added to the wallet when it's taken. */
+function pickCard(wallet: Wallet, card: number, stake: number, exact?: number) {
+  const quoted = quoteCard(AT, CARD_LIST[card], { stake, exact }, wallet);
+  if (!quoted.ok) {
+    return { ok: false as const, wallet };
+  }
+  const pick = { ...quoted.pick, id: wallet.cardPicks.length + 1 };
+  return { ok: true as const, pick, wallet: { ...wallet, cardPicks: [...wallet.cardPicks, pick] } };
+}
+
+const rich = () => ({ ...newWallet('2027'), balance: 10_000_000 });
 /** São Paulo's inputs when picks opened, in DECKS order: online shares, and the average of the last two majors. */
 const ONLINE = [0.1136, 0.0379, 0.0637, 0.0539, 0.0402, 0.029, 0.0446, 0.1029, 0.0301, 0.0288, 0.0385];
 const MAJORS = [0.2373, 0.0745, 0.0709, 0.0324, 0.0633, 0.0188, 0.0662, 0, 0.06, 0.0276, 0.0302];
@@ -103,27 +125,24 @@ test('a miss or a wrong parlay pays nothing; bonuses add to the hit and the tota
 });
 
 test('over many events, no tier of card picks pays back more than was staked', () => {
+  assert.deepEqual(cardSizes(REPLAY_EVENT), sizes);
   const returned = { cut: 0, day2: 0 };
   const staked = { cut: 0, day2: 0 };
   for (let seed = 1; seed <= 12; seed += 1) {
-    let book = newBook(seed, 10_000_000);
+    const played = playOut(seed);
+    let wallet = rich();
     for (const card of CARD_LIST.keys()) {
       // Safe picks share one limit an event, so only the first gets the full 100.
-      const stake = Math.min(100, cardRoom(book, card));
+      const stake = Math.min(100, cardRoom(wallet, REPLAY_EVENT.slug, isSafe(CARD_LIST[card], sizes)));
       if (stake === 0) {
         continue;
       }
-      const placed = placeCard(book, { card, stake });
+      const placed = pickCard(wallet, card, stake);
       assert.ok(placed.ok);
-      ({ book } = placed);
-    }
-    while (book.event.phase !== 'done') {
-      book = advance(book);
-    }
-    for (const pick of book.cardPicks) {
-      const tier = tierOf(CARD_LIST[pick.card]);
-      returned[tier] += pick.paid ?? 0;
-      staked[tier] += pick.stake;
+      ({ wallet } = placed);
+      const settled = settleCard(placed.pick, cardOutcome(played, card));
+      returned[settled.tier] += settled.paid ?? 0;
+      staked[settled.tier] += settled.stake;
     }
   }
   assert.ok(returned.cut / staked.cut <= 1, `top cut returns ${returned.cut / staked.cut}`);
@@ -136,25 +155,26 @@ test('a card nearly sure to make the cut is a safe pick: a small flat profit on 
   assert.equal(isSafe(find('Psyduck', 'ASC'), sizes), false);
   assert.equal(payoutMultiplier(boss, sizes, { decks: 8, placement: 'win', copies: 1 }), SAFE_PAYS);
   const card = CARD_LIST.indexOf(boss);
-  const book = newBook(7);
-  assert.equal(cardRoom(book, card), 100);
-  const first = placeCard(book, { card, stake: 60 });
+  const wallet = rich();
+  assert.equal(cardRoom(wallet, REPLAY_EVENT.slug, true), 100);
+  const first = pickCard(wallet, card, 60);
   assert.ok(first.ok);
-  assert.equal(cardRoom(first.book, card), 40);
-  const over = placeCard(first.book, { card, stake: 41 });
-  assert.equal(over.ok, false);
-  assert.equal(cardRoom(book, CARD_LIST.indexOf(find('Psyduck', 'ASC'))), Infinity);
+  assert.equal(cardRoom(first.wallet, REPLAY_EVENT.slug, true), 40);
+  assert.equal(pickCard(first.wallet, card, 41).ok, false);
+  assert.equal(cardRoom(wallet, REPLAY_EVENT.slug, false), Infinity);
 });
 
 test('the safe limit is for the event, shared by every safe pick', () => {
   const [boss, other] = CARD_LIST.flatMap((card, index) => (isSafe(card, sizes) ? [index] : []));
-  const first = placeCard(newBook(7), { card: boss, stake: 60 });
+  const first = pickCard(rich(), boss, 60);
   assert.ok(first.ok);
-  assert.equal(cardRoom(first.book, other), 40);
-  assert.equal(placeCard(first.book, { card: other, stake: 41 }).ok, false);
-  const second = placeCard(first.book, { card: other, stake: 40 });
+  assert.equal(cardRoom(first.wallet, REPLAY_EVENT.slug, true), 40);
+  assert.equal(pickCard(first.wallet, other, 41).ok, false);
+  const second = pickCard(first.wallet, other, 40);
   assert.ok(second.ok);
-  assert.equal(cardRoom(second.book, boss), 0);
+  assert.equal(cardRoom(second.wallet, REPLAY_EVENT.slug, true), 0);
+  // Another event's safe picks are its own.
+  assert.equal(cardRoom(second.wallet, 'las-vegas-2027', true), 100);
 });
 
 test('where the hit floor lifts the hit, the pick has no bonus legs', () => {
@@ -167,14 +187,12 @@ test('where the hit floor lifts the hit, the pick has no bonus legs', () => {
 });
 
 test('a card pick whose least payout rounds down to its stake is refused', () => {
-  const book = newBook(7);
-  const sized = cardSizes(book);
-  const floored = CARD_LIST.findIndex(card => !isSafe(card, sized) && cardOdds(card, sized).hit === 1.02);
-  const safe = CARD_LIST.findIndex(card => isSafe(card, sized));
-  assert.equal(placeCard(book, { card: floored, stake: 49 }).ok, false);
-  assert.ok(placeCard(book, { card: floored, stake: 50 }).ok);
-  assert.equal(placeCard(book, { card: safe, stake: 9 }).ok, false);
-  assert.ok(placeCard(book, { card: safe, stake: 10 }).ok);
+  const floored = CARD_LIST.findIndex(card => !isSafe(card, sizes) && cardOdds(card, sizes).hit === 1.02);
+  const safe = CARD_LIST.findIndex(card => isSafe(card, sizes));
+  assert.equal(pickCard(rich(), floored, 49).ok, false);
+  assert.ok(pickCard(rich(), floored, 50).ok);
+  assert.equal(pickCard(rich(), safe, 9).ok, false);
+  assert.ok(pickCard(rich(), safe, 10).ok);
 });
 
 test('an exact count prices at least as common as 5% of lists, so the parlay multiplies by ×20 at most', () => {
@@ -189,7 +207,8 @@ test('an exact count prices at least as common as 5% of lists, so the parlay mul
 });
 
 test('the card odds, the deck market and the replay all use one deck mix', () => {
-  const opening = prices(marketById(newBook(7), DECK_ID)!.q, 20);
+  const market = deckMarket(BOOK);
+  const opening = prices(market.q, market.b);
   DECK_SHARES.forEach((share, deck) => assert.ok(Math.abs(opening[deck] - share) < 1e-9));
   const players = Array.from({ length: 20 }, (_, seed) => makePlayers(seed + 1)).flat();
   DECK_SHARES.forEach((share, deck) => {

@@ -1,67 +1,56 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { advance, type Book, DECK_ID, newBook, place, type PlaceResult } from '../../src/pages/draft/book.ts';
-import { applyLatest, type Saved, stepFrom } from '../../src/pages/draft/store.ts';
+import { deckMarket, newWallet, type Wallet } from '../../shared/draft/book.ts';
+import { applyLatest, forSeason, localPick, type PlaceResult, type Saved } from '../../src/pages/draft/local.ts';
+import { BOOK } from '../__utils__/draft/sim.ts';
+import { eventState } from '../__utils__/draft/state.ts';
 
-const pick = (version: number) => (book: Book) => {
-  const result: PlaceResult = place(book, { market: DECK_ID, outcome: 0, stake: 100, version });
-  return { book: result.ok ? result.book : book, result };
-};
-
-function steps(book: Book, n: number): Book {
-  let next = book;
-  for (let i = 0; i < n; i += 1) {
-    next = advance(next);
-  }
-  return next;
-}
+const EVENT = eventState();
+const DECK = deckMarket(BOOK);
+const order = (stake: number) => ({ market: DECK.id, outcome: 0, stake, version: 0 });
+const pickFor = (stake: number) => (wallet: Wallet) => localPick(wallet, EVENT, DECK, order(stake));
+const saved = (rev: number, wallet: Wallet = newWallet('2027')): Saved => ({ rev, wallet });
 
 test('with no other tab writing, a pick is recorded and its receipt comes from the same change', () => {
-  const local: Saved = { rev: 1, book: newBook(7) };
-  const applied = applyLatest(local, local, pick(0));
+  const applied = applyLatest<PlaceResult>(saved(1), saved(1), pickFor(100));
+  assert.ok(applied.result.ok);
   assert.equal(applied.write, true);
   assert.equal(applied.state.rev, 2);
-  assert.ok(applied.result.ok);
-  assert.equal(applied.state.book.picks.length, 1);
+  assert.deepEqual(applied.state.wallet.picks, [applied.result.pick]);
+  assert.equal(applied.state.wallet.balance, 1000 - applied.result.pick.charge);
+  // A local pick prices like a signed-in one, but moves nothing: the market keeps its version.
+  assert.equal(DECK.version, 0);
 });
 
-test('a step another tab saved first wins: the pick is refused against the newer event, and nothing is written', () => {
-  const start = newBook(7);
-  const local: Saved = { rev: 1, book: start };
-  // The other tab played through round 3, which closes deck picks.
-  const saved: Saved = { rev: 2, book: steps(start, 9) };
-  const applied = applyLatest(local, saved, pick(0));
-  assert.equal(applied.result.ok, false);
+test("another tab's newer save wins: a pick that would overspend it is refused, and nothing is written", () => {
+  const spent = applyLatest<PlaceResult>(saved(1), saved(1), pickFor(950)).state;
+  const applied = applyLatest<PlaceResult>(saved(1), spent, pickFor(100));
+  assert.deepEqual(applied.result, { ok: false, reason: 'funds' });
   assert.equal(applied.write, false);
-  assert.equal(applied.state, saved);
+  assert.equal(applied.state, spent);
 });
 
-test('two tabs picking the same market: the second sees the first and gets a re-quote, not a lost receipt', () => {
-  const start = newBook(7);
-  const tabA: Saved = { rev: 1, book: start };
-  const first = applyLatest(tabA, tabA, pick(0));
-  assert.ok(first.result.ok);
-  // Tab B still holds rev 1 and its quote was priced at version 0.
-  const tabB: Saved = { rev: 1, book: start };
-  const second = applyLatest(tabB, first.state, pick(0));
-  assert.equal(!second.result.ok && second.result.reason, 'moved');
-  assert.equal(second.write, false);
-  assert.equal(second.state.book.picks.length, 1);
+test("two tabs picking: the second builds on the first's pick rather than replacing it", () => {
+  const first = applyLatest<PlaceResult>(saved(1), saved(1), pickFor(100)).state;
+  const second = applyLatest<PlaceResult>(saved(1), first, pickFor(100));
+  assert.ok(second.result.ok);
+  assert.equal(second.state.wallet.picks.length, 2);
+  assert.deepEqual(
+    second.state.wallet.picks.map(p => p.id),
+    [1, 2]
+  );
 });
 
 test('an older save never undoes what this tab holds (its last write failed)', () => {
-  const ahead: Saved = { rev: 3, book: newBook(7) };
-  const older: Saved = { rev: 2, book: newBook(8) };
-  const applied = applyLatest(ahead, older, b => ({ book: b, result: b.event.seed }));
-  assert.equal(applied.result, 7);
-  assert.equal(applied.state, ahead);
+  const mine = applyLatest<PlaceResult>(saved(4), saved(4), pickFor(100)).state;
+  const applied = applyLatest<PlaceResult>(mine, saved(3), pickFor(100));
+  assert.equal(applied.state.wallet.picks.length, 2);
+  assert.equal(applied.state.rev, mine.rev + 1);
 });
 
-test('a replay press only steps from the state it was shown in, so a second queued press is a no-op', () => {
-  const start = newBook(7);
-  const at = `${start.event.seed}:${start.event.phase}:0:0`;
-  const once = stepFrom(at)(start);
-  assert.equal(once.event.phase, 'paired');
-  assert.equal(stepFrom(at)(once), once);
+test('a new season starts fresh, and the same season carries on', () => {
+  const last = applyLatest<PlaceResult>(saved(2, newWallet('2026')), null, pickFor(100)).state;
+  assert.deepEqual(forSeason(last, '2027').wallet, newWallet('2027'));
+  assert.equal(forSeason(last, '2026'), last);
 });

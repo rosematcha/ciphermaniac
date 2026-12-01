@@ -26,11 +26,8 @@
  * pick multiplies it by the odds of the exact copy count in that best deck,
  * and a wrong count loses it. The total is capped so a fluke can't print a
  * season's worth of points.
- * @module src/pages/draft/cards
+ * @module shared/draft/cards
  */
-
-import data from '../../data/draft-cards.json';
-import { DECK_SHARES } from './sim';
 
 interface CardRow {
   name: string;
@@ -40,36 +37,53 @@ interface CardRow {
   other: number;
   /** Share of lists running 1, 2, 3 or 4 copies, among lists that run it. */
   copies: number[];
-  /** Share of each tracked deck (DECKS order) that runs it, at the six majors before picks open. */
+  /** Share of each tracked deck (the book's `decks` order) that runs it, at the six majors before picks open. */
   decks: number[];
 }
 
+/** An event's card book, `live/v1/{slug}/draft-cards.json`, as the producer writes it. */
+export interface CardBook {
+  /** Tracked deck labels; every other deck is one outcome after them. */
+  decks: string[];
+  /** Each tracked deck's icons; books built before they carried icons have none. */
+  icons?: string[][];
+  /** Each tracked deck's predicted share of the field, in `decks` order. */
+  shares: number[];
+  cards: CardRow[];
+}
+
 export interface CardInfo extends CardRow {
+  /** Set and number, which name the card in picks and in the lists' outcomes. */
+  uid: string;
   /** The chance a list at this event runs it, as priced when picks open. */
   rate: number;
 }
 
-const otherShare = 1 - DECK_SHARES.reduce((sum, share) => sum + share, 0);
-
 /** Basic energy isn't a pick; special energy is. */
 const BASIC_ENERGY = /^(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal) Energy$/;
 
-export const CARD_LIST: readonly CardInfo[] = data.cards
-  .filter((card: CardRow) => !BASIC_ENERGY.test(card.name))
-  .map(card => ({
-    ...card,
-    rate: DECK_SHARES.reduce((sum, share, deck) => sum + share * (card.decks[deck] ?? 0), otherShare * card.other)
-  }));
+export const cardUid = (card: { set: string; number: string }): string => `${card.set} ${card.number}`;
+
+/** Every pickable card in the book, priced from the book's one deck mix. */
+export function cardList(book: CardBook): CardInfo[] {
+  const otherShare = 1 - book.shares.reduce((sum, share) => sum + share, 0);
+  return book.cards
+    .filter(card => !BASIC_ENERGY.test(card.name))
+    .map(card => ({
+      ...card,
+      uid: cardUid(card),
+      rate: book.shares.reduce((sum, share, deck) => sum + share * (card.decks[deck] ?? 0), otherShare * card.other)
+    }));
+}
 
 export type CardTier = 'cut' | 'day2';
 /** At or above this rate a card is a top cut pick; below it, a day 2 pick. */
 export const CUT_TIER_PLAY = 0.01;
 /**
- * The share of the field in day 2, for pricing day 2 picks before day 1 ends.
- * The prototype's eight-round day 1 sends about 16.5% through (84 of 512 on
- * average); a real regional would take it from past events (18% at São Paulo).
+ * The share of the field in day 2, for pricing day 2 picks before day 1 ends:
+ * 18% at São Paulo, 18.6% at Stuttgart (501 of 2,698).
  */
-export const DAY2_SHARE = 0.165;
+export const DAY2_SHARE = 0.18;
 export const MULTIPLIER_CAP = 250;
 /**
  * A card nearly sure to be in the cut is a safe pick: priced fairly it could
@@ -214,6 +228,21 @@ export interface CardOutcome {
   copies: number;
 }
 
+/**
+ * What a hit pays per point staked, from the odds posted when it was picked
+ * and the parlay's multiplier (1 without one); 0 for a miss or a wrong parlay.
+ */
+export function paysFrom(posted: CardOdds, outcome: CardOutcome, exact?: { copies: number; x: number }): number {
+  if (outcome.decks === 0 || (exact !== undefined && exact.copies !== outcome.copies)) {
+    return 0;
+  }
+  const total =
+    posted.hit +
+    posted.decks.reduce((sum, leg) => (outcome.decks >= leg.decks ? sum + leg.x : sum), 0) +
+    posted.finish.reduce((sum, leg) => (RANK[outcome.placement] >= RANK[leg.place] ? sum + leg.x : sum), 0);
+  return Math.min(MULTIPLIER_CAP, total * (exact?.x ?? 1));
+}
+
 /** What a hit pays per point staked; 0 for a miss or a wrong parlay. */
 export function payoutMultiplier(
   card: CardInfo,
@@ -221,43 +250,6 @@ export function payoutMultiplier(
   outcome: CardOutcome,
   exact?: number
 ): number {
-  if (outcome.decks === 0 || (exact !== undefined && exact !== outcome.copies)) {
-    return 0;
-  }
-  const posted = cardOdds(card, sizes);
-  const total =
-    posted.hit +
-    posted.decks.reduce((sum, leg) => (outcome.decks >= leg.decks ? sum + leg.x : sum), 0) +
-    posted.finish.reduce((sum, leg) => (RANK[outcome.placement] >= RANK[leg.place] ? sum + leg.x : sum), 0);
-  return Math.min(MULTIPLIER_CAP, total * (exact === undefined ? 1 : exactMultiplier(card, exact)));
-}
-
-/** A seeded 0–1 roll for one player and one card, so a list is the same every time it's asked for. */
-function roll(seed: number, player: number, card: number, salt: number): number {
-  let h = (seed * 73856093) ^ (player * 19349663) ^ (card * 83492791) ^ (salt * 2654435761);
-  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
-  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-/**
- * Copies of a card in a made-up player's list (0 if they don't run it). The
- * prototype's players have no real lists, so each card is dealt from its rate
- * in the player's deck (its other-deck rate for "other" decks).
- */
-export function copiesIn(seed: number, player: { id: number; deck: number }, cardIndex: number): number {
-  const card = CARD_LIST[cardIndex];
-  const rate = card.decks[player.deck] ?? card.other;
-  if (roll(seed, player.id, cardIndex, 1) >= rate) {
-    return 0;
-  }
-  let edge = 0;
-  const r = roll(seed, player.id, cardIndex, 2);
-  for (const [i, share] of card.copies.entries()) {
-    edge += share;
-    if (r < edge) {
-      return i + 1;
-    }
-  }
-  return card.copies.length;
+  const parlay = exact === undefined ? undefined : { copies: exact, x: exactMultiplier(card, exact) };
+  return paysFrom(cardOdds(card, sizes), outcome, parlay);
 }

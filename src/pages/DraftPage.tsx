@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, on, onMount, Show, Switch } from 'solid-js';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
+import { latestMatches } from '../../shared/draft/book';
 import { DecksBoard } from './draft/Boards';
-import { matchMarkets } from './draft/book';
 import { CardsBoard } from './draft/CardsBoard';
 import { CardSlip } from './draft/CardSlip';
 import { MatchesBoard } from './draft/MatchesBoard';
@@ -19,33 +19,31 @@ const PLAYERS = { value: 'players' as const, label: 'Players' };
 const MINE = { value: 'mine' as const, label: 'My picks' };
 
 /**
- * Draft (/tools/draft), a prototype: a fantasy take on live events with play money.
- * Pick the winning deck, cards that turn up in the cut or day 2, featured
- * players and top tables; prices move with the crowd and picks settle from the event.
- * This build runs a made-up event in the browser so every rule can be tried
- * without an account.
+ * Draft (/tools/draft): a fantasy take on live events with play money. Pick
+ * the winning deck, cards that turn up in the cut or day 2, featured players
+ * and top tables, on the event the live schedule is on; prices move with
+ * signed-in picks and everything settles from the event's rounds and lists.
+ * Without an account the season is kept in this browser and never ranked.
  */
 export function DraftPage() {
   const store = createDraftStore();
   const [tab, setTab] = createSignal<Tab>('decks');
   const [selection, setSelection] = createSignal<Selection | null>(null);
   // A memo, so the tab options are rebuilt only when Matches unlocks, and the focused tab outlasts other updates.
-  const hasMatches = createMemo(() => matchMarkets(store.book()).length > 0);
+  const hasMatches = createMemo(() => latestMatches(store.book().markets).length > 0);
 
   onMount(() => {
     document.title = 'Draft — Ciphermaniac';
   });
-  // A new event or a fresh start drops whatever the slip was showing.
-  const eventSeed = createMemo(() => store.book().event.seed);
+  // The next event drops whatever the slip was showing; the first one arriving on load leaves the tab alone.
+  const eventSlug = createMemo(() => store.book().event?.slug);
   createEffect(
-    on(
-      eventSeed,
-      () => {
+    on(eventSlug, (slug, before) => {
+      if (before !== undefined && slug !== before) {
         setSelection(null);
         setTab('decks');
-      },
-      { defer: true }
-    )
+      }
+    })
   );
 
   // Only Matches is rebuilt, so the other tabs keep their buttons, and focus, when it unlocks.
@@ -62,7 +60,15 @@ export function DraftPage() {
     setSelection(null);
   };
   // Card picks open in a dialog; the rest open under their row.
-  const cardPick = () => (selection()?.market.startsWith('card:') ? selection() : null);
+  // By card, so the dialog stays put while the book refreshes under it.
+  const cardPick = createMemo(
+    () => {
+      const sel = selection();
+      return sel?.market.startsWith('card:') ? store.book().cards.find(c => c.uid === sel.market.slice(5)) : undefined;
+    },
+    undefined,
+    { equals: (a, b) => a?.uid === b?.uid }
+  );
   const board = { store, selected: null as Selection | null, onPick: setSelection };
 
   return (
@@ -91,7 +97,7 @@ export function DraftPage() {
         </Switch>
       </TabPanel>
       <Show when={cardPick()} keyed>
-        {sel => <CardSlip store={store} card={Number(sel.market.slice(5))} onClose={() => setSelection(null)} />}
+        {card => <CardSlip store={store} card={card} onClose={() => setSelection(null)} />}
       </Show>
     </>
   );

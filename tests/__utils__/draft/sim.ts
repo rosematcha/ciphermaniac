@@ -1,13 +1,16 @@
 /**
- * A made-up regional for the Picks prototype: 512 Masters with invented names,
- * on the deck shares the card odds use, paired Swiss by points. Day 1 is eight
- * rounds, day 2 is five more for players on 16 points or better, then a top 8.
- * Everything is seeded, so the same seed replays the same event.
- * @module src/pages/draft/sim
+ * A made-up regional for testing Draft's pricing: 512 Masters with invented
+ * names, on São Paulo's card book's deck shares, paired Swiss by points. Day 1
+ * is eight rounds, day 2 is five more for players on 16 points or better, then
+ * a top 8. Everything is seeded, so the same seed replays the same event. It
+ * was the prototype's event engine; production plays real events.
  */
 
-import data from '../../data/draft-cards.json';
-import { createRng } from '../../lib/cardWall/scene';
+import { cardList } from '../../../shared/draft/cards';
+import { SKILL_SPREAD, TIE_RATE } from '../../../shared/draft/chances';
+import { structureFor } from '../../../shared/draft/event';
+import { createRng } from '../../../src/lib/cardWall/scene';
+import data from '../../fixtures/draft/sao-paulo-cards.json';
 
 export interface Deck {
   name: string;
@@ -42,9 +45,11 @@ export const DAY1_ROUNDS = 8;
 export const SWISS_ROUNDS = 13;
 export const DAY2_POINTS = 16;
 export const CUT_SIZE = 8;
-export const TIE_RATE = 0.04;
-/** How far apart players are: strength is e to a normal draw with this spread, fit to the players index. */
-export const SKILL_SPREAD = 0.45;
+/** The replay's shape, as the house models a 512-player event. */
+export const STRUCTURE = structureFor(FIELD_SIZE);
+/** São Paulo's card book, which the replay deals lists from. */
+export const BOOK = data;
+export const CARD_LIST = cardList(data);
 
 export interface Player {
   id: number;
@@ -236,4 +241,34 @@ export function nextCutPairings(previous: readonly Match[]): Match[] {
 /** A seeded roll for anything else the event decides, kept apart from pairings. */
 export function eventRng(seed: number, salt: number): () => number {
   return createRng(seed * 7919 + salt);
+}
+
+/** A seeded 0–1 roll for one player and one card, so a list is the same every time it's asked for. */
+function roll(seed: number, player: number, card: number, salt: number): number {
+  let h = (seed * 73856093) ^ (player * 19349663) ^ (card * 83492791) ^ (salt * 2654435761);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Copies of a card in a made-up player's list (0 if they don't run it). The
+ * replay's players have no real lists, so each card is dealt from its rate in
+ * the player's deck (its other-deck rate for "other" decks).
+ */
+export function copiesIn(seed: number, player: { id: number; deck: number }, cardIndex: number): number {
+  const card = CARD_LIST[cardIndex];
+  const rate = card.decks[player.deck] ?? card.other;
+  if (roll(seed, player.id, cardIndex, 1) >= rate) {
+    return 0;
+  }
+  let edge = 0;
+  const r = roll(seed, player.id, cardIndex, 2);
+  for (const [i, share] of card.copies.entries()) {
+    edge += share;
+    if (r < edge) {
+      return i + 1;
+    }
+  }
+  return card.copies.length;
 }

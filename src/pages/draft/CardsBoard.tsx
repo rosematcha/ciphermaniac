@@ -2,9 +2,9 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { CardImage } from '../../components/CardImage';
+import { cardGate, cardSizes, CLOSED } from '../../../shared/draft/book';
+import { type CardInfo, cardOdds, type CardTier, tierOf } from '../../../shared/draft/cards';
 import type { BoardProps } from './Boards';
-import { cardGate, cardSizes } from './book';
-import { CARD_LIST, type CardInfo, cardOdds, type CardTier, tierOf } from './cards';
 import { cardLabel, times } from './CardSlip';
 import { points } from './view';
 
@@ -16,7 +16,6 @@ function playRate(play: number): string {
 
 interface TileProps {
   card: CardInfo;
-  index: number;
   hit: number;
   staked: number;
   open: boolean;
@@ -34,8 +33,8 @@ function CardPickTile(props: TileProps) {
       type='button'
       class='card-tile dr-tile'
       aria-haspopup='dialog'
-      aria-label={`Pick: ${cardLabel(props.index)}. In ${rate()} of lists, pays ${times(props.hit)} on a hit`}
-      data-pick={`card:${props.index}:0`}
+      aria-label={`Pick: ${cardLabel({ ...props.card, tier: tierOf(props.card) })}. In ${rate()} of lists, pays ${times(props.hit)} on a hit`}
+      data-pick={`card:${props.card.uid}:0`}
       // Not `disabled`: a closed tile still takes focus from Show more, though Tab passes it by.
       aria-disabled={props.open ? undefined : 'true'}
       tabIndex={props.open ? undefined : -1}
@@ -76,7 +75,7 @@ function CardPickTile(props: TileProps) {
 }
 
 /**
- * Card picks: every card from São Paulo's lists but basic energy, split into
+ * Card picks: every card in the event's card book but basic energy, split into
  * top cut picks (played in 1% of lists or more) and day 2 picks (rarer),
  * searchable by name, as an art grid. A tile opens the pick.
  */
@@ -84,21 +83,30 @@ export function CardsBoard(props: BoardProps) {
   const [tier, setTier] = createSignal<CardTier>('cut');
   const [query, setQuery] = createSignal('');
   const [shown, setShown] = createSignal(PAGE);
-  const sizes = () => cardSizes(props.store.book());
-  const open = () => cardGate(props.store.book());
+  const event = () => props.store.book().event;
+  const sizes = () => {
+    const e = event();
+    return e ? cardSizes(e) : { cut: 16, day2: 450 };
+  };
+  const open = () => {
+    const e = event();
+    return e ? cardGate(e, props.store.now()) : CLOSED;
+  };
   const matching = createMemo(() => {
     const q = query().trim().toLowerCase();
-    return CARD_LIST.map((card, index) => ({ card, index })).filter(
-      ({ card }) =>
-        tierOf(card) === tier() && (q === '' || `${card.name} ${card.set} ${card.number}`.toLowerCase().includes(q))
-    );
+    return props.store
+      .book()
+      .cards.filter(
+        card =>
+          tierOf(card) === tier() && (q === '' || `${card.name} ${card.set} ${card.number}`.toLowerCase().includes(q))
+      );
   });
-  const staked = (index: number) =>
+  const staked = (uid: string) =>
     props.store
       .book()
-      .cardPicks.filter(p => p.card === index && !p.result)
+      .wallet.cardPicks.filter(p => p.slug === event()?.slug && p.card === uid && !p.result)
       .reduce((sum, p) => sum + p.stake, 0);
-  const pick = (index: number) => props.onPick({ market: `card:${index}`, outcome: 0 });
+  const pick = (uid: string) => props.onPick({ market: `card:${uid}`, outcome: 0 });
   let grid: HTMLDivElement | undefined;
   // Focus moves to the first new card, so Tab carries on through the new results.
   const more = () => {
@@ -151,18 +159,21 @@ export function CardsBoard(props: BoardProps) {
       </div>
       <Show
         when={matching().length > 0}
-        fallback={<p class='dr-empty dr-narrow'>No card by that name in this group.</p>}
+        fallback={
+          <Show when={props.store.book().cards.length > 0}>
+            <p class='dr-empty dr-narrow'>No card by that name in this group.</p>
+          </Show>
+        }
       >
         <div ref={grid} class='cards-grid'>
           <For each={matching().slice(0, shown())}>
-            {({ card, index }) => (
+            {card => (
               <CardPickTile
                 card={card}
-                index={index}
                 hit={cardOdds(card, sizes()).hit}
-                staked={staked(index)}
+                staked={staked(card.uid)}
                 open={open().open}
-                onPick={() => pick(index)}
+                onPick={() => pick(card.uid)}
               />
             )}
           </For>

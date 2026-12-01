@@ -1,39 +1,36 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { type About, aboutOf, type Gate, type MarketKind } from '../../../shared/draft/book';
 import { quote, type Quote } from '../../../shared/draft/lmsr';
 import { PHONE_QUERY, returnFocus } from './Sheet';
-import { gate, type Gate, type Market, marketById, type MarketKind, playersOf } from './book';
 import type { DraftStore } from './store';
-import { type Player, SWISS_ROUNDS } from './sim';
-import { deckName, openingStake, points, quickStakes } from './view';
+import { gateOf, openingStake, points, quickStakes } from './view';
 
 export interface Selection {
   market: string;
   outcome: number;
 }
 
-const CUT_STAGES = ['quarterfinals', 'semifinals', 'final'];
-
-/** A match's round, Swiss or top cut, for its label. */
-function roundLabel(round: number): string {
-  return round > SWISS_ROUNDS ? `the ${CUT_STAGES[round - SWISS_ROUNDS - 1] ?? 'top 8'}` : `round ${round}`;
+/** A match's round for its label: `round 9`, or a top cut round by name, `the top 8`. */
+function roundLabel(about: About): string {
+  return about.stage ? `the ${about.stage.toLowerCase()}` : `round ${about.round ?? ''}`;
 }
 
-const LABELS: Record<MarketKind, (market: Market, outcome: number, players: readonly Player[]) => string> = {
-  deck: (_, outcome) => `${deckName(outcome)} wins`,
-  day2: (market, outcome, players) => `${players[market.subject].name} ${outcome === 0 ? 'makes' : 'misses'} day 2`,
-  player: (market, outcome, players) =>
-    `${players[market.subject].name} ${outcome === 0 ? 'makes' : 'misses'} the top 8`,
-  match: (market, outcome, players) =>
-    `${players[market.seats?.[outcome] ?? 0].name} wins table ${market.subject}, ${roundLabel(market.round ?? 0)}`
+const LABELS: Record<MarketKind, (about: About, outcome: number) => string> = {
+  deck: (about, outcome) => `${about.names[outcome]} wins`,
+  day2: (about, outcome) => `${about.names[0]} ${outcome === 0 ? 'makes' : 'misses'} day 2`,
+  player: (about, outcome) => `${about.names[0]} ${outcome === 0 ? 'makes' : 'misses'} the top 8`,
+  match: (about, outcome) => `${about.names[outcome]} wins table ${about.table ?? ''}, ${roundLabel(about)}`
 };
 
 /** What a pick is on, as a sentence. */
+export function aboutLabel(about: About, outcome: number): string {
+  return LABELS[about.kind](about, outcome);
+}
+
+/** What a selected pick is on, from its market on the board. */
 export function pickLabel(store: DraftStore, sel: Selection): string {
-  const market = marketById(store.book(), sel.market);
-  if (!market) {
-    return '';
-  }
-  return LABELS[market.kind](market, sel.outcome, playersOf(store.book()));
+  const market = store.book().markets.find(m => m.id === sel.market);
+  return market ? aboutLabel(aboutOf(market), sel.outcome) : '';
 }
 
 interface FormProps {
@@ -183,21 +180,16 @@ export function StakeField(props: {
  * player didn't see. Closing it hands focus back to the pick button.
  */
 export function Slip(props: { store: DraftStore; selection: Selection; onClose: () => void }) {
-  const [stake, setStake] = createSignal(untrack(() => openingStake(props.store.book().balance)));
-  const market = () => marketById(props.store.book(), props.selection.market);
+  const [stake, setStake] = createSignal(untrack(() => openingStake(props.store.book().wallet.balance)));
+  const market = () => props.store.book().markets.find(m => m.id === props.selection.market);
   const [seenVersion, setSeenVersion] = createSignal(untrack(() => market()?.version ?? 0));
   const [problem, setProblem] = createSignal('');
   const [placed, setPlaced] = createSignal<{ label: string; payout: number } | null>(null);
   let input: HTMLInputElement | undefined;
   let root: HTMLDivElement | undefined;
-  // The event this slip was opened in; a pick never lands in a later one.
-  const openedIn = untrack(() => props.store.book().event.seed);
   const pickKey = untrack(() => `${props.selection.market}:${props.selection.outcome}`);
 
-  const currentGate = (): Gate => {
-    const m = market();
-    return m ? gate(props.store.book(), m) : { open: false, note: 'Picks are closed' };
-  };
+  const currentGate = (): Gate => gateOf(props.store, market());
   const quoted = createMemo(() => {
     const m = market();
     return m && stake() > 0 ? quote(m.q, m.b, props.selection.outcome, stake()) : null;
@@ -207,7 +199,7 @@ export function Slip(props: { store: DraftStore; selection: Selection; onClose: 
     if (!currentGate().open) {
       return 'closed';
     }
-    return moved() && props.store.book().balance > 0 ? 'accept' : 'place';
+    return moved() && props.store.book().wallet.balance > 0 ? 'accept' : 'place';
   });
   // An update can close or reprice the pick under the player. If it takes the focused action away, hand
   // focus to the new price or to Cancel, so Escape and Tab still work; never pull it from somewhere else.
@@ -254,18 +246,13 @@ export function Slip(props: { store: DraftStore; selection: Selection; onClose: 
   });
 
   const submit = async () => {
-    const result = await props.store.place({
-      ...props.selection,
-      stake: stake(),
-      version: seenVersion(),
-      event: openedIn
-    });
+    const result = await props.store.place({ ...props.selection, stake: stake(), version: seenVersion() });
     if (result.ok) {
       setPlaced({ label: pickLabel(props.store, props.selection), payout: result.pick.payout });
       return;
     }
     const problems: Partial<Record<typeof result.reason, string>> = {
-      funds: `You have ${points(props.store.book().balance)} points.`,
+      funds: `You have ${points(props.store.book().wallet.balance)} points.`,
       unsaved: "This browser couldn't save the pick, so nothing was charged. Try again."
     };
     setProblem(problems[result.reason] ?? '');
@@ -279,7 +266,7 @@ export function Slip(props: { store: DraftStore; selection: Selection; onClose: 
           <SlipForm
             label={pickLabel(props.store, props.selection)}
             stake={stake()}
-            balance={props.store.book().balance}
+            balance={props.store.book().wallet.balance}
             quoted={quoted()}
             gate={currentGate()}
             moved={moved()}

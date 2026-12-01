@@ -1,197 +1,238 @@
 /**
- * The Draft prototype's one piece of state: a Book, kept in this browser so a
- * reload carries on where it left off. Restarting deals a fresh event.
+ * Draft's one store: the event, its markets and card book, and the season's
+ * wallet, behind one interface whether the season is local or signed in.
+ *
+ * Both quote from the server's published markets. A signed-in pick goes to
+ * the server, which prices it, moves the market and answers with the wallet.
+ * A local pick is priced the same way in this browser and moves nothing.
+ * Local picks settle here with the same shared code the server settles with,
+ * from the published markets and the event's lists.
  * @module src/pages/draft/store
  */
 
-import { createSignal, onCleanup } from 'solid-js';
+import { type Accessor, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import {
-  advance,
-  type Book,
-  type CardPlaceResult,
-  claimHouse,
   DECK_ID,
-  newBook,
-  place,
-  placeCard,
+  HOUSE_CARD,
+  type ListOutcomes,
+  type Market,
+  newWallet,
+  settleWallet,
+  type Wallet
+} from '../../../shared/draft/book';
+import { type CardInfo, cardList } from '../../../shared/draft/cards';
+import type { EventState } from '../../../shared/draft/event';
+import type { LiveEvent } from '../../../shared/live/types';
+import {
+  fetchBook,
+  fetchLists,
+  fetchMine,
+  fetchPublished,
+  fetchSignedIn,
+  type Posted,
+  postPick,
+  type Published
+} from './data';
+import {
+  type CardOrder,
+  type CardPlaceResult,
+  load,
+  localCard,
+  localHouse,
+  localPick,
+  localSeason,
+  type Order,
   type PlaceResult
-} from './book';
+} from './local';
 
-/** Bump when the saved shape changes; an older save is dropped and a fresh event dealt. */
-const KEY = 'draft-prototype-v6';
-const PHASES = new Set(['pre', 'paired', 'playing', 'between', 'overnight', 'done']);
-const KINDS = new Set(['deck', 'player', 'day2', 'match']);
-
-function hasWallet(book: Partial<Book>): boolean {
-  return typeof book.balance === 'number' && Number.isFinite(book.balance) && typeof book.house?.claimed === 'boolean';
+export interface Book {
+  season: string;
+  event: EventState | null;
+  upcoming: LiveEvent | null;
+  markets: Market[];
+  cards: CardInfo[];
+  wallet: Wallet;
 }
 
-function hasEvent(book: Partial<Book>): boolean {
-  const { event } = book;
-  return (
-    PHASES.has(event?.phase ?? '') &&
-    typeof event?.seed === 'number' &&
-    Array.isArray(event.swiss) &&
-    Array.isArray(event.cut) &&
-    Array.isArray(book.picks) &&
-    Array.isArray(book.cardPicks)
-  );
+/** How often the published state is read while the page is open. */
+const REFRESH_MS = 60_000;
+/** How often the clock behind the time-based closes ticks. */
+const TICK_MS = 15_000;
+
+/** Every event a wallet has open picks on, for settling. */
+function openSlugs(wallet: Wallet): string[] {
+  const open = [...wallet.picks, ...wallet.cardPicks, ...wallet.house].filter(p => !p.result);
+  return [...new Set(open.map(p => p.slug))];
 }
 
-function hasMarkets(book: Partial<Book>): boolean {
-  const markets = book.markets ?? [];
-  return (
-    markets.some(m => m?.id === DECK_ID) && markets.every(m => KINDS.has(m?.kind) && typeof m?.subject === 'number')
-  );
-}
-
-function isBook(value: unknown): value is Book {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-  const book = value as Partial<Book>;
-  return hasWallet(book) && hasEvent(book) && hasMarkets(book);
-}
-
-export interface Saved {
-  /** Bumped on every write, so another tab's newer state is never overwritten by a stale one. */
-  rev: number;
-  book: Book;
-}
-
-function load(): Saved | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (!parsed || typeof parsed !== 'object' || !('rev' in parsed) || !('book' in parsed)) {
-      return null;
+/** The published markets and lists of every event the local wallet has open picks on. */
+async function settlementFor(wallet: Wallet, current: Published | null) {
+  const markets = new Map<string, Market>();
+  const lists = new Map<string, ListOutcomes>();
+  for (const slug of openSlugs(wallet)) {
+    const published = slug === current?.event?.slug ? current : await fetchPublished(slug);
+    const event = published?.event;
+    for (const m of published?.markets ?? []) {
+      markets.set(`${slug}:${m.id}`, m);
     }
-    const { rev, book } = parsed as { rev: unknown; book: unknown };
-    return typeof rev === 'number' && isBook(book) ? { rev, book } : null;
-  } catch {
-    return null;
+    const listed = event?.listed ? await fetchLists(event.rk9Id) : null;
+    if (listed) {
+      lists.set(slug, listed);
+    }
   }
+  return { markets, lists };
 }
 
-/** Whether a write landed. */
-function save(saved: Saved): boolean {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(saved));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** True when this browser keeps a save at all; without one the prototype runs in memory for the visit. */
-function storageWorks(): boolean {
-  try {
-    localStorage.setItem(`${KEY}-probe`, '1');
-    localStorage.removeItem(`${KEY}-probe`);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * One change, applied to whichever state is newest: this tab's, or a save
- * another tab wrote since. Pure, so the cross-tab cases can be tested; the
- * store runs it inside a lock so no other tab writes between its read and
- * its write. `change` returns the next book (or the same one for no change)
- * and anything the caller should get back, such as a pick's receipt.
- */
-export function applyLatest<T>(
-  local: Saved,
-  saved: Saved | null,
-  change: (book: Book) => { book: Book; result: T }
-): { state: Saved; result: T; write: boolean } {
-  // Only a newer save wins; an older one (this tab's last write failed) must not undo what it holds in memory.
-  const base = saved && saved.rev > local.rev ? saved : local;
-  const { book, result } = change(base.book);
-  const write = book !== base.book;
-  return { state: write ? { rev: base.rev + 1, book } : base, result, write };
-}
-
-/** Where an event stands: the step the replay button shows is only taken if it's still there. */
-function stamp(book: Book): string {
-  return `${book.event.seed}:${book.event.phase}:${book.event.swiss.length}:${book.event.cut.length}`;
-}
-
-/** One replay step, taken only from the state it was asked for, so a second queued press can't skip a window. */
-export function stepFrom(at: string) {
-  return (book: Book): Book => (stamp(book) === at ? advance(book) : book);
-}
-
-/** Runs `fn` while holding the draft's cross-tab lock, where the browser has one. */
-function exclusive<T>(fn: () => T): Promise<T> {
-  const { locks } = navigator as Navigator & { locks?: LockManager };
-  return locks ? locks.request(KEY, () => fn()) : Promise.resolve(fn());
-}
-
-const UNSAVED: PlaceResult = { ok: false, reason: 'unsaved' };
-const CARD_UNSAVED: CardPlaceResult = { ok: false, reason: 'unsaved' };
+const CLOSED = { ok: false, reason: 'closed' } as const;
+const UNSAVED = { ok: false, reason: 'unsaved' } as const;
 
 export function createDraftStore() {
-  const persisted = storageWorks();
-  const initial = persisted ? load() : null;
-  let state: Saved = initial ?? { rev: 0, book: newBook(Date.now() % 100000) };
-  if (!initial && persisted) {
-    // Saved straight away, so a second tab opened now deals into the same event.
-    save(state);
-  }
-  const [book, setBook] = createSignal<Book>(state.book);
-  const show = (next: Saved) => {
-    state = next;
-    setBook(next.book);
-  };
-  /**
-   * Applies a change to the newest state and saves it, all under the lock. If the save fails in a
-   * browser that does keep saves, nothing changes on screen and `failed` comes back instead, so a
-   * receipt is never shown for something another tab could later overwrite.
-   */
-  const run = <T>(change: (current: Book) => { book: Book; result: T }, failed: T): Promise<T> =>
-    exclusive(() => {
-      const applied = applyLatest(state, persisted ? load() : null, change);
-      if (applied.write && persisted && !save(applied.state)) {
-        return failed;
+  const [published, setPublished] = createSignal<Published | null>(null);
+  const [cards, setCards] = createSignal<CardInfo[]>([]);
+  const [wallet, setWallet] = createSignal<Wallet>(load()?.wallet ?? newWallet(''));
+  const [now, setNow] = createSignal(Date.now());
+  const [signedIn, setSignedIn] = createSignal(false);
+  let local: ReturnType<typeof localSeason> | null = null;
+
+  const book: Accessor<Book> = createMemo(() => ({
+    season: published()?.season ?? '',
+    event: published()?.event ?? null,
+    upcoming: published()?.upcoming ?? null,
+    markets: published()?.markets ?? [],
+    cards: cards(),
+    wallet: wallet()
+  }));
+
+  /** A local season settles here; a signed-in one is read back from the server, which settled it. */
+  /** What the server has decided so far; a signed-in season is read again only when it changes. */
+  let decided: string | null = null;
+  const settle = async (next: Published) => {
+    if (signedIn()) {
+      const now = `${next.event?.slug}:${next.event?.listed}:${next.markets.filter(m => m.status !== 'open').length}`;
+      if (now !== decided) {
+        decided = now;
+        setWallet((await fetchMine()) ?? wallet());
       }
-      show(applied.state);
-      return applied.result;
-    });
-  const commit = (next: (current: Book) => Book) => run(b => ({ book: next(b), result: undefined }), undefined);
-  const onStorage = (e: StorageEvent) => {
-    const saved = e.key === KEY ? load() : null;
-    if (saved && saved.rev > state.rev) {
-      show(saved);
+      return;
+    }
+    // A season is only started once there is one; with nothing scheduled the saved one is left alone.
+    local ??= next.season ? localSeason(next.season, setWallet) : null;
+    const { markets, lists } = await settlementFor(wallet(), next);
+    await local?.run(w => ({ wallet: settleWallet(w, markets, lists), result: undefined }), undefined);
+  };
+
+  const refresh = async () => {
+    const next = await fetchPublished();
+    const slug = next?.event?.slug;
+    if (slug && slug !== published()?.event?.slug) {
+      setCards(cardList((await fetchBook(slug)) ?? { decks: [], shares: [], cards: [] }));
+    }
+    if (next) {
+      setPublished(next);
+      await settle(next);
     }
   };
-  window.addEventListener('storage', onStorage);
-  onCleanup(() => window.removeEventListener('storage', onStorage));
-  return {
-    book,
-    step: () => commit(stepFrom(stamp(book()))),
-    /** The next event, carrying the season's balance in. Only once this one is over. */
-    nextEvent: () => commit(b => (b.event.phase === 'done' ? newBook(Date.now() % 100000, b.balance) : b)),
-    startOver: () => void commit(() => newBook(Date.now() % 100000)),
-    /** True when the offer was taken; false if another tab or a closing window got there first. */
-    claimHouse: () =>
-      run(b => {
-        const next = claimHouse(b);
-        return { book: next, result: next !== b };
-      }, false),
-    /** The receipt comes from the same locked change that records the pick, so it can't disagree with the save. */
-    place: (order: Parameters<typeof place>[1]): Promise<PlaceResult> =>
-      run(b => {
-        const result = place(b, order);
-        return { book: result.ok ? result.book : b, result };
-      }, UNSAVED),
-    placeCard: (order: Parameters<typeof placeCard>[1]): Promise<CardPlaceResult> =>
-      run(b => {
-        const result = placeCard(b, order);
-        return { book: result.ok ? result.book : b, result };
-      }, CARD_UNSAVED)
+
+  /** Signed in or local is settled once, before the first read of the season. */
+  const start = async () => {
+    setSignedIn(await fetchSignedIn());
+    await refresh();
   };
+  onMount(() => {
+    void start();
+  });
+  // A tab in the background reads nothing; it catches up when it's shown again.
+  const onShow = () => void (document.hidden ? undefined : refresh());
+  document.addEventListener('visibilitychange', onShow);
+  const timers = [
+    setInterval(() => void (document.hidden ? undefined : refresh()), REFRESH_MS),
+    setInterval(() => setNow(Date.now()), TICK_MS)
+  ];
+  onCleanup(() => {
+    timers.forEach(clearInterval);
+    document.removeEventListener('visibilitychange', onShow);
+    local?.stop();
+  });
+
+  /** A signed-in answer: the new wallet, and the market the pick moved. */
+  const took = (answer: { wallet: Wallet; market?: Market }) => {
+    setWallet(answer.wallet);
+    const moved = answer.market;
+    const current = published();
+    if (moved && current) {
+      setPublished({ ...current, markets: current.markets.map(m => (m.id === moved.id ? moved : m)) });
+    }
+  };
+
+  /** Sends a signed-in pick; a refusal because the price moved reads the market again. */
+  const send = async (body: Record<string, unknown>) => {
+    const answer = await postPick(body);
+    if (answer.ok) {
+      took(answer);
+    } else if (answer.reason === 'moved') {
+      void refresh();
+    }
+    return answer;
+  };
+
+  return { book, now, signedIn, ...actions({ book, signedIn, local: () => local, send }) };
+}
+
+interface Actions {
+  book: Accessor<Book>;
+  signedIn: Accessor<boolean>;
+  local: () => ReturnType<typeof localSeason> | null;
+  send: (body: Record<string, unknown>) => Promise<Posted>;
+}
+
+/** Picks and the house offer, signed in through the server or local in this browser. */
+function actions({ book, signedIn, local, send }: Actions) {
+  const place = async (order: Order): Promise<PlaceResult> => {
+    const { event, markets } = book();
+    if (!event || (!signedIn() && !local())) {
+      return CLOSED;
+    }
+    if (signedIn()) {
+      const answer = await send({ event: event.slug, kind: 'market', ...order });
+      const pick = answer.ok ? answer.wallet.picks.at(-1) : undefined;
+      return answer.ok ? (pick ? { ok: true, pick } : UNSAVED) : answer;
+    }
+    const market = markets.find(m => m.id === order.market);
+    return local()?.run(w => localPick(w, event, market, order), UNSAVED) ?? CLOSED;
+  };
+
+  const placeCard = async (order: CardOrder): Promise<CardPlaceResult> => {
+    const { event } = book();
+    if (!event) {
+      return CLOSED;
+    }
+    if (signedIn()) {
+      const answer = await send({ event: event.slug, kind: 'card', ...order });
+      const pick = answer.ok ? answer.wallet.cardPicks.at(-1) : undefined;
+      if (!answer.ok) {
+        return answer.reason === 'moved' ? CLOSED : { ok: false, reason: answer.reason };
+      }
+      return pick ? { ok: true, pick } : UNSAVED;
+    }
+    const card = book().cards.find(c => c.uid === order.card);
+    return local()?.run(w => localCard(w, event, card, order), UNSAVED) ?? CLOSED;
+  };
+
+  /** True when the offer was taken; false if another tab, or a close, got there first. */
+  const claimHouse = async (): Promise<boolean> => {
+    const { event, markets } = book();
+    const card = book().cards.find(c => c.name === HOUSE_CARD);
+    if (!event || !card) {
+      return false;
+    }
+    if (signedIn()) {
+      return (await send({ event: event.slug, kind: 'house' })).ok;
+    }
+    const deck = markets.find(m => m.id === DECK_ID);
+    return local()?.run(w => localHouse(w, event, deck, card), false) ?? false;
+  };
+
+  return { place, placeCard, claimHouse };
 }
 
 export type DraftStore = ReturnType<typeof createDraftStore>;

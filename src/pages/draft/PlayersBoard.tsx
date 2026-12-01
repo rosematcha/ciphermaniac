@@ -1,10 +1,10 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createResource, createSignal, For, Show } from 'solid-js';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
+import { DECK_ID, type Market, marketsOf } from '../../../shared/draft/book';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import { type BoardProps, Holding, isSelected, MarketBar, PickButton, PickStrip } from './Boards';
-import { gate, type Market, marketsOf, playersOf } from './book';
-import { records } from './sim';
-import { deckIcons, deckName, shownPrices } from './view';
+import { fetchReportedDecks } from './data';
+import { gateOf, shownPrices } from './view';
 
 type Target = 'player' | 'day2';
 
@@ -37,12 +37,13 @@ function playerResult(market: Market, target: Target): string {
 export function PlayersBoard(props: BoardProps) {
   const [target, setTarget] = createSignal<Target>('player');
   // Ordered by top 8 opener, so rows keep their place as prices move and across both picks.
-  const markets = () => marketsOf(props.store.book(), target());
-  const players = () => playersOf(props.store.book());
-  const recs = () => records(players(), props.store.book().event.swiss);
-  const record = (id: number) => {
-    const r = recs()[id];
-    return `${r.wins}-${r.losses}-${r.ties}`;
+  const markets = () => marketsOf(props.store.book().markets, target());
+  // Decks come from the live page's reports, where viewers have named one; icons from the deck market's.
+  const [reports] = createResource(() => props.store.book().event?.slug, fetchReportedDecks);
+  const deckOf = (m: Market) => reports()?.[m.keys?.[0] ?? ''] ?? '';
+  const iconsOf = (label: string) => {
+    const deck = props.store.book().markets.find(m => m.id === DECK_ID);
+    return deck?.icons?.[deck.names.indexOf(label)] ?? [];
   };
   return (
     <section class='dr-narrow' aria-labelledby='dr-players-head'>
@@ -92,27 +93,31 @@ export function PlayersBoard(props: BoardProps) {
             <For each={markets().map(m => m.id)}>
               {(_, i) => {
                 const m = () => markets()[i()];
-                const player = () => players()[m().subject];
+                const name = () => m().names[0];
                 const price = (outcome: number) => shownPrices(m())[outcome];
                 return (
                   <>
                     <tr classList={{ 'is-sel': isSelected(props, m().id) }}>
                       <td>
-                        <b>{player().name}</b>
+                        <b>{name()}</b>
                         <Holding store={props.store} market={m().id} outcome={0} side='yes' />
                         <Holding store={props.store} market={m().id} outcome={1} side='no' />
                       </td>
-                      <td class='num'>{record(player().id)}</td>
+                      <td class='num'>{m().records?.[0]}</td>
                       <td class='dr-hide-s'>
-                        <span class='dr-deck'>
-                          <ArchetypeIcons slugs={deckIcons(player().deck)} size={20} />
-                          {deckName(player().deck)}
-                        </span>
+                        <Show when={deckOf(m())}>
+                          {deck => (
+                            <span class='dr-deck'>
+                              <ArchetypeIcons slugs={iconsOf(deck())} size={20} />
+                              {deck()}
+                            </span>
+                          )}
+                        </Show>
                       </td>
                       <td class='num dr-hide-s'>{price(0)}%</td>
                       <td class='dr-picks'>
                         <Show
-                          when={gate(props.store.book(), m()).open}
+                          when={gateOf(props.store, m()).open}
                           fallback={<span class='dr-tag'>{playerResult(m(), target())}</span>}
                         >
                           <PickButton
@@ -120,14 +125,14 @@ export function PlayersBoard(props: BoardProps) {
                             market={m()}
                             outcome={0}
                             label={`Yes ${price(0)}`}
-                            aria={`${player().name} ${ASKS[target()].yes}`}
+                            aria={`${name()} ${ASKS[target()].yes}`}
                           />
                           <PickButton
                             {...props}
                             market={m()}
                             outcome={1}
                             label={`No ${price(1)}`}
-                            aria={`${player().name} ${ASKS[target()].no}`}
+                            aria={`${name()} ${ASKS[target()].no}`}
                           />
                         </Show>
                       </td>

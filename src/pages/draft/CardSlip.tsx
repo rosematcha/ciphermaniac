@@ -1,10 +1,11 @@
 import { createSignal, For, Show, untrack } from 'solid-js';
 import { CardImage } from '../../components/CardImage';
-import { cardGate, cardLeast, cardRoom, cardSizes } from './book';
+import { cardGate, cardLeast, type CardPick, cardRoom, cardSizes, CLOSED } from '../../../shared/draft/book';
 import {
-  CARD_LIST,
+  type CardInfo,
   cardOdds,
   type CardOutcome,
+  type CardTier,
   exactMultiplier,
   isSafe,
   maxMultiplier,
@@ -12,7 +13,7 @@ import {
   type Placement,
   SAFE_STAKE,
   tierOf
-} from './cards';
+} from '../../../shared/draft/cards';
 import { Sheet } from './Sheet';
 import { SlipDone, StakeField } from './Slip';
 import type { DraftStore } from './store';
@@ -26,12 +27,15 @@ export function times(x: number): string {
   return `×${x.toFixed(x < 2 ? 2 : 1)}`;
 }
 
-/** The card pick's ask, as a sentence. */
-export function cardLabel(index: number, exact?: number): string {
-  const card = CARD_LIST[index];
-  const ask = `${card.name} (${card.set} ${card.number}) ${tierOf(card) === 'cut' ? 'makes the top cut' : 'makes day 2'}`;
+/** The card pick's ask, as a sentence: the card's name, set and number, and its tier. */
+export function cardLabel(card: { name: string; uid: string; tier: CardTier }, exact?: number): string {
+  const ask = `${card.name} (${card.uid}) ${card.tier === 'cut' ? 'makes the top cut' : 'makes day 2'}`;
   return exact === undefined ? ask : `${ask} with exactly ${exact} ${exact === 1 ? 'copy' : 'copies'}`;
 }
+
+/** A card pick's ask, from what the pick kept. */
+export const pickedCard = (pick: CardPick) =>
+  cardLabel({ name: pick.name, uid: pick.card, tier: pick.tier }, pick.exact?.copies);
 
 const REACHED: Record<Placement, string> = {
   win: 'one won',
@@ -58,31 +62,38 @@ export function outcomeText(outcome: CardOutcome, exact?: number): string {
  * the least and the most, and for a top cut pick the optional exact-count
  * parlay. The bonuses for more decks and a better finish pay at settlement.
  */
-export function CardSlip(props: { store: DraftStore; card: number; onClose: () => void }) {
-  const room = () => cardRoom(props.store.book(), props.card);
+export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: () => void }) {
+  const card = () => props.card;
+  const wallet = () => props.store.book().wallet;
+  const event = () => props.store.book().event;
+  const sizes = () => {
+    const e = event();
+    return e ? cardSizes(e) : { cut: 16, day2: 450 };
+  };
+  const room = () => cardRoom(wallet(), event()?.slug ?? '', isSafe(card(), sizes()));
   const [exact, setExact] = createSignal<number | undefined>(undefined);
   const [problem, setProblem] = createSignal('');
   const [placing, setPlacing] = createSignal(false);
   const [placed, setPlaced] = createSignal<{ label: string; payout: number } | null>(null);
-  const openedIn = untrack(() => props.store.book().event.seed);
   let input: HTMLInputElement | undefined;
 
-  const card = () => CARD_LIST[props.card];
   const tier = () => tierOf(card());
-  const sizes = () => cardSizes(props.store.book());
   const posted = () => cardOdds(card(), sizes());
   const least = () =>
     Math.min(MULTIPLIER_CAP, posted().hit * (exact() === undefined ? 1 : exactMultiplier(card(), exact() ?? 0)));
-  const [stake, setStake] = createSignal(untrack(() => cardOpeningStake(props.store.book().balance, room(), least())));
-  const open = () => cardGate(props.store.book());
+  const [stake, setStake] = createSignal(untrack(() => cardOpeningStake(wallet().balance, room(), least())));
+  const open = () => {
+    const e = event();
+    return e ? cardGate(e, props.store.now()) : CLOSED;
+  };
   // A count that pays no more than the plain pick isn't worth offering as a parlay.
   const counts = () => [1, 2, 3, 4].filter(c => exactMultiplier(card(), c) > 1);
   const note = () => {
     if (!open().open) {
       return open().note;
     }
-    if (props.store.book().balance === 0 || stake() > props.store.book().balance) {
-      return `You have ${points(props.store.book().balance)} points.`;
+    if (wallet().balance === 0 || stake() > wallet().balance) {
+      return `You have ${points(wallet().balance)} points.`;
     }
     if (room() === 0 || stake() > room()) {
       return `Safe picks take up to ${SAFE_STAKE} points an event. ${points(room())} left.`;
@@ -95,7 +106,7 @@ export function CardSlip(props: { store: DraftStore; card: number; onClose: () =
       : `Under ${points(leastGaining(least()))} points, a hit pays back only the stake.`;
   };
   const canPlace = () =>
-    open().open && !placing() && gains(stake(), least()) && stake() <= Math.min(props.store.book().balance, room());
+    open().open && !placing() && gains(stake(), least()) && stake() <= Math.min(wallet().balance, room());
 
   const submit = async () => {
     // A double-click would otherwise queue a second pick behind the first and charge twice.
@@ -104,11 +115,11 @@ export function CardSlip(props: { store: DraftStore; card: number; onClose: () =
     }
     setPlacing(true);
     const result = await props.store
-      .placeCard({ card: props.card, stake: stake(), exact: exact(), event: openedIn })
+      .placeCard({ card: card().uid, stake: stake(), exact: exact() })
       .finally(() => setPlacing(false));
     if (result.ok) {
       // From the saved pick, not the form, which can change while the save waits.
-      setPlaced({ label: cardLabel(result.pick.card, result.pick.exact), payout: cardLeast(result.book, result.pick) });
+      setPlaced({ label: pickedCard(result.pick), payout: cardLeast(result.pick) });
       return;
     }
     setProblem(
@@ -117,7 +128,7 @@ export function CardSlip(props: { store: DraftStore; card: number; onClose: () =
   };
 
   return (
-    <Sheet pickKey={`card:${props.card}:0`} onClose={props.onClose} field={() => input}>
+    <Sheet pickKey={`card:${card().uid}:0`} onClose={props.onClose} field={() => input}>
       <CardImage
         set={card().set}
         number={card().number}
@@ -138,7 +149,7 @@ export function CardSlip(props: { store: DraftStore; card: number; onClose: () =
             }}
           >
             <h2 class='dr-slip-head'>Your pick</h2>
-            <p class='dr-slip-what'>{cardLabel(props.card)}</p>
+            <p class='dr-slip-what'>{cardLabel({ ...card(), tier: tier() })}</p>
             <Show when={isSafe(card(), sizes())}>
               <div class='dr-slip-row'>
                 <span>Safe pick</span>
@@ -147,7 +158,7 @@ export function CardSlip(props: { store: DraftStore; card: number; onClose: () =
             </Show>
             <StakeField
               stake={stake()}
-              balance={props.store.book().balance}
+              balance={wallet().balance}
               cap={room()}
               setStake={n => {
                 setStake(n);

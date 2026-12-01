@@ -136,6 +136,7 @@ function buildIndex(event: LiveEvent, round: LiveRound, hash: string, state: Liv
     matches: round.matches.length,
     hash,
     playing: state.playing ?? 0,
+    ...(state.roundComplete ? { complete: true } : {}),
     updatedAt: round.updatedAt,
     ...(state.cut ? { cut: state.cut } : {}),
     ...(state.round2At ? { round2At: state.round2At } : {}),

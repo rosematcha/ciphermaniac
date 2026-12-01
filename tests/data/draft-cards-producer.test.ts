@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  bookDue,
-  buildDraftBook,
-  draftCardsKey,
-  predictField,
-  trackedDecks
-} from '../../.github/scripts/lib/draftCards.ts';
+import { bookDue, buildDraftBook, predictField, trackedDecks } from '../../.github/scripts/lib/draftCards.ts';
+import { draftPlayers, listOutcomes } from '../../.github/scripts/lib/draftResults.ts';
+import { draftCardsKey } from '../../shared/draft/files.ts';
 
 const near = (actual: number, expected: number) =>
   assert.ok(Math.abs(actual - expected) < 1e-4, `${actual} vs ${expected}`);
@@ -90,6 +86,7 @@ const BUCKET: Record<string, unknown> = {
   },
   'reports/Trends - Last 30 Days/history.json': { days: [day('2026-09-11', { alpha: 50 }), ...fortnight] },
   'assets/card-synonyms.json': { synonyms: { 'X::OLD::001': 'X::NEW::001' }, canonicals: { X: 'X::NEW::001' } },
+  'assets/archetype-icons.json': { Alpha: ['alpha'], Nova: ['nova', 'star'] },
   'releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa/meta.json': { playerCount: 100 },
   'releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa/archetypes/index.json': [
     { name: 'alpha', percent: 0.5 },
@@ -126,6 +123,7 @@ const reader = {
 test('a book tracks the predicted top decks, with rates from the majors before picks open and online for new decks', async () => {
   const book = await buildDraftBook(reader, { eventDate: '2026-11-21', picksOpen: '2026-11-20', sets: [] });
   assert.deepEqual(book.decks, ['Alpha', 'Beta', 'Nova']);
+  assert.deepEqual(book.icons, [['alpha'], [], ['nova', 'star']]);
   // Online scales by 0.5 / 0.7 to alpha 0.286 and nova 0.214; the majors average alpha 0.45 and beta 0.35.
   const raw = [0.4 * (0.4 / 0.7) * 0.5 + 0.6 * 0.45, 0.6 * 0.35, 0.4 * (0.3 / 0.7) * 0.5];
   book.shares.forEach((share, i) => near(share, (raw[i] * 0.8) / (raw[0] + raw[1] + raw[2])));
@@ -185,4 +183,50 @@ test("an event's book is rebuilt daily from six days before picks open, then lef
   assert.equal(bookDue('2026-12-04', '2026-11-28'), true);
   assert.equal(bookDue('2026-12-04', '2026-12-04'), true);
   assert.equal(bookDue('2026-12-04', '2026-12-05'), false);
+});
+
+test("the lists' outcomes count each card's decks in the cut and day 2, with the best deck's finish and copies", () => {
+  const synonyms = BUCKET['assets/card-synonyms.json'] as never;
+  const deck = (placement: number, cut: boolean, cards: ReturnType<typeof card>[]) => ({
+    archetype: placement === 1 ? 'Alpha' : 'Beta',
+    placement,
+    madeTopCut: cut,
+    madePhase2: true,
+    cards
+  });
+  const outcomes = listOutcomes(
+    [
+      deck(5, true, [card('X', 'OLD', 3)]),
+      deck(1, true, [{ ...card('Y', 'NEW', 2), number: '002' }]),
+      deck(2, true, [card('X', 'NEW', 1), card('X', 'OLD', 1)]),
+      deck(20, false, [{ ...card('Z', 'NEW', 1), number: '003' }]),
+      { ...deck(40, false, [{ ...card('Z', 'NEW', 4), number: '003' }]), madePhase2: false }
+    ],
+    synonyms
+  );
+  assert.equal(outcomes.winner, 'Alpha');
+  // Both prints of X are one card; the finalist's list runs two, the better finish.
+  assert.deepEqual(outcomes.cards['NEW 001'], {
+    cut: { decks: 2, placement: 'finals', copies: 2 },
+    day2: { decks: 2, placement: 'topcut', copies: 2 }
+  });
+  // Z only made day 2, and a list that missed day 2 doesn't count.
+  assert.deepEqual(outcomes.cards['NEW 003'], { day2: { decks: 1, placement: 'top32', copies: 1 } });
+});
+
+test('the players file keeps everyone with a top cut or two day 2s, by seat key', async () => {
+  const index = {
+    format: 'slim-columnar-v1',
+    playerIds: ['1', '2'],
+    names: ['Léa Smith', 'Sam Jones'],
+    countries: ['FR', 'US'],
+    eventCounts: [6, 3],
+    wins: [30, 9],
+    losses: [10, 9],
+    day2s: [4, 0],
+    topCuts: [1, 0],
+    tournamentWins: [0, 0]
+  };
+  const players = await draftPlayers({ read: <T>() => Promise.resolve(index as T) });
+  assert.deepEqual(players, { players: { 'lea smith|FR': [6, 4, 1] } });
 });

@@ -1,109 +1,35 @@
 import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import { Icon } from '@ciphermaniac/design/components/Icon';
-import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
+import {
+  cardLeast,
+  DECK_ID,
+  HOUSE_CARD,
+  HOUSE_STAKE,
+  houseOffered,
+  riding,
+  settledNet
+} from '../../../shared/draft/book';
 import { CardImage } from '../../components/CardImage';
-import { cardLeast, HOUSE_STAKE, houseOffered, riding, START_BALANCE } from './book';
-import { cardLabel, outcomeText } from './CardSlip';
-import { pickLabel } from './Slip';
+import { outcomeText, pickedCard } from './CardSlip';
+import { aboutLabel } from './Slip';
 import type { DraftStore } from './store';
-import { EVENT_NAME, eventStatus, nextStepLabel, points, settledNet, signed } from './view';
+import { eventStatus, points, signed } from './view';
 
 /** A short message for screen readers when an action takes away the control that was focused. */
 const [notice, setNotice] = createSignal('');
 
-/** Start over wipes the season, so it asks first and says what goes. */
-function StartOver(props: { store: DraftStore }) {
-  const [asking, setAsking] = createSignal(false);
-  let keep: HTMLButtonElement | undefined;
-  let start: HTMLButtonElement | undefined;
-  const cancel = () => {
-    setAsking(false);
-    queueMicrotask(() => start?.focus());
-  };
-  const ask = () => {
-    setAsking(true);
-    queueMicrotask(() => keep?.focus());
-  };
-  return (
-    <Show
-      when={asking()}
-      fallback={
-        <button ref={start} type='button' class='btn btn-ghost' onClick={ask}>
-          Start over
-        </button>
-      }
-    >
-      <span class='dr-confirm' role='group' aria-label='Start over?'>
-        <span>Clear every pick and reset to {points(START_BALANCE)} points?</span>
-        <button ref={keep} type='button' class='btn btn-ghost' onClick={cancel}>
-          Keep playing
-        </button>
-        <button
-          type='button'
-          class='btn btn-secondary'
-          onClick={() => {
-            cancel();
-            props.store.startOver();
-          }}
-        >
-          Clear season
-        </button>
-      </span>
-    </Show>
-  );
-}
-
-/** How long the replay button waits after a step before it takes another press. */
-const SETTLE_MS = 350;
-
-/** The prototype's step button: the made-up event moves one step per press. */
-function StepButton(props: { store: DraftStore }) {
-  const over = () => props.store.book().event.phase === 'done';
-  // A press waits for the one before it to land and then a moment more, so quick clicks can't run past the
-  // final's results or a pick window before anyone sees the new state.
-  let busy = false;
-  let readyAt = 0;
-  return (
-    // One button for every step, the next event included, so keyboard focus stays on it.
-    <button
-      type='button'
-      class='btn btn-secondary'
-      onClick={e => {
-        // The second click of a double-click is ignored, so a habit can't skip a pick window or the final's results.
-        if (e.detail > 1 || busy || performance.now() < readyAt) {
-          return;
-        }
-        busy = true;
-        void (over() ? props.store.nextEvent() : props.store.step()).finally(() => {
-          busy = false;
-          readyAt = performance.now() + SETTLE_MS;
-        });
-      }}
-    >
-      {over() ? 'Next event' : nextStepLabel(props.store.book())}
-    </button>
-  );
-}
-
-/** Event name, where it stands with the replay controls, the wallet, and the house offer when it's up. */
+/** Event name, where it stands, the wallet, and the house offer when it's up. */
 export function DraftHeader(props: { store: DraftStore; quiet: boolean }) {
   onCleanup(() => setNotice(''));
+  const book = () => props.store.book();
   return (
     <header class='dr-head dr-narrow'>
-      <h1 class='dr-event'>{EVENT_NAME}</h1>
+      <h1 class='dr-event'>{book().event?.name ?? book().upcoming?.name ?? 'Draft'}</h1>
       <p class='dr-status' aria-live='polite'>
-        {eventStatus(props.store.book())}
+        {eventStatus(book().event, book().upcoming?.firstDay, props.store.now())}
       </p>
-      <div class='dr-replay' role='group' aria-label='Prototype replay'>
-        <StepButton store={props.store} />
-        <StartOver store={props.store} />
-        <InfoTip label='About the prototype'>
-          <b>Prototype.</b> A made-up regional with invented players, on the deck shares the card odds use. Each press
-          moves it one step.
-        </InfoTip>
-      </div>
       <p class='dr-balance'>
-        <b>{points(props.store.book().balance)}</b> points
+        <b>{points(book().wallet.balance)}</b> points
       </p>
       <HouseOffer store={props.store} quiet={props.quiet} />
       <p class='sr-only' aria-live='polite'>
@@ -129,6 +55,13 @@ function dismissOn(root: () => HTMLElement | undefined, close: () => void): void
   });
 }
 
+/** Whether the house offer is up for this wallet at this event. */
+function offered(store: DraftStore): boolean {
+  const { wallet, event, markets, cards } = store.book();
+  const deck = markets.find(m => m.id === DECK_ID);
+  return cards.some(c => c.name === HOUSE_CARD) && houseOffered(wallet, event, deck, store.now());
+}
+
 /** The pity pick: offered only when you're nearly out and the winner market still trades, behind a disclosure. */
 function HouseOffer(props: { store: DraftStore; quiet: boolean }) {
   const [open, setOpen] = createSignal(false);
@@ -149,7 +82,7 @@ function HouseOffer(props: { store: DraftStore; quiet: boolean }) {
   });
   // Closed once the offer is taken or goes away, so the next one starts closed.
   createEffect(() => {
-    if (!houseOffered(props.store.book())) {
+    if (!offered(props.store)) {
       setOpen(false);
     }
   });
@@ -167,7 +100,7 @@ function HouseOffer(props: { store: DraftStore; quiet: boolean }) {
     });
   };
   return (
-    <Show when={houseOffered(props.store.book())}>
+    <Show when={offered(props.store)}>
       <div ref={root} class='dr-offer'>
         <button
           ref={toggle}
@@ -182,19 +115,22 @@ function HouseOffer(props: { store: DraftStore; quiet: boolean }) {
         </button>
         <Show when={open()}>
           <section id='dr-house' class='dr-house' aria-labelledby='dr-house-head'>
-            <CardImage set='MEG' number='114' size='sm' alt="Boss's Orders" class='dr-house-card' lazy={false} />
+            <Show when={props.store.book().cards.find(c => c.name === HOUSE_CARD)}>
+              {card => (
+                <CardImage
+                  set={card().set}
+                  number={card().number}
+                  size='sm'
+                  alt={HOUSE_CARD}
+                  class='dr-house-card'
+                  lazy={false}
+                />
+              )}
+            </Show>
             <div>
               <h2 id='dr-house-head'>You're nearly out of points</h2>
               <p>The house puts up {HOUSE_STAKE} points that Boss's Orders is in a top cut list. You put up nothing.</p>
               <dl class='dr-facts'>
-                <div>
-                  <dt>Played in São Paulo</dt>
-                  <dd>90% of lists</dd>
-                </div>
-                <div>
-                  <dt>Played in Buenos Aires</dt>
-                  <dd>96% of lists</dd>
-                </div>
                 <div>
                   <dt>Pays if it's in a top cut list, when the lists post</dt>
                   <dd>{HOUSE_STAKE}</dd>
@@ -235,11 +171,11 @@ function netText(net: number, refunded: boolean): { result: string; tone?: Row['
 
 /** Every pick as a row, market picks, card picks and the house offer alike, split into open and settled. */
 function rowsOf(store: DraftStore): { open: Row[]; settled: Row[] } {
-  const book = store.book();
+  const { wallet } = store.book();
   const open: Row[] = [];
   const settled: Row[] = [];
-  for (const p of book.picks) {
-    const label = pickLabel(store, { market: p.market, outcome: p.outcome });
+  for (const p of wallet.picks) {
+    const label = aboutLabel(p.about, p.outcome);
     const key = `m${p.id}`;
     if (p.result) {
       const net = p.result === 'won' ? p.payout - p.charge : -p.charge;
@@ -248,26 +184,23 @@ function rowsOf(store: DraftStore): { open: Row[]; settled: Row[] } {
       open.push({ key, label, stake: p.charge, average: p.average.toFixed(1), pays: points(p.payout) });
     }
   }
-  for (const p of book.cardPicks) {
-    const label = cardLabel(p.card, p.exact);
+  for (const p of wallet.cardPicks) {
+    const label = pickedCard(p);
     const key = `c${p.id}`;
     if (p.result) {
-      const found = p.outcome ? `${label}: ${outcomeText(p.outcome, p.exact)}` : label;
+      const found = p.outcome ? `${label}: ${outcomeText(p.outcome, p.exact?.copies)}` : label;
       settled.push({ key, label: found, stake: p.stake, ...netText((p.paid ?? 0) - p.stake, false) });
     } else {
-      open.push({ key, label, stake: p.stake, average: '–', pays: `${points(cardLeast(book, p))}+` });
+      open.push({ key, label, stake: p.stake, average: '–', pays: `${points(cardLeast(p))}+` });
     }
   }
-  if (book.house.claimed && !book.house.result) {
-    open.push({ key: 'house', label: HOUSE_LABEL, stake: 0, average: '–', pays: points(HOUSE_STAKE) });
-  }
-  if (book.house.result) {
-    settled.push({
-      key: 'house',
-      label: HOUSE_LABEL,
-      stake: 0,
-      ...netText(book.house.result === 'won' ? HOUSE_STAKE : 0, false)
-    });
+  for (const h of wallet.house) {
+    const key = `h${h.slug}`;
+    if (h.result) {
+      settled.push({ key, label: HOUSE_LABEL, stake: 0, ...netText(h.result === 'won' ? HOUSE_STAKE : 0, false) });
+    } else {
+      open.push({ key, label: HOUSE_LABEL, stake: 0, average: '–', pays: points(HOUSE_STAKE) });
+    }
   }
   return { open, settled };
 }
@@ -331,7 +264,7 @@ function RowsTable(props: { rows: Row[]; settled: boolean }) {
 
 /** Your wallet, open picks and settled picks. */
 export function MyPicks(props: { store: DraftStore }) {
-  const book = () => props.store.book();
+  const wallet = () => props.store.book().wallet;
   const rows = () => rowsOf(props.store);
   return (
     <section class='dr-narrow' aria-labelledby='dr-mine-head'>
@@ -341,15 +274,15 @@ export function MyPicks(props: { store: DraftStore }) {
       <dl class='dr-stats'>
         <div>
           <dt>Points</dt>
-          <dd>{points(book().balance)}</dd>
+          <dd>{points(wallet().balance)}</dd>
         </div>
         <div>
           <dt>Riding</dt>
-          <dd>{points(riding(book()))}</dd>
+          <dd>{points(riding(wallet()))}</dd>
         </div>
         <div>
           <dt>Settled</dt>
-          <dd>{signed(settledNet(book()))}</dd>
+          <dd>{signed(settledNet(wallet()))}</dd>
         </div>
       </dl>
       <Show when={rows().open.length > 0 || rows().settled.length > 0} fallback={<p class='dr-empty'>No picks yet.</p>}>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { LIQUIDITY } from '../../shared/draft/book.ts';
 import { cost, fill, prices, quote, seed, shownPrice, worstCase } from '../../shared/draft/lmsr.ts';
 
 const near = (actual: number, expected: number, tolerance = 1e-9) =>
@@ -65,6 +66,8 @@ test('a stake too small to buy a hundredth of a share gets no quote', () => {
 test('the house worst case is 100 · b · ln(1 / p0)', () => {
   assert.equal(Math.round(worstCase(20, 0.02)), 7824);
   assert.equal(Math.round(worstCase(5, 0.1)), 1151);
+  // The deck market's, at its depth and floor.
+  assert.equal(Math.round(worstCase(LIQUIDITY.deck.b, LIQUIDITY.deck.floor)), 39120);
 });
 
 test('large share counts do not overflow', () => {

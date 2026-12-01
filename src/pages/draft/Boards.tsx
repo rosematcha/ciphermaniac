@@ -1,10 +1,10 @@
 import { For, type JSX, Show } from 'solid-js';
 import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
-import { DECK_ID, gate, type Market, marketById } from './book';
+import { DECK_ID, type Market } from '../../../shared/draft/book';
 import { type Selection, Slip } from './Slip';
 import type { DraftStore } from './store';
-import { change, changeSinceOpen, deckIcons, deckName, picksOn, points, shownPrices } from './view';
+import { change, changeSinceOpen, gateOf, picksOn, points, shownPrices } from './view';
 
 export interface BoardProps {
   store: DraftStore;
@@ -20,7 +20,10 @@ export function isSelected(props: BoardProps, market: string, outcome?: number):
 
 /** What you'd be paid on this outcome, if you hold any of it. */
 export function Holding(props: { store: DraftStore; market: string; outcome: number; side?: string }) {
-  const held = () => picksOn(props.store.book(), props.market, props.outcome).filter(p => !p.result);
+  const held = () => {
+    const { wallet, event } = props.store.book();
+    return picksOn(wallet, event?.slug ?? '', props.market, props.outcome).filter(p => !p.result);
+  };
   const pays = () => held().reduce((sum, p) => sum + p.payout, 0);
   return (
     <Show when={held().length > 0}>
@@ -55,9 +58,9 @@ function barLabel(store: DraftStore, market: Market | undefined): string {
     return 'Picks are closed';
   }
   if (market.kind === 'deck' && market.status === 'settled') {
-    return `Settled: ${deckName(market.result ?? 0)} won`;
+    return `Settled: ${market.names[market.result ?? 0]} won`;
   }
-  const g = gate(store.book(), market);
+  const g = gateOf(store, market);
   return g.open ? 'Picks open' : g.note;
 }
 
@@ -104,11 +107,8 @@ function resultTag(market: Market, outcome: number): JSX.Element {
 
 /** The winning-deck board: one row per deck, the crowd's chance, and a pick button while picks are open. */
 export function DecksBoard(props: BoardProps) {
-  const market = () => marketById(props.store.book(), DECK_ID);
-  const open = () => {
-    const m = market();
-    return m !== undefined && gate(props.store.book(), m).open;
-  };
+  const market = () => props.store.book().markets.find(m => m.id === DECK_ID);
+  const open = () => gateOf(props.store, market()).open;
   const rows = () => {
     const m = market();
     return m ? shownPrices(m).map((price, outcome) => ({ m, price, outcome })) : [];
@@ -133,9 +133,9 @@ export function DecksBoard(props: BoardProps) {
                     'is-sel': isSelected(props, row().m.id, outcome)
                   }}
                 >
-                  <ArchetypeIcons slugs={deckIcons(outcome)} reserveSlot />
+                  <ArchetypeIcons slugs={row().m.icons?.[outcome] ?? []} reserveSlot />
                   <span class='dr-name'>
-                    {deckName(outcome)}
+                    {row().m.names[outcome]}
                     <Holding store={props.store} market={row().m.id} outcome={outcome} />
                   </span>
                   <span class='dr-chance'>{row().price}%</span>
@@ -154,7 +154,7 @@ export function DecksBoard(props: BoardProps) {
                       market={row().m}
                       outcome={outcome}
                       label={`Pick ${row().price}`}
-                      aria={`${deckName(outcome)} wins`}
+                      aria={`${row().m.names[outcome]} wins`}
                     />
                   </Show>
                 </li>

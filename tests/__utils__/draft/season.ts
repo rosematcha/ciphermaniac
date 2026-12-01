@@ -4,19 +4,17 @@
  * comes from past events played by the same players under the replay's own
  * rules, so it says as much about a made-up player as a real record says about
  * a real one. Most players have two or three events; a few have a dozen.
- * @module src/pages/draft/season
  */
 
-import { cutPlayers, inCut, newEvent, step } from './event';
-import { DAY1_ROUNDS, day2Field, eventRng, type Player, records } from './sim';
+import type { Season as Known } from '../../../shared/draft/chances';
 
-export interface Season {
-  events: number;
+/** The index's fields for a made-up player: the house reads events, day 2s and top cuts. */
+export interface Season extends Known {
   wins: number;
   losses: number;
-  day2s: number;
-  topCuts: number;
 }
+import { cutPlayers, inCut, newEvent, step } from './event';
+import { DAY1_ROUNDS, day2Field, eventRng, type Player, records } from './sim';
 
 const PAST_EVENTS = 15;
 /** Events played fall off like the players index: about 40% have two, 4% have fifteen. */

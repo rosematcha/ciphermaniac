@@ -114,6 +114,8 @@ export interface LiveIndex {
   hash: string;
   /** Matches in the current round with no result, confirmed or submitted. */
   playing: number;
+  /** Every match in the current round has a confirmed result. */
+  complete?: true;
   updatedAt: string;
   /** Present once the top cut has started. */
   cut?: LiveCut;

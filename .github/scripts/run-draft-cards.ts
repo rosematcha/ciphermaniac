@@ -6,9 +6,11 @@
  * Reads:   reports/Trends - Last 30 Days/history.json, the production release's
  *          majors, the online report's cards for decks too new for majors,
  *          live/v1/schedule.json
- * Writes:  live/v1/{slug}/draft-cards.json for every scheduled event whose
- *          picks open within the next few days. Picks open on the event's first
- *          listed day; after that the book is left as it was.
+ * Writes:  live/v1/{slug}/draft-cards.json and draft-players.json for every
+ *          scheduled event whose picks open within the next few days. Picks
+ *          open on the event's first listed day; after that both are left as
+ *          they were. And live/v1/draft/lists/{rk9Id}.json for every major in
+ *          the production release from the last few weeks (lib/draftResults).
  *
  * With --event, --picks-open and --out it builds one book into a file instead,
  * reading the public bucket when no R2 credentials are set:
@@ -19,12 +21,14 @@
 import { writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
+import { draftCardsKey, draftListsKey, draftPlayersKey } from '../../shared/draft/files';
 import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule';
 import { LIVE_CACHE_CONTROL } from '../../shared/live/tick';
 import type { LiveSchedule } from '../../shared/live/types';
 import catalog from './data/set-catalog.json';
-import type { JsonReader } from './lib/build/productionRelease';
-import { bookDue, buildDraftBook, draftCardsKey } from './lib/draftCards';
+import { type JsonReader, loadProductionRelease } from './lib/build/productionRelease';
+import { bookDue, buildDraftBook } from './lib/draftCards';
+import { draftPlayers, eventOutcomes } from './lib/draftResults';
 import { optionalEnv, r2Config } from './lib/env';
 import { createR2Client, putJsonIfChanged, readJson } from './lib/r2.mjs';
 
@@ -64,21 +68,41 @@ async function buildOne(values: Record<string, string | undefined>): Promise<voi
   console.log(`[draft-cards] ${book.cards.length} cards, ${book.decks.length} decks -> ${values.out}`);
 }
 
+/** How far back the lists are looked for: past this, a major's picks have long settled or never will. */
+const LISTS_DAYS = 21;
+
 async function buildScheduled(): Promise<void> {
   const { config, client, reader } = bucket();
+  const put = (key: string, value: unknown) =>
+    putJsonIfChanged(client, config.bucket, key, { value, cacheControl: LIVE_CACHE_CONTROL });
   const schedule = await reader.read<LiveSchedule>(LIVE_SCHEDULE_KEY);
   const today = new Date().toISOString().slice(0, 10);
-  for (const event of (schedule?.events ?? []).filter(entry => bookDue(entry.firstDay, today))) {
+  const due = (schedule?.events ?? []).filter(entry => bookDue(entry.firstDay, today));
+  const players = due.length > 0 ? await draftPlayers(reader) : null;
+  for (const event of due) {
     const book = await buildDraftBook(reader, {
       eventDate: event.lastDay,
       picksOpen: event.firstDay,
       sets: catalog.sets
     });
-    await putJsonIfChanged(client, config.bucket, draftCardsKey(event.slug), {
-      value: book,
-      cacheControl: LIVE_CACHE_CONTROL
-    });
+    await put(draftCardsKey(event.slug), book);
+    await put(draftPlayersKey(event.slug), players);
     console.log(`[draft-cards] ${event.slug}: ${book.cards.length} cards`);
+  }
+  await buildLists(reader, put, today);
+}
+
+/** The lists' outcomes for each recent major in the release, by its RK9 ID. */
+async function buildLists(reader: JsonReader, put: (key: string, value: unknown) => Promise<unknown>, today: string) {
+  const since = new Date(Date.parse(today) - LISTS_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const release = await loadProductionRelease(reader);
+  for (const [folder, root] of Object.entries(release.events).filter(([name]) => name.slice(0, 10) >= since)) {
+    const meta = await reader.read<{ rk9Id?: string | null }>(`${root.replace(/^\/+/, '')}/meta.json`);
+    const outcomes = meta?.rk9Id ? await eventOutcomes(reader, root) : null;
+    if (meta?.rk9Id && outcomes) {
+      await put(draftListsKey(meta.rk9Id), outcomes);
+      console.log(`[draft-cards] ${folder}: lists for ${meta.rk9Id}`);
+    }
   }
 }
 

@@ -44,7 +44,8 @@ const TRACKED_DECKS = 11;
 const LISTED = 0.0005;
 const TRENDS_HISTORY_KEY = 'reports/Trends - Last 30 Days/history.json';
 const ONLINE_PREFIX = 'reports/Online - Last 14 Days/';
-const SYNONYMS_KEY = 'assets/card-synonyms.json';
+export const SYNONYMS_KEY = 'assets/card-synonyms.json';
+const ICONS_KEY = 'assets/archetype-icons.json';
 
 interface LedgerDay {
   date: string;
@@ -70,11 +71,11 @@ interface CardId {
   number: string;
 }
 
-interface CardEntry extends CardId {
+export interface CardEntry extends CardId {
   count: number;
 }
 
-interface MajorList {
+export interface MajorList {
   archetype: string;
   cards: CardEntry[];
 }
@@ -109,6 +110,8 @@ export interface DraftBook {
   picksOpen: string;
   source: string;
   decks: string[];
+  /** Each tracked deck's icons, from the site's archetype icon map; none where it has no entry. */
+  icons: string[][];
   shares: number[];
   cards: DraftCard[];
 }
@@ -202,7 +205,7 @@ function canonical<T extends CardId>(card: T, synonyms: SynonymDatabase): T {
 }
 
 /** A list with every print as its canonical one, copies of one card summed. */
-function canonicalList(list: MajorList, synonyms: SynonymDatabase): MajorList {
+export function canonicalList(list: MajorList, synonyms: SynonymDatabase): MajorList {
   const cards = new Map<string, CardEntry>();
   for (const card of list.cards.map(entry => canonical(entry, synonyms))) {
     const id = cardId(card);
@@ -311,7 +314,7 @@ interface EventFiles {
   root: string;
 }
 
-async function readRequired<T>(reader: JsonReader, key: string): Promise<T> {
+export async function readRequired<T>(reader: JsonReader, key: string): Promise<T> {
   const value = await reader.read<T>(key);
   if (value === null) {
     throw new Error(`Missing ${key}`);
@@ -319,7 +322,7 @@ async function readRequired<T>(reader: JsonReader, key: string): Promise<T> {
   return value;
 }
 
-const eventKey = (event: EventFiles, file: string): string => `${event.root.replace(/^\/+/, '')}/${file}`;
+export const eventKey = (event: { root: string }, file: string): string => `${event.root.replace(/^\/+/, '')}/${file}`;
 
 /** The majors a release serves from before a date, newest first. */
 async function majorsBefore(reader: JsonReader, day: string): Promise<EventFiles[]> {
@@ -417,6 +420,12 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
   const keys = request.decks?.map(archetypeKey) ?? trackedDecks(field, played);
   const decks = keys.map(key => labels[key] ?? key);
   const shares = keys.map(key => round(field[key] ?? 0, 4));
+  const iconMap = new Map(
+    Object.entries((await reader.read<Record<string, string[]>>(ICONS_KEY)) ?? {}).map(([label, slugs]) => [
+      archetypeKey(label),
+      slugs
+    ])
+  );
   // A deck online play doesn't name either keeps what few major lists it has.
   const reports = await Promise.all(
     newDecks(decks, lists).map(async deck => {
@@ -430,13 +439,11 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
     picksOpen: request.picksOpen,
     source: describe(request, recent, pool, Object.keys(online)),
     decks,
+    icons: keys.map(key => iconMap.get(key) ?? []),
     shares,
     cards: cardRates({ decks, shares, lists, online })
   };
 }
-
-/** Where an event's book is published, beside its live rounds. */
-export const draftCardsKey = (slug: string): string => `live/v1/${slug}/draft-cards.json`;
 
 /** How many days ahead of picks opening the book is rebuilt each day; it freezes once they open. */
 const BUILD_AHEAD_DAYS = 6;

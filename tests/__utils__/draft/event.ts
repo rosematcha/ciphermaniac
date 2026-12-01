@@ -3,7 +3,6 @@
  * live poller sees a real one. Each step either pairs a round (play starts)
  * or posts its results (play stops). Day 1 ends overnight; the top 8 plays
  * after the last Swiss round.
- * @module src/pages/draft/event
  */
 
 import {
@@ -53,23 +52,6 @@ export function swissRound(event: EventState): number {
 
 export function inCut(event: EventState): boolean {
   return event.cut.length > 0;
-}
-
-/** The round in play or last paired, counting top cut rounds after the Swiss. */
-export function currentRound(event: EventState): number {
-  return event.swiss.length + event.cut.length;
-}
-
-/** A round's tables by its number, Swiss or top cut. */
-export function roundTables(event: EventState, round: number): Match[] {
-  return round <= event.swiss.length
-    ? (event.swiss[round - 1] ?? [])
-    : (event.cut[round - event.swiss.length - 1] ?? []);
-}
-
-/** Swiss rounds whose results are in. */
-export function resultsIn(event: EventState): number {
-  return event.swiss.filter(round => round.every(match => match.winner !== undefined)).length;
 }
 
 function pairSwiss(event: EventState, players: readonly Player[]): EventState {
