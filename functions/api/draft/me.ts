@@ -1,17 +1,14 @@
 /**
  * GET /api/draft/me: the signed-in account's season, its wallet and every
  * pick. Reading it settles whatever the account's open picks are waiting on,
- * past events included. `?season=` reads another season; the current one by
- * default. A first read starts the season at the opening balance.
+ * past events included, a few events a read in turn. `?season=` reads another
+ * season; the current one by default. A first read starts the season at the opening balance.
  */
 
 import { jsonError, jsonResponse, PRIVATE } from '../../lib/api/responses.js';
-import { openEvents, readEvent, readWallet } from '../../lib/draft/db.js';
-import { scheduledEvent, seasonOf, step } from '../../lib/draft/house.js';
+import { openEvents, readWallet } from '../../lib/draft/db.js';
+import { scheduledBoard, seasonOf, stepInTurn } from '../../lib/draft/house.js';
 import { type DraftContext, readyOf, signedIn } from '../../lib/draft/request.js';
-
-/** Events settled a request; an account with picks open on more catches up over the next reads. */
-const EVENTS_PER_READ = 3;
 
 export async function onRequestGet({ request, env }: DraftContext): Promise<Response> {
   const ready = readyOf(env);
@@ -24,12 +21,7 @@ export async function onRequestGet({ request, env }: DraftContext): Promise<Resp
   }
   const now = Date.now();
   const asked = new URL(request.url).searchParams.get('season');
-  const season = asked ?? seasonOf((await scheduledEvent(ready.bucket, now))?.slug ?? '');
-  for (const slug of (await openEvents(ready.db, season, user.id)).slice(0, EVENTS_PER_READ)) {
-    const stored = await readEvent(ready.db, slug);
-    if (stored) {
-      await step(ready, stored, now);
-    }
-  }
+  const season = asked ?? seasonOf((await scheduledBoard(ready.bucket, now))[0]?.slug ?? '');
+  await stepInTurn(ready, await openEvents(ready.db, season, user.id), now);
   return jsonResponse({ wallet: await readWallet(ready.db, season, user.id) }, PRIVATE);
 }

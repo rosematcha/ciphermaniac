@@ -1,6 +1,6 @@
 import { createSignal, For, Show, untrack } from 'solid-js';
 import { CardImage } from '../../components/CardImage';
-import { cardGate, cardLeast, type CardPick, cardRoom, cardSizes, CLOSED } from '../../../shared/draft/book';
+import { cardLeast, cardMost, type CardPick, cardRoom, cardSizes, CLOSED } from '../../../shared/draft/book';
 import {
   type CardInfo,
   cardOdds,
@@ -15,9 +15,9 @@ import {
   tierOf
 } from '../../../shared/draft/cards';
 import { returnFocus, Sheet } from './Sheet';
-import { SlipDone, StakeField } from './Slip';
-import type { DraftStore } from './store';
-import { cardOpeningStake, gains, leastGaining, points, unsavedText } from './view';
+import { OneEvent, SlipDone, StakeField } from './Slip';
+import type { EventStore } from './store';
+import { boardEvents, cardGateOf, cardOpeningStake, gains, leastGaining, points, unsavedText } from './view';
 
 /** A multiplier as the slip shows it: two decimals under 2, one under 10, whole above. */
 export function times(x: number): string {
@@ -62,19 +62,25 @@ export function outcomeText(outcome: CardOutcome, exact?: number): string {
  * the least and the most, and for a top cut pick the optional exact-count
  * parlay. The bonuses for more decks and a better finish pay at settlement.
  */
-export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: () => void }) {
-  const card = () => props.card;
+export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: () => void }) {
+  // From the book, so a book read again after a refused pick shows its terms here.
+  const card = () => props.store.book().cards.find(c => c.uid === props.card.uid) ?? props.card;
   const wallet = () => props.store.book().wallet;
   const event = () => props.store.book().event;
   const sizes = () => {
     const e = event();
     return e ? cardSizes(e) : { cut: 16, day2: 450 };
   };
-  const room = () => cardRoom(wallet(), event()?.slug ?? '', isSafe(card(), sizes()));
   const [exact, setExact] = createSignal<number | undefined>(undefined);
+  // A wrong count loses a parlay, so it's never safe.
+  const safe = () => exact() === undefined && isSafe(card(), sizes());
+  const room = () => cardRoom(wallet(), event()?.slug ?? '', safe());
+  const events = () => boardEvents(event());
+  // On a weekend board the full figures need a hit at both events.
+  const both = () => (events() > 1 ? ' at both events' : '');
   const [problem, setProblem] = createSignal('');
   const [placing, setPlacing] = createSignal(false);
-  const [placed, setPlaced] = createSignal<{ label: string; payout: number } | null>(null);
+  const [placed, setPlaced] = createSignal<{ label: string; payout: number; most: number } | null>(null);
   let input: HTMLInputElement | undefined;
 
   const tier = () => tierOf(card());
@@ -82,10 +88,12 @@ export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: ()
   const least = () =>
     Math.min(MULTIPLIER_CAP, posted().hit * (exact() === undefined ? 1 : exactMultiplier(card(), exact() ?? 0)));
   const [stake, setStake] = createSignal(untrack(() => cardOpeningStake(wallet().balance, room(), least())));
-  const open = () => {
-    const e = event();
-    return e ? cardGate(e, props.store.now()) : CLOSED;
-  };
+  const open = () => cardGateOf(props.store);
+  const most = () => maxMultiplier(card(), sizes(), exact());
+  // What a hit pays at the least and the most, at every event on a board; null without a stake.
+  const pays = () =>
+    stake() > 0 ? { least: Math.floor(stake() * least()), most: Math.floor(stake() * most()) } : null;
+  const figure = (n: number | undefined) => (n === undefined ? '–' : points(n));
   // A count that pays no more than the plain pick isn't worth offering as a parlay.
   const counts = () => [1, 2, 3, 4].filter(c => exactMultiplier(card(), c) > 1);
   const note = () => {
@@ -119,10 +127,15 @@ export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: ()
       .finally(() => setPlacing(false));
     if (result.ok) {
       // From the saved pick, not the form, which can change while the save waits.
-      setPlaced({ label: pickedCard(result.pick), payout: cardLeast(result.pick) });
+      setPlaced({ label: pickedCard(result.pick), payout: cardLeast(result.pick), most: cardMost(result.pick) });
       return;
     }
-    setProblem(result.reason === 'unsaved' ? unsavedText(props.store.signedIn()) : '');
+    const problems: Partial<Record<typeof result.reason, string>> = {
+      closed: CLOSED.note,
+      moved: 'The price moved. Check the new numbers.',
+      unsaved: unsavedText(props.store.signedIn())
+    };
+    setProblem(problems[result.reason] ?? '');
   };
 
   return (
@@ -153,7 +166,7 @@ export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: ()
           >
             <h2 class='dr-slip-head'>Your pick</h2>
             <p class='dr-slip-what'>{cardLabel({ ...card(), tier: tier() })}</p>
-            <Show when={isSafe(card(), sizes())}>
+            <Show when={safe()}>
               <div class='dr-slip-row'>
                 <span>Safe pick</span>
                 <b>{points(room())} left</b>
@@ -194,14 +207,26 @@ export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: ()
                 </Show>
               </div>
             </Show>
-            <div class='dr-slip-row'>
-              <span>Pays at least</span>
-              <b>{stake() > 0 ? points(Math.floor(stake() * least())) : '–'}</b>
-            </div>
-            <div class='dr-slip-row'>
-              <span>Pays at most</span>
-              <b>{stake() > 0 ? points(Math.floor(stake() * maxMultiplier(card(), sizes(), exact()))) : '–'}</b>
-            </div>
+            <OneEvent events={events()} payout={pays()?.least ?? null} most={pays()?.most} />
+            {/* A pick with no bonus to land, or one already at the cap, pays one figure, as a deck pick does. */}
+            <Show
+              when={most() > least()}
+              fallback={
+                <div class='dr-slip-row'>
+                  <span>{events() > 1 ? 'If right at both events' : 'Pays if right'}</span>
+                  <b>{figure(pays()?.least)}</b>
+                </div>
+              }
+            >
+              <div class='dr-slip-row'>
+                <span>Pays at least{both()}</span>
+                <b>{figure(pays()?.least)}</b>
+              </div>
+              <div class='dr-slip-row'>
+                <span>Pays at most{both()}</span>
+                <b>{figure(pays()?.most)}</b>
+              </div>
+            </Show>
             <p class='dr-slip-note' role='status'>
               {note()}
             </p>
@@ -216,7 +241,15 @@ export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: ()
           </form>
         }
       >
-        {done => <SlipDone label={done().label} payout={done().payout} atLeast onClose={props.onClose} />}
+        {done => (
+          <SlipDone
+            label={done().label}
+            payout={done().payout}
+            most={done().most}
+            events={events()}
+            onClose={props.onClose}
+          />
+        )}
       </Show>
     </Sheet>
   );

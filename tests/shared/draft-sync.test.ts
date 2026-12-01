@@ -9,23 +9,41 @@ import test from 'node:test';
 
 import {
   cardGate,
-  DECK_ID,
-  deckMarket,
+  type CardPick,
+  deckGate,
+  gate,
+  hitKeys,
+  houseListed,
+  type ListOutcomes,
   type Market,
   newWallet,
+  NO_LISTS,
   outcomeOf,
   type Pick,
   quoteCard,
   settleCard,
+  settleDeck,
   settleHouse,
+  settleListed,
   settlePick
 } from '../../shared/draft/book.ts';
-import { cardList } from '../../shared/draft/cards.ts';
+import { type CardInfo, cardList, type CardOutcome, type CardTier, tierOf } from '../../shared/draft/cards.ts';
 import { chancesOf, weigh, winChance } from '../../shared/draft/chances.ts';
 import { type EventState, structureFor } from '../../shared/draft/event.ts';
 import type { LiveMatch, LiveRound } from '../../shared/live/types.ts';
+import { type FeaturedFile, readLists } from '../../shared/draft/files.ts';
 import { prices } from '../../shared/draft/lmsr.ts';
-import { advance, nextState, RESULT_LAG_MS, roundsWanted } from '../../shared/draft/sync.ts';
+import {
+  advance,
+  chooseFeatured,
+  listsFinal,
+  listsWanted,
+  nextState,
+  RESULT_LAG_MS,
+  roundsWanted,
+  seatsOf,
+  tiersListed
+} from '../../shared/draft/sync.ts';
 import { seatKey } from '../../shared/live/view.ts';
 import { eventState } from '../__utils__/draft/state.ts';
 import {
@@ -33,13 +51,17 @@ import {
   FIXTURE,
   indexAt,
   LISTS,
+  LISTS_JSON,
   paired,
+  PLAYER_ROWS,
   RECORDS,
   ROUND_MS,
   roundOf
 } from '../__utils__/draft/stuttgart.ts';
 
 const BOOK = BOOK_JSON;
+/** Who the poller features when round 1 pairs. */
+const FEATURED = chooseFeatured(seatsOf(roundOf(1, false)), RECORDS);
 const STRUCTURE = structureFor(FIXTURE.field);
 const updatedAt = (n: number) => Date.parse(FIXTURE.rounds[n].updatedAt);
 
@@ -61,12 +83,12 @@ function stepTo(
   return advance(
     before.event,
     before.markets,
-    { index, rounds, records: RECORDS, lists: complete && n === 18 ? LISTS : null },
+    { index, rounds, records: RECORDS, featured: FEATURED, lists: complete && n === 18 ? [LISTS] : null },
     now
   );
 }
 
-const START: Step = { event: eventState({ field: FIXTURE.field }), markets: [deckMarket(BOOK)] };
+const START: Step = { event: eventState({ field: FIXTURE.field }), markets: [] };
 const byId = (step: Step, id: string) => step.markets.find(m => m.id === id)!;
 const result = (step: Step, id: string) => {
   const m = byId(step, id);
@@ -105,30 +127,90 @@ test("the field is round 1's players, and Stuttgart's day 1 is eight rounds to 1
   assert.deepEqual(STRUCTURE, { field: 2698, day1: 8, line: 16, swiss: 14 });
 });
 
-test('when round 1 pairs, the house features players from their records and opens the top tables', () => {
+test('when round 1 pairs, the house features the players the poller chose, and opens the tables they sit at', () => {
+  assert.equal(FEATURED.field, FIXTURE.rounds[1].matches.flatMap(m => m.seats).length);
   const first = at(1, false);
-  const featured = first.markets.filter(m => m.kind === 'player');
-  assert.equal(featured.length, RECORDS.size);
-  assert.equal(first.markets.filter(m => m.kind === 'day2').length, RECORDS.size);
-  const patz = byId(first, `player:${PATZ}`);
-  const chances = chancesOf(RECORDS.get(PATZ)!, STRUCTURE, { points: 0, played: 0 });
+  const featured = first.markets.filter(m => m.kind === 'cut');
+  assert.equal(featured.length, PLAYER_ROWS);
+  assert.equal(first.markets.filter(m => m.kind === 'day2').length, PLAYER_ROWS);
+  assert.equal(first.markets.filter(m => m.kind === 't128').length, PLAYER_ROWS);
+  const patz = byId(first, `cut:${PATZ}`);
+  // The poller prices from round 1's field: here the trimmed fixture's, in production every player.
+  const chances = chancesOf(RECORDS.get(PATZ)!, structureFor(FEATURED.field), { points: 0, played: 0 });
   // Openers under the market's 3% floor are lifted to it.
-  assert.ok(Math.abs(prices(patz.q, patz.b)[0] - Math.max(0.03, chances.top8)) < 1e-9);
-  const tables = first.markets.filter(m => m.kind === 'match');
+  assert.ok(Math.abs(prices(patz.q, patz.b)[0] - Math.max(0.03, chances.cut)) < 1e-9);
+  // The tables open where the featured players have the most chance between them, not the lowest numbers.
+  const chance = new Map(featured.map(m => [m.keys![0], prices(m.q, m.b)[0]]));
+  const pull = (m: LiveMatch) => m.seats.reduce((sum, seat) => sum + (chance.get(seatKey(seat)) ?? 0), 0);
+  const opened = first.markets.filter(m => m.kind === 'match').map(m => m.table);
+  const pulls = FIXTURE.rounds[1].matches.map(m => ({ table: m.table, pull: pull(m) }));
+  const least = Math.min(...pulls.filter(p => opened.includes(p.table)).map(p => p.pull));
+  assert.equal(opened.length, 4);
+  assert.ok(least > 0);
+  assert.ok(pulls.every(p => opened.includes(p.table) || p.pull <= least));
+  assert.notDeepEqual(opened, [301, 302, 303, 304]);
+});
+
+test('the top cut opens every table', () => {
+  const cut = at(15, false).markets.filter(m => m.kind === 'match' && m.round === 15);
+  // The trimmed fixture's round 15 has five tables, more than Swiss opens, and byes at table 0.
+  const tables = FIXTURE.rounds[15].matches.filter(m => m.table > 0 && m.seats.length === 2);
+  assert.equal(tables.length, 5);
   assert.deepEqual(
-    tables.map(m => m.table),
-    [301, 302, 303, 304]
+    cut.map(m => m.table),
+    tables.map(m => m.table)
   );
 });
 
-test('without the players file, the top tables still open, priced as the field, and nobody is featured yet', () => {
+test('before the poller has chosen players, the top tables still open, priced as the field, and nobody is featured', () => {
   const index = indexAt(1, false);
-  const live = { index, rounds: new Map([[1, roundOf(1, false)]]), records: null, lists: null };
+  const live = { index, rounds: new Map([[1, roundOf(1, false)]]), records: null, featured: null, lists: null };
   const opened = advance(START.event, START.markets, live, updatedAt(1) - ROUND_MS + 60_000);
-  assert.equal(opened.markets.filter(m => m.kind === 'player').length, 0);
+  assert.equal(opened.markets.filter(m => m.kind === 'cut').length, 0);
   const tables = opened.markets.filter(m => m.kind === 'match');
   assert.equal(tables.length, 4);
   assert.ok(tables.every(m => Math.abs(prices(m.q, m.b)[0] - 0.5) < 0.2));
+});
+
+test("players featured from RK9's roster open before round 1, later looks add more, and one round 1 doesn't pair is refunded", () => {
+  const ghost = { ...FEATURED.players[0], key: 'nobody here|US', name: 'Nobody Here' };
+  const [patz, other] = [FEATURED.players.find(p => p.key === PATZ)!, FEATURED.players.find(p => p.key !== PATZ)!];
+  const now = updatedAt(1) - 86_400_000;
+  const look = (before: Step, players: FeaturedFile['players']) =>
+    advance(
+      before.event,
+      before.markets,
+      { index: null, rounds: new Map(), records: null, featured: { field: 2500, players }, lists: null },
+      now
+    );
+  const pre = { event: eventState(), markets: [] };
+  const first = look(pre, [patz, ghost]);
+  assert.equal(gate(first.event, byId(first, 'cut:nobody here|US'), now).open, true);
+  assert.equal(byId(first, `day2:${PATZ}`).records?.[0], '0-0-0');
+  const second = look(first, [patz, ghost, other]);
+  assert.deepEqual(
+    second.markets.filter(m => m.kind === 'cut').map(m => m.id),
+    [`cut:${PATZ}`, 'cut:nobody here|US', `cut:${other.key}`]
+  );
+  assert.deepEqual(byId(second, `cut:${PATZ}`), byId(first, `cut:${PATZ}`));
+  const pick: Pick = {
+    id: 1,
+    slug: 'stuttgart-2027',
+    market: 'cut:nobody here|US',
+    about: { kind: 'cut', names: ['Nobody Here'] },
+    outcome: 1,
+    shares: 1,
+    charge: 60,
+    payout: 100,
+    average: 60,
+    at: now
+  };
+  const paired1 = stepTo(second, 1, false);
+  assert.equal(result(paired1, 'cut:nobody here|US'), 'void');
+  assert.equal(result(paired1, 't128:nobody here|US'), 'void');
+  assert.equal(result(paired1, 'day2:nobody here|US'), 'void');
+  assert.equal(settlePick(pick, byId(paired1, pick.market)).result, 'refunded');
+  assert.equal(result(paired1, `cut:${PATZ}`), null);
 });
 
 test("match picks open from the players' records and standings", () => {
@@ -145,10 +227,10 @@ test("match picks open from the players' records and standings", () => {
 });
 
 test('a match result settles its table, and a tie refunds', () => {
-  // Round 9, table 301: Julian Patz beat Achille Poupard. Table 303 was a tie.
+  // Round 9, table 301: Julian Patz beat Achille Poupard. Round 14's table 301 was a tie.
   assert.equal(result(at(9, false), 'match:9:301'), null);
   assert.equal(result(at(9), 'match:9:301'), 0);
-  assert.equal(result(at(9), 'match:9:303'), 'void');
+  assert.equal(result(at(14), 'match:14:301'), 'void');
 });
 
 test('a match pick placed after its table could show a result is refunded', () => {
@@ -174,28 +256,37 @@ test('a player who drops settles as no, at once', () => {
   // Barkin Kayaer dropped after round 4.
   assert.equal(result(at(3), `day2:${KAYAER}`), null);
   assert.equal(result(at(4), `day2:${KAYAER}`), 1);
-  assert.equal(result(at(4), `player:${KAYAER}`), 1);
+  assert.equal(result(at(4), `cut:${KAYAER}`), 1);
+  // Day 2 is expected to seat 128 or more, so missing it misses the top 128 at once.
+  assert.equal(result(at(4), `t128:${KAYAER}`), 1);
 });
 
-test('a player who can no longer reach the day 2 line misses day 2 and the top 8 straight away', () => {
+test('a player who can no longer reach the day 2 line misses day 2, the top 128 and the cut straight away', () => {
   const settledAt = FULL.findIndex(s => result(s, `day2:${QUINNEY}`) !== null);
   assert.ok(settledAt > 0 && settledAt <= 16, `settled at step ${settledAt}`);
   assert.equal(result(FULL[settledAt], `day2:${QUINNEY}`), 1);
-  assert.equal(result(FULL[settledAt], `player:${QUINNEY}`), 1);
+  assert.equal(result(FULL[settledAt], `cut:${QUINNEY}`), 1);
 });
 
-test("day 2 settles yes as soon as a player is on the line's points in day 1", () => {
+test("day 2 is in once a player is on the line's points in day 1, and settles at their place in the final standings", () => {
   // Julian Patz went 6-0 (18 points) in round 6; Colin Mazur reached 16 in round 8, the last of day 1.
-  assert.equal(result(at(6, false), `day2:${PATZ}`), null);
-  assert.equal(result(at(6), `day2:${PATZ}`), 0);
-  assert.equal(result(at(6), `player:${PATZ}`), null);
-  assert.equal(result(at(8, false), `day2:${MAZUR}`), null);
-  assert.equal(result(at(8), `day2:${MAZUR}`), 0);
+  assert.equal(byId(at(6, false), `day2:${PATZ}`).made, undefined);
+  const made = byId(at(6), `day2:${PATZ}`);
+  assert.equal(made.made, true);
+  assert.equal(result(at(6), `day2:${PATZ}`), null);
+  assert.equal(gate(at(6).event, made, updatedAt(6) + 60_000).open, false);
+  assert.equal(result(at(6), `cut:${PATZ}`), null);
+  assert.equal(byId(at(8), `day2:${MAZUR}`).made, true);
+  // Placed once the cut begins, over day 2's size.
+  assert.equal(result(at(14), `day2:${PATZ}`), null);
+  const day2 = byId(at(15, false), `day2:${PATZ}`);
+  assert.deepEqual([day2.result, day2.place, day2.line], [0, 1, seatsOf(FIXTURE.rounds[9]).length]);
+  assert.equal(byId(at(15, false), `day2:${MAZUR}`).result, 0);
 });
 
-test('a player who drops in day 2 misses the top 8', () => {
-  assert.equal(result(at(9), `player:${GUERRERO}`), null);
-  assert.equal(result(at(10), `player:${GUERRERO}`), 1);
+test('a player who drops in day 2 misses the cut', () => {
+  assert.equal(result(at(9), `cut:${GUERRERO}`), null);
+  assert.equal(result(at(10), `cut:${GUERRERO}`), 1);
 });
 
 test('a confirmed bye at round 1 pairing is not play: the top tables open', () => {
@@ -232,10 +323,72 @@ test('results only submitted keep player picks shut and unpriced until the polle
   assert.equal(byId(at(2), `day2:${PATZ}`).version, byId(playing, `day2:${PATZ}`).version + 1);
 });
 
-test('the top 8 settles from the top cut: in it is yes, missing the cut is no', () => {
-  assert.equal(result(at(15, false), `player:${MAZUR}`), 1);
-  assert.equal(result(at(15), `player:${PATZ}`), null);
-  assert.equal(result(at(16, false), `player:${PATZ}`), 0);
+test('the cut settles from the top cut: missing it is out at once, and a player in it is placed when the final ends', () => {
+  assert.equal(result(at(15, false), `cut:${MAZUR}`), 1);
+  assert.equal(result(at(14), `cut:${PATZ}`), null);
+  assert.equal(byId(at(15, false), `cut:${PATZ}`).made, true);
+  assert.equal(result(at(17), `cut:${PATZ}`), null);
+  // Julian Patz had a bye into the top 8 and lost in the top 4: third or fourth of the 13, by Swiss place.
+  const cut = byId(at(18), `cut:${PATZ}`);
+  assert.deepEqual([cut.result, cut.place, cut.line], [0, 3, 13]);
+});
+
+/** A round with `n` more day 2 players, each on `points` after `played` rounds: the trimmed fixture seats only the top tables. */
+function withField(round: LiveRound, n: number, points: number, played: number): LiveRound {
+  const seat = (i: number) => ({
+    name: `Player ${i}`,
+    country: 'XX',
+    wins: points / 3,
+    losses: played - points / 3,
+    ties: 0,
+    points
+  });
+  const tables = Array.from({ length: n / 2 }, (_, i) => ({
+    table: 2000 + i,
+    complete: round.matches[0].complete,
+    seats: [seat(2 * i), seat(2 * i + 1)]
+  }));
+  return { ...round, matches: [...round.matches, ...tables] };
+}
+
+test('the top 128 settles from the final standings: in at 128th or better, out below it or for a drop in day 2', () => {
+  // Points alone never settle it, however far ahead.
+  assert.equal(result(at(14), `t128:${PATZ}`), null);
+  const t128 = byId(at(15, false), `t128:${PATZ}`);
+  assert.deepEqual([t128.result, t128.place, t128.line], [0, 1, 128]);
+  assert.equal(result(at(10), `t128:${GUERRERO}`), 1);
+  // 128 others on more points than Julian Patz in the last Swiss round put him 129th.
+  const last = roundOf(14, true);
+  const patz = seatsOf(last).find(seat => seatKey(seat) === PATZ)!;
+  const crowded = withField(last, 128, patz.points + 1, 14);
+  const live = {
+    index: indexAt(15, false),
+    rounds: new Map([
+      [9, roundOf(9, true)],
+      [14, crowded],
+      [15, roundOf(15, false)]
+    ]),
+    records: RECORDS,
+    lists: null
+  };
+  const out = advance(at(14).event, at(14).markets, live, updatedAt(15) - ROUND_MS + 60_000);
+  assert.equal(result(out, `t128:${PATZ}`), 1);
+});
+
+test('the top 128 settles from the last Swiss round when no step read it before the cut paired', () => {
+  // Nobody read Draft from round 12's results to the top 16's pairings: the step still reads round 14.
+  const jumped = stepTo(at(12), 15, false);
+  const t128 = byId(jumped, `t128:${PATZ}`);
+  assert.deepEqual([t128.result, t128.place], [0, 1]);
+  assert.equal(result(jumped, `t128:${MAZUR}`), 0);
+});
+
+test('where day 2 is expected to seat under 128, nobody is offered the top 128, and an open one is refunded', () => {
+  const small = { event: eventState({ field: 600 }), markets: [] };
+  assert.equal(stepTo(small, 1, false).markets.filter(m => m.kind === 't128').length, 0);
+  const opened = at(1, false);
+  const shrunk = stepTo({ event: { ...opened.event, field: 600 }, markets: opened.markets }, 1, true);
+  assert.ok(shrunk.markets.filter(m => m.kind === 't128').every(m => m.status === 'void'));
 });
 
 test('when results post, the house moves each open player pick to its fair price before picks reopen', () => {
@@ -259,20 +412,21 @@ test('once the final is over, a market the rounds never decided is refunded', ()
     [16, roundOf(16, false)],
     [18, roundOf(18, true)]
   ]);
-  const live = { index: indexAt(18, true), rounds, records: RECORDS, lists: LISTS };
+  const live = { index: indexAt(18, true), rounds, records: RECORDS, lists: [LISTS] };
   const ended = advance(paired16.event, paired16.markets, live, updatedAt(18));
   const tables = ended.markets.filter(m => m.round === 16);
   assert.equal(tables.length, 4);
   assert.ok(paired16.markets.filter(m => m.round === 16).every(m => m.status === 'open'));
   assert.ok(tables.every(m => m.status === 'void'));
-  assert.equal(result(ended, DECK_ID), 0 + BOOK.decks.indexOf('Slowking'));
 });
 
-test('the deck market settles on the champion deck once the lists are in', () => {
-  const last = FULL.at(-1)!;
-  assert.equal(result(at(18, false), DECK_ID), null);
-  assert.equal(last.event.listed, true);
-  assert.equal(byId(last, DECK_ID).result, BOOK.decks.indexOf('Slowking'));
+test("deck picks settle on each deck's share of its finish once the lists are in", () => {
+  assert.deepEqual(at(18, false).event.listed, []);
+  assert.deepEqual(FULL.at(-1)!.event.listed, ['day2', 't128', 'cut']);
+  // Two of Stuttgart's thirteen cut decks were Slowking: a pick predicting one copy pays double.
+  const pick = { id: 1, slug: 'stuttgart-2027', deck: 'Slowking', tier: 'cut' as const, stake: 100, at: 0 };
+  const settled = settleDeck({ ...pick, predicted: 1 / 13, copies: [1] }, [LISTS], true);
+  assert.deepEqual([settled.result, settled.paid, settled.made], ['won', 200, [2]]);
 });
 
 test('a card pick and the house offer settle from the lists', () => {
@@ -280,28 +434,28 @@ test('a card pick and the house offer settle from the lists', () => {
   const boss = cards.find(c => c.name === "Boss's Orders")!;
   const quoted = quoteCard({ event: START.event, now: 0 }, boss, { stake: 100 }, newWallet('2027'));
   assert.ok(quoted.ok);
-  const settled = settleCard({ ...quoted.pick, id: 1 }, outcomeOf(LISTS, boss.uid, quoted.pick.tier));
+  const settled = settleCard({ ...quoted.pick, id: 1 }, [outcomeOf(LISTS, boss.uid, quoted.pick.tier)]);
   // Nine of Stuttgart's thirteen cut decks ran it; the best of them made the final.
   assert.deepEqual(settled.outcome, { decks: 9, placement: 'finals', copies: 3 });
   assert.equal(settled.result, 'won');
   assert.equal(settled.paid, Math.floor(100 * quoted.pick.odds.hit));
   const missed = cards.find(c => !LISTS.cards[c.uid] && c.decks.some(rate => rate > 0))!;
-  assert.equal(settleCard({ ...quoted.pick, card: missed.uid, id: 2 }, outcomeOf(LISTS, missed.uid, 'cut')).paid, 0);
+  assert.equal(settleCard({ ...quoted.pick, card: missed.uid, id: 2 }, [outcomeOf(LISTS, missed.uid, 'cut')]).paid, 0);
   assert.equal(
-    settleHouse({ slug: 'stuttgart-2027', card: boss.uid }, outcomeOf(LISTS, boss.uid, 'cut')).result,
+    settleHouse({ slug: 'stuttgart-2027', card: boss.uid }, [outcomeOf(LISTS, boss.uid, 'cut')]).result,
     'won'
   );
 });
 
-/** Round 1 complete, with table 301 changed by `change`. */
-const withTable301 = (change: (m: LiveMatch) => LiveMatch): LiveRound => ({
+/** Round 1 complete, with table 401, one it opens, changed by `change`. */
+const withTable401 = (change: (m: LiveMatch) => LiveMatch): LiveRound => ({
   ...FIXTURE.rounds[1],
-  matches: FIXTURE.rounds[1].matches.map(m => (m.table === 301 ? change(m) : m))
+  matches: FIXTURE.rounds[1].matches.map(m => (m.table === 401 ? change(m) : m))
 });
 
 test('a match pays the player who won it, though the result lists the seats the other way round', () => {
   const paired = at(1, false);
-  const keys = byId(paired, 'match:1:301').keys!;
+  const keys = byId(paired, 'match:1:401').keys!;
   const live = (round: LiveRound) => ({
     index: indexAt(1, true),
     rounds: new Map([[1, round]]),
@@ -311,19 +465,49 @@ test('a match pays the player who won it, though the result lists the seats the 
   const reversed = advance(
     paired.event,
     paired.markets,
-    live(withTable301(m => ({ ...m, seats: [...m.seats].reverse() }))),
+    live(withTable401(m => ({ ...m, seats: [...m.seats].reverse() }))),
     updatedAt(1)
   );
-  const winner = FIXTURE.rounds[1].matches.find(m => m.table === 301)!.seats.find(s => s.result === 'win')!;
-  assert.equal(result(reversed, 'match:1:301'), keys.indexOf(seatKey(winner)));
+  const winner = FIXTURE.rounds[1].matches.find(m => m.table === 401)!.seats.find(s => s.result === 'win')!;
+  assert.equal(result(reversed, 'match:1:401'), keys.indexOf(seatKey(winner)));
   // A table whose players changed is refunded.
   const changed = advance(
     paired.event,
     paired.markets,
-    live(withTable301(m => ({ ...m, seats: [m.seats[0], { ...m.seats[1], name: 'Someone Else' }] }))),
+    live(withTable401(m => ({ ...m, seats: [m.seats[0], { ...m.seats[1], name: 'Someone Else' }] }))),
     updatedAt(1)
   );
-  assert.equal(result(changed, 'match:1:301'), 'void');
+  assert.equal(result(changed, 'match:1:401'), 'void');
+});
+
+test('deck and card picks wait for the lists, and are refunded if the final lists never cover their finish', () => {
+  const before = at(18, false);
+  const unnamed = { ...NO_LISTS, coverage: { cut: 0.9, t128: 0.9, day2: 0.9 }, final: false };
+  const live = {
+    index: indexAt(18, true),
+    rounds: new Map([[18, roundOf(18, true)]]),
+    records: null,
+    lists: [unnamed]
+  };
+  const now = updatedAt(18);
+  const waiting = advance(before.event, before.markets, live, now);
+  assert.deepEqual(waiting.event.listed, []);
+  // The boards say so rather than "Settled" while picks are still riding.
+  assert.equal(deckGate([waiting.event]).note, 'Waiting for the lists');
+  assert.equal(cardGate(waiting.event, now).note, 'Waiting for the lists');
+  const final = Date.parse(`${waiting.event.firstDay}T00:00:00Z`) + 30 * 86_400_000;
+  const ended = advance(waiting.event, waiting.markets, live, final);
+  assert.deepEqual(ended.event.listed, ['day2', 't128', 'cut']);
+  const deck = { id: 1, slug: 'stuttgart-2027', deck: 'Slowking', tier: 'cut' as const, stake: 100, at: 0 };
+  assert.equal(settleDeck({ ...deck, predicted: 1 / 13, copies: [1] }, [unnamed], true).result, 'refunded');
+  // A card pick on lists that never came in full is refunded.
+  const boss = cardList(BOOK).find(c => c.name === "Boss's Orders")!;
+  const quoted = quoteCard({ event: START.event, now: 0 }, boss, { stake: 100 }, newWallet('2027'));
+  assert.ok(quoted.ok);
+  const refunded = settleListed({ ...quoted.pick, id: 1 }, [unnamed], true);
+  assert.deepEqual([refunded.result, refunded.paid], ['refunded', 100]);
+  assert.equal(deckGate([ended.event]).note, 'Settled');
+  assert.equal(cardGate(ended.event, final).note, 'Settled');
 });
 
 test("card picks close at round 1's first result, though its pairings posted a minute ago", () => {
@@ -343,4 +527,133 @@ test("card picks close at round 1's first result, though its pairings posted a m
   );
   assert.equal(cardGate(paired.event, now).open, true);
   assert.deepEqual(cardGate(next.event, now), { open: false, note: 'Closed when round 1 started' });
+});
+
+test("a lists file that doesn't say how much of each tier it holds, or whether it's final, is refused", () => {
+  assert.ok(readLists(LISTS_JSON));
+  assert.equal(readLists({ ...(LISTS_JSON as object), coverage: undefined }), null);
+  assert.equal(readLists({ ...(LISTS_JSON as object), coverage: { cut: 1 } }), null);
+  assert.equal(readLists({ ...(LISTS_JSON as object), coverage: { cut: 1, t128: 1, day2: 1.2 } }), null);
+  assert.equal(readLists({ ...(LISTS_JSON as object), decks: undefined }), null);
+  assert.equal(readLists({ ...(LISTS_JSON as object), final: undefined }), null);
+});
+
+/** Stuttgart's lists, with this share of each tier listed. */
+const covering = (cut: number, day2: number, final: boolean): ListOutcomes => ({
+  ...LISTS,
+  coverage: { cut, t128: 1, day2 },
+  final
+});
+
+/** A 100-point pick on a card, by its set and number, or on the first in `tier` that Stuttgart's lists there show (or don't). */
+function pickOn(which: string | { tier: CardTier; shown: boolean }, exact?: number): CardPick {
+  const match = (c: CardInfo) =>
+    typeof which === 'string'
+      ? c.uid === which
+      : tierOf(c) === which.tier && Boolean(LISTS.cards[c.uid]?.[which.tier]) === which.shown;
+  const quoted = quoteCard(
+    { event: START.event, now: 0 },
+    cardList(BOOK).find(match),
+    { stake: 100, exact },
+    newWallet('2027')
+  );
+  assert.ok(quoted.ok);
+  return { ...quoted.pick, id: 1 };
+}
+
+test("a hit on a partial list settles at once, a parlay once the champion's list shows its count", () => {
+  const partial = [covering(0.9, 0.5, false)];
+  const boss = pickOn('MEG 114');
+  assert.equal(settleListed(boss, partial, false).result, 'won');
+  assert.deepEqual(settleListed(boss, partial, false), settleListed(boss, [LISTS], false));
+  // Ultra Ball: four copies in the champion's list, which no missing list can outplace.
+  assert.equal(settleListed(pickOn('MEG 131', 4), partial, false).result, 'won');
+  assert.equal(settleListed(pickOn('MEG 131', 3), partial, false).result, 'lost');
+  assert.equal(settleListed(pickOn({ tier: 'day2', shown: true }), partial, false).result, 'won');
+  assert.equal(houseListed({ slug: 'stuttgart-2027', card: 'MEG 114' }, partial, false).result, 'won');
+});
+
+test("a parlay waits while the champion's list is missing, and settles on the count the later list shows", () => {
+  const ultra = LISTS.cards['MEG 131'];
+  const listing = (cut: CardOutcome, coverage: number, final = false) => [
+    { ...covering(coverage, 1, final), cards: { ...LISTS.cards, 'MEG 131': { ...ultra, cut } } }
+  ];
+  // The finalist's four copies are the best shown; the champion's list may yet show another count.
+  const finalist: CardOutcome = { decks: 10, placement: 'finals', copies: 4 };
+  const partial = listing(finalist, 0.9);
+  const [four, three] = [pickOn('MEG 131', 4), pickOn('MEG 131', 3)];
+  assert.equal(settleListed(four, partial, false).result, undefined);
+  assert.equal(settleListed(three, partial, false).result, undefined);
+  assert.deepEqual(
+    hitKeys(partial, ['cut']).filter(k => k.startsWith('cut:MEG 131#')),
+    []
+  );
+  // The champion's list runs three.
+  const full = listing({ decks: 11, placement: 'win', copies: 3 }, 1);
+  assert.equal(settleListed(four, full, false).result, 'lost');
+  assert.equal(settleListed(three, full, false).result, 'won');
+  // Final with the champion's list still missing: the count never settles, so the parlay is refunded.
+  assert.equal(settleListed(four, listing(finalist, 0.9, true), true).result, 'refunded');
+});
+
+test('a day 2 miss at 141 of 143 lists settles as a miss once the release is final', () => {
+  const now = updatedAt(18);
+  const { event } = at(18, false);
+  const miss = pickOn({ tier: 'day2', shown: false });
+  const posted = [covering(1, 141 / 143, false)];
+  assert.deepEqual(tiersListed(event, posted, now), ['t128', 'cut']);
+  assert.equal(settleListed(miss, posted, false).result, undefined);
+  const final = [covering(1, 141 / 143, true)];
+  assert.deepEqual(tiersListed(event, final, now), ['day2', 't128', 'cut']);
+  const lost = settleListed(miss, final, true);
+  assert.deepEqual([lost.result, lost.paid], ['lost', 0]);
+});
+
+test('a day 2 miss at 90% of lists is refunded once the release is final', () => {
+  const now = updatedAt(18);
+  const final = [covering(1, 0.9, true)];
+  assert.deepEqual(tiersListed(at(18, false).event, final, now), ['day2', 't128', 'cut']);
+  const refunded = settleListed(pickOn({ tier: 'day2', shown: false }), final, true);
+  assert.deepEqual([refunded.result, refunded.paid], ['refunded', 100]);
+});
+
+test('a top cut miss waits while one cut list is missing, and is refunded once the release is final', () => {
+  const now = updatedAt(18);
+  const { event } = at(18, false);
+  const miss = pickOn({ tier: 'cut', shown: false });
+  const house = { slug: 'stuttgart-2027', card: miss.card };
+  const posted = [covering(9 / 10, 1, false)];
+  assert.deepEqual(tiersListed(event, posted, now), ['day2', 't128']);
+  assert.equal(settleListed(miss, posted, false).result, undefined);
+  assert.equal(houseListed(house, posted, false).result, undefined);
+  // Final with the same list still missing: nothing counts as a miss, so both are refunded.
+  const final = [covering(9 / 10, 1, true)];
+  assert.deepEqual(tiersListed(event, final, now), ['day2', 't128', 'cut']);
+  assert.equal(settleListed(miss, final, true).result, 'refunded');
+  assert.equal(houseListed(house, final, true).result, 'refunded');
+});
+
+test('a board event whose lists never posted is published as empty by its RK9 ID, so a browser tells it from a failed read', () => {
+  const final = at(18);
+  const before = {
+    ...final.event,
+    listed: [],
+    with: [{ slug: 'sydney-2027', rk9Id: 'SY01', kind: 'regional' as const }]
+  };
+  const read = (lists: ListOutcomes[]) =>
+    advance(
+      before,
+      final.markets,
+      { index: indexAt(18, true), rounds: new Map(), records: null, lists },
+      listsFinal(before)
+    ).event.empty;
+  assert.deepEqual(read([LISTS, NO_LISTS]), ['SY01']);
+  assert.equal(read([LISTS, LISTS]), undefined);
+});
+
+test('on a board, only the event that carries the shared picks waits on lists: the rest have no picks they settle', () => {
+  const { event } = at(18);
+  assert.equal(listsWanted({ ...event, listed: [] }), true);
+  assert.equal(listsWanted({ ...event, listed: ['day2', 't128', 'cut'] }), false);
+  assert.equal(listsWanted({ ...event, listed: [], board: ['Sydney Regional Championships', event.name] }), false);
 });

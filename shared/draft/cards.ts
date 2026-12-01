@@ -29,6 +29,8 @@
  * @module shared/draft/cards
  */
 
+import type { ListTier } from './event';
+
 interface CardRow {
   name: string;
   set: string;
@@ -50,6 +52,13 @@ export interface CardBook {
   /** Each tracked deck's predicted share of the field, in `decks` order. */
   shares: number[];
   cards: CardRow[];
+  /**
+   * Each tracked deck's predicted share of day 2, the top 128 and the cut, in
+   * `decks` order, for deck picks; a book without them offers none.
+   */
+  tiers?: Record<ListTier, number[]>;
+  /** Names the book as built, so a card or deck pick placed on an older one is refused. */
+  revision?: string;
 }
 
 export interface CardInfo extends CardRow {
@@ -77,6 +86,7 @@ export function cardList(book: CardBook): CardInfo[] {
 }
 
 export type CardTier = 'cut' | 'day2';
+export const CARD_TIERS: readonly CardTier[] = ['cut', 'day2'];
 /** At or above this rate a card is a top cut pick; below it, a day 2 pick. */
 export const CUT_TIER_PLAY = 0.01;
 /**
@@ -114,7 +124,7 @@ const HIT_WEIGHT = 0.85;
  * points. Where this floor lifts the hit, the pick has no bonus legs, as with
  * a safe pick, or a near-certain card would pay back more than was staked.
  */
-const HIT_FLOOR = 1.02;
+export const HIT_FLOOR = 1.02;
 /** The deck legs start one past the expected count, so a staple's bonus is for every deck, not for two. */
 const DECK_WEIGHTS = [0.04, 0.025, 0.015, 0.01];
 /** The finish legs: the placement, the seats that reach it, and its share of the stake. */
@@ -198,11 +208,15 @@ export function cardOdds(card: CardInfo, sizes: { cut: number; day2: number }): 
   };
 }
 
+/** The most posted odds pay per point staked: every leg landing, times the parlay's multiplier `x`, capped. */
+export function mostFrom(posted: CardOdds, x = 1): number {
+  const legs = [...posted.decks, ...posted.finish].reduce((sum, leg) => sum + leg.x, posted.hit);
+  return Math.min(MULTIPLIER_CAP, legs * x);
+}
+
 /** The most a pick can pay per point staked: every leg landing, times the parlay if taken, capped. */
 export function maxMultiplier(card: CardInfo, sizes: { cut: number; day2: number }, exact?: number): number {
-  const posted = cardOdds(card, sizes);
-  const legs = [...posted.decks, ...posted.finish].reduce((sum, leg) => sum + leg.x, posted.hit);
-  return Math.min(MULTIPLIER_CAP, legs * (exact === undefined ? 1 : exactMultiplier(card, exact)));
+  return mostFrom(cardOdds(card, sizes), exact === undefined ? 1 : exactMultiplier(card, exact));
 }
 
 /** Whether the card is a safe pick: a top cut pick at least one cut deck all but surely runs. */

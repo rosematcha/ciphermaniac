@@ -10,20 +10,47 @@ import { beforeEach, test } from 'node:test';
 import * as leaderboard from '../../functions/api/draft/leaderboard.ts';
 import * as me from '../../functions/api/draft/me.ts';
 import * as pick from '../../functions/api/draft/pick.ts';
+import * as picks from '../../functions/api/draft/picks.ts';
 import * as season from '../../functions/api/draft/season.ts';
 import { createSession } from '../../functions/lib/auth/session.ts';
 import { createEvent, duePicks, readEvent, settlePicks, writeStep } from '../../functions/lib/draft/db.ts';
 import type { DraftEnv } from '../../functions/lib/draft/house.ts';
-import { DECK_ID, deckMarket, type Market, START_BALANCE, type Wallet } from '../../shared/draft/book.ts';
-import { draftCardsKey, draftPlayersKey } from '../../shared/draft/files.ts';
+import {
+  cardRevision,
+  cardSizes,
+  deckPays,
+  type Market,
+  MOVE_CAP,
+  moveRoom,
+  settleCard,
+  START_BALANCE,
+  type Wallet
+} from '../../shared/draft/book.ts';
+import { cardList, cardOdds } from '../../shared/draft/cards.ts';
+import { draftCardsKey, draftFeaturedKey, draftListsKey, draftPlayersKey } from '../../shared/draft/files.ts';
+import { prices } from '../../shared/draft/lmsr.ts';
+import { chooseFeatured, seatsOf } from '../../shared/draft/sync.ts';
+import { weekendOf } from '../../shared/live/draftDay.ts';
 import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule.ts';
 import { accountsDb, calls } from '../__utils__/accounts.ts';
-import { BOOK_JSON, FIXTURE, indexAt, roundOf } from '../__utils__/draft/stuttgart.ts';
+import { eventState } from '../__utils__/draft/state.ts';
+import { BOOK_JSON, FIXTURE, indexAt, LISTS, LISTS_JSON, RECORDS, roundOf } from '../__utils__/draft/stuttgart.ts';
 import { sqliteD1 } from '../__utils__/sqliteD1.ts';
 
 const SLUG = 'stuttgart-2027';
+/** São Paulo's book with a prediction for each finish: the decks' field shares, for every one. */
+const TIERED = { ...BOOK_JSON, tiers: { day2: BOOK_JSON.shares, t128: BOOK_JSON.shares, cut: BOOK_JSON.shares } };
+const FEATURED = chooseFeatured(seatsOf(roundOf(1, false)), RECORDS);
+/** The first featured player's cut market, open before round 1 once RK9's roster features them. */
+const PLAYER = `cut:${FEATURED.players[0].key}`;
 const DAY = 86_400_000;
 const today = (days = 0) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+
+/** The latest Saturday no later than tomorrow: a regional's round 1 whose Friday, when its picks open, has begun everywhere. */
+function openSaturday(): string {
+  const tomorrow = Date.now() + DAY;
+  return new Date(tomorrow - ((new Date(tomorrow).getUTCDay() + 1) % 7) * DAY).toISOString().slice(0, 10);
+}
 
 let env: DraftEnv;
 let files: Map<string, string>;
@@ -34,7 +61,7 @@ function put(key: string, value: unknown) {
   files.set(key, JSON.stringify(value));
 }
 
-function schedule(firstDay = today(), lastDay = today(1)) {
+function schedule(firstDay = openSaturday(), lastDay = today(1)) {
   put(LIVE_SCHEDULE_KEY, {
     generatedAt: new Date().toISOString(),
     events: [
@@ -68,9 +95,15 @@ beforeEach(() => {
     REPORTS: { get: key => Promise.resolve(files.has(key) ? { text: () => Promise.resolve(files.get(key)!) } : null) }
   };
   schedule();
-  put(draftCardsKey(SLUG), BOOK_JSON);
+  put(draftCardsKey(SLUG), TIERED);
   put(draftPlayersKey(SLUG), FIXTURE.players);
 });
+
+/** The season with RK9's roster featured, so player markets are open before round 1. */
+async function withPlayers(): Promise<Published> {
+  put(draftFeaturedKey(SLUG), FEATURED);
+  return published();
+}
 
 async function signIn(handle: string): Promise<string> {
   const db = env.TOURNAMENT_DB!;
@@ -83,7 +116,7 @@ async function signIn(handle: string): Promise<string> {
 
 interface Published {
   season: string;
-  event: { slug: string; round: number } | null;
+  event: { slug: string; round: number; settling?: boolean } | null;
   upcoming: { slug: string } | null;
   markets: Market[];
 }
@@ -93,14 +126,44 @@ const mine = async (cookie: string) =>
   ((await (await call(me.onRequestGet, '/api/draft/me', { cookie })).json()) as { wallet: Wallet }).wallet;
 const send = (cookie: string, body: Record<string, unknown>, origin?: string | null) =>
   call(pick.onRequestPost, '/api/draft/pick', { method: 'POST', cookie, body: { event: SLUG, ...body }, origin });
+/** What a card quote on the stored event is priced on now, with the card book's `revision`. */
+const quotedOn = async (revision = '') => cardRevision(revision, (await readEvent(live, SLUG))!.row.state);
 
-test('the season state opens the scheduled event with its deck market, from the card book', async () => {
+test('the season state opens the scheduled event, with no market until players are featured', async () => {
   const state = await published();
   assert.equal(state.season, '2027');
   assert.equal(state.event?.slug, SLUG);
   assert.equal(state.upcoming, null);
-  const deck = state.markets.find(m => m.id === DECK_ID);
-  assert.deepEqual(deck?.names, [...BOOK_JSON.decks, 'Any other deck']);
+  assert.deepEqual(state.markets, []);
+});
+
+test("a deck pick takes the stake on the card book's prediction, until round 1 pairs", async () => {
+  await published();
+  const cookie = await signIn('pat');
+  const order = { kind: 'deck', deck: 'Slowking', tier: 'cut', stake: 100, revision: '' };
+  assert.equal((await send(cookie, { ...order, revision: 'old' })).status, 409);
+  assert.equal((await send(cookie, { ...order, tier: 'top8' })).status, 409);
+  const placed = await send(cookie, order);
+  assert.equal(placed.status, 200);
+  const { wallet } = (await placed.json()) as { wallet: Wallet };
+  assert.equal(wallet.balance, START_BALANCE - 100);
+  const slowking = BOOK_JSON.shares[BOOK_JSON.decks.indexOf('Slowking')];
+  assert.deepEqual([wallet.deckPicks[0].deck, wallet.deckPicks[0].predicted], ['Slowking', slowking]);
+  postRound(1, false);
+  await published();
+  const closed = await send(cookie, order);
+  assert.equal(((await closed.json()) as { reason: string }).reason, 'closed');
+});
+
+test("players RK9's roster featured open before round 1, and each look the poller publishes adds its own", async () => {
+  await published();
+  const featured = chooseFeatured(seatsOf(roundOf(1, false)), RECORDS);
+  put(draftFeaturedKey(SLUG), { ...featured, players: featured.players.slice(0, 2) });
+  assert.equal((await published()).markets.filter(m => m.kind === 'cut').length, 2);
+  put(draftFeaturedKey(SLUG), featured);
+  const players = (await published()).markets.filter(m => m.kind === 'cut');
+  assert.equal(players.length, featured.players.length);
+  assert.ok(players.every(m => m.status === 'open'));
 });
 
 test('an event days away is upcoming, with no markets; with nothing scheduled there is no event', async () => {
@@ -110,7 +173,41 @@ test('an event days away is upcoming, with no markets; with nothing scheduled th
   assert.equal(ahead.upcoming?.slug, SLUG);
   assert.deepEqual(ahead.markets, []);
   put(LIVE_SCHEDULE_KEY, { generatedAt: new Date().toISOString(), events: [] });
-  assert.deepEqual(await published(), { season: '', event: null, upcoming: null, markets: [] });
+  assert.deepEqual(await published(), { season: '', event: null, upcoming: null, markets: [], more: [] });
+});
+
+test("a weekend's events are one board: the first carries the deck and card picks, each keeps its own", async () => {
+  const sydney = {
+    slug: 'sydney-2027',
+    name: 'Sydney Regional Championships',
+    kind: 'regional',
+    rk9Id: 'SY01',
+    pod: 2
+  };
+  const stuttgart = { slug: SLUG, name: 'Stuttgart', kind: 'regional', rk9Id: FIXTURE.index.rk9Id, pod: 2 };
+  const days = { firstDay: openSaturday(), lastDay: today(1) };
+  put(LIVE_SCHEDULE_KEY, {
+    generatedAt: new Date().toISOString(),
+    events: [
+      { ...sydney, ...days },
+      { ...stuttgart, ...days }
+    ]
+  });
+  put(draftCardsKey('sydney-2027'), TIERED);
+  const state = (await published()) as Published & { more: Published[] };
+  assert.equal(state.event?.slug, SLUG);
+  assert.deepEqual((state.event as { with?: unknown }).with, [
+    { slug: 'sydney-2027', rk9Id: 'SY01', kind: 'regional' }
+  ]);
+  assert.equal(state.more[0].event?.slug, 'sydney-2027');
+  assert.deepEqual(state.more[0].markets, []);
+  const cookie = await signIn('pat');
+  const card = { kind: 'card', card: 'MEG 114', stake: 50, revision: await quotedOn() };
+  assert.equal((await send(cookie, { ...card, event: 'sydney-2027' })).status, 409);
+  assert.equal((await send(cookie, card)).status, 200);
+  const deck = { kind: 'deck', deck: 'Slowking', tier: 'day2', stake: 50, revision: '' };
+  assert.equal((await send(cookie, { ...deck, event: 'sydney-2027' })).status, 409);
+  assert.equal((await send(cookie, deck)).status, 200);
 });
 
 test('an event without a card book stays closed', async () => {
@@ -121,24 +218,24 @@ test('an event without a card book stays closed', async () => {
 });
 
 test('a pick needs a session from this site', async () => {
-  await published();
-  const order = { kind: 'market', market: DECK_ID, outcome: 0, stake: 100, version: 0 };
+  await withPlayers();
+  const order = { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 };
   assert.equal((await send('', order)).status, 401);
   const cookie = await signIn('pat');
   assert.equal((await send(cookie, order, 'https://evil.test')).status, 403);
 });
 
 test('a signed-in pick charges the wallet and moves the shared market; a stale version is refused', async () => {
-  await published();
+  await withPlayers();
   const cookie = await signIn('pat');
-  const placed = await send(cookie, { kind: 'market', market: DECK_ID, outcome: 0, stake: 100, version: 0 });
+  const placed = await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
   assert.equal(placed.status, 200);
   const { wallet, market } = (await placed.json()) as { wallet: Wallet; market: Market };
   assert.equal(wallet.balance, START_BALANCE - wallet.picks[0].charge);
   assert.equal(market.version, 1);
-  assert.equal((await published()).markets.find(m => m.id === DECK_ID)?.version, 1);
+  assert.equal((await published()).markets.find(m => m.id === PLAYER)?.version, 1);
 
-  const stale = await send(cookie, { kind: 'market', market: DECK_ID, outcome: 1, stake: 100, version: 0 });
+  const stale = await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
   assert.equal(stale.status, 409);
   assert.equal(((await stale.json()) as { reason: string }).reason, 'moved');
   assert.equal((await mine(cookie)).picks.length, 1);
@@ -147,19 +244,20 @@ test('a signed-in pick charges the wallet and moves the shared market; a stale v
 test('a card pick takes the stake at the posted odds, and safe picks share one limit an event', async () => {
   await published();
   const cookie = await signIn('pat');
-  const boss = await send(cookie, { kind: 'card', card: 'MEG 114', stake: 80 });
+  const revision = await quotedOn();
+  const boss = await send(cookie, { kind: 'card', card: 'MEG 114', stake: 80, revision });
   assert.equal(boss.status, 200);
   const { wallet } = (await boss.json()) as { wallet: Wallet };
   assert.equal(wallet.balance, START_BALANCE - 80);
   assert.equal(wallet.cardPicks[0].safe, true);
-  const over = await send(cookie, { kind: 'card', card: 'MEG 114', stake: 30 });
+  const over = await send(cookie, { kind: 'card', card: 'MEG 114', stake: 30, revision });
   assert.equal(over.status, 409);
 });
 
 test('a whole stake only: a fractional market pick is refused', async () => {
-  await published();
+  await withPlayers();
   const cookie = await signIn('pat');
-  const order = { kind: 'market', market: DECK_ID, outcome: 0, version: 0 };
+  const order = { kind: 'market', market: PLAYER, outcome: 0, version: 0 };
   const half = await send(cookie, { ...order, stake: 10.5 });
   assert.equal(half.status, 409);
   assert.equal(((await half.json()) as { reason: string }).reason, 'stake');
@@ -199,7 +297,7 @@ test('the leaderboard ranks signed-in seasons by balance plus riding, with the c
   await published();
   await signIn('pat');
   const sam = await signIn('sam');
-  await send(sam, { kind: 'card', card: 'MEG 114', stake: 50 });
+  await send(sam, { kind: 'card', card: 'MEG 114', stake: 50, revision: await quotedOn() });
   live.raw.prepare("INSERT INTO draft_wallets (season, account, balance) VALUES ('2027', 'id-pat', 1200)").run();
   const board = (await (await call(leaderboard.onRequestGet, '/api/draft/leaderboard', { cookie: sam })).json()) as {
     players: number;
@@ -208,61 +306,539 @@ test('the leaderboard ranks signed-in seasons by balance plus riding, with the c
   };
   assert.equal(board.players, 2);
   assert.deepEqual(board.top, [
-    { handle: 'pat', points: 1200, rank: 1 },
-    { handle: 'sam', points: 1000, rank: 2 }
+    { handle: 'pat', points: 1200, rank: 1, week: null },
+    { handle: 'sam', points: 1000, rank: 2, week: 0 }
   ]);
   assert.deepEqual(board.mine, { handle: 'sam', points: 1000, rank: 2 });
   const anonymous = (await (await call(leaderboard.onRequestGet, '/api/draft/leaderboard')).json()) as { mine: null };
   assert.equal(anonymous.mine, null);
 });
 
-test('two settlements racing for the same picks pay them once', async () => {
+/** A pick row as a settlement leaves it, or open with `paid` null. */
+function pickRow(account: string, slug: string, row: { stake: number; paid: number | null; kind?: string }) {
+  const result = row.paid === null ? null : row.paid > 0 ? 'won' : 'lost';
+  const body = JSON.stringify({ slug, card: 'MEG 114', stake: row.stake, ...(result ? { result } : {}) });
+  live.raw
+    .prepare(
+      'INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, at, result, paid) ' +
+        "VALUES ('2027', ?, ?, ?, 'MEG 114', ?, ?, 0, ?, ?)"
+    )
+    .run(account, slug, row.kind ?? 'card', body, row.stake, result, row.paid);
+}
+
+interface Ranks {
+  top: { handle: string; week: number | null }[];
+  weekend: { slugs: string[]; done: boolean } | null;
+}
+const ranks = async () => (await (await call(leaderboard.onRequestGet, '/api/draft/leaderboard')).json()) as Ranks;
+
+/** Settles the account's open picks, oldest first, each paying what `paid` gives, on `weekend`; their charges. */
+async function settleOpen(account: string, paid: number[], weekend: string): Promise<number[]> {
+  const rows = live.raw
+    .prepare('SELECT id, body, stake FROM draft_picks WHERE account = ? AND result IS NULL ORDER BY id')
+    .all(account) as { id: number; body: string; stake: number }[];
+  const settled = rows.slice(0, paid.length).map((row, i) => {
+    const result = paid[i] > 0 ? 'won' : 'lost';
+    return [row.id, result, paid[i], { ...JSON.parse(row.body), result }];
+  });
+  await settlePicks(live, weekend, settled as never);
+  return rows.map(row => row.stake);
+}
+
+test("the leaderboard nets each player's settled picks this weekend, open picks counting nothing, from the first", async () => {
+  await withPlayers();
+  const weekend = weekendOf({ firstDay: openSaturday(), kind: 'regional' });
+  const [pat, sam] = [await signIn('pat'), await signIn('sam')];
+  await signIn('kim');
+  // Kim's last pick was an earlier weekend's.
+  live.raw
+    .prepare(
+      "INSERT INTO draft_wallets (season, account, balance, weekend, week) VALUES ('2027', 'id-kim', 1000, '2026-01-03', 40)"
+    )
+    .run();
+  assert.equal((await ranks()).weekend, null);
+  const player = { kind: 'market', market: PLAYER, outcome: 0 };
+  await send(pat, { ...player, stake: 100, version: 0 });
+  await send(pat, { ...player, stake: 50, version: 1 });
+  await send(sam, { ...player, stake: 80, version: 2 });
+  const [charge] = await settleOpen('id-pat', [250], weekend);
+  const [lost] = await settleOpen('id-sam', [0], weekend);
+  // A late settlement from an earlier weekend leaves this one's net alone.
+  await settleOpen('id-pat', [0], '2026-01-03');
+  const board = await ranks();
+  assert.deepEqual(board.weekend, { slugs: [SLUG], done: false });
+  assert.deepEqual(Object.fromEntries(board.top.map(row => [row.handle, row.week])), {
+    kim: null,
+    pat: 250 - charge,
+    sam: -lost
+  });
+});
+
+test('the weekend is done once every event on the board has finished and its lists have settled every pick', async () => {
+  await withPlayers();
+  const cookie = await signIn('pat');
+  await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
+  assert.equal((await ranks()).weekend?.done, false);
+  postRound(18, true);
+  assert.equal((await ranks()).weekend?.done, false);
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  assert.equal((await ranks()).weekend?.done, true);
+});
+
+test('between weekends, the weekend column keeps the board last played until the next one opens', async () => {
+  await withPlayers();
+  const cookie = await signIn('pat');
+  await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
+  postRound(18, true);
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  const played = await ranks();
+  // Next weekend's event is scheduled, its picks not yet open.
+  put(LIVE_SCHEDULE_KEY, {
+    generatedAt: new Date().toISOString(),
+    events: [
+      { slug: 'next-2027', name: 'Next', kind: 'regional', rk9Id: 'NX1', pod: 2, firstDay: today(8), lastDay: today(9) }
+    ]
+  });
+  const between = await ranks();
+  assert.deepEqual(between.weekend, { slugs: [SLUG], done: true });
+  assert.deepEqual(between.top, played.top);
+  assert.notEqual(between.top[0].week, null);
+});
+
+test("a player's picks answer only the settled ones, with their events' names; an open pick is never sent", async () => {
+  await published();
+  await signIn('pat');
+  pickRow('id-pat', SLUG, { stake: 100, paid: 250 });
+  pickRow('id-pat', SLUG, { stake: 50, paid: null });
+  pickRow('id-pat', SLUG, { stake: 30, paid: null, kind: 'market' });
+  const answer = async (query: string) => (await call(picks.onRequestGet, `/api/draft/picks?${query}`)).json();
+  const { wallet, events } = (await answer('player=pat&season=2027')) as { wallet: Wallet; events: unknown };
+  assert.deepEqual(
+    wallet.cardPicks.map(p => [p.stake, p.result]),
+    [[100, 'won']]
+  );
+  assert.deepEqual(wallet.picks, []);
+  assert.deepEqual(events, [{ slug: SLUG, name: 'Stuttgart Regional Championships' }]);
+  assert.equal((await call(picks.onRequestGet, '/api/draft/picks?player=nobody&season=2027')).status, 404);
+});
+
+test('the leaderboard settles an earlier event whose lists post after the next board took over', async () => {
   await published();
   const cookie = await signIn('pat');
-  await send(cookie, { kind: 'market', market: DECK_ID, outcome: 0, stake: 100, version: 0 });
+  await send(cookie, { kind: 'card', card: 'MEG 114', stake: 50, revision: await quotedOn() });
+  postRound(18, true);
+  await published();
+  // Next weekend's event is on the schedule by the time Stuttgart's lists post.
+  put(LIVE_SCHEDULE_KEY, {
+    generatedAt: new Date().toISOString(),
+    events: [
+      { slug: 'next-2027', name: 'Next', kind: 'regional', rk9Id: 'NX1', pod: 2, firstDay: today(8), lastDay: today(9) }
+    ]
+  });
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  const board = (await (await call(leaderboard.onRequestGet, '/api/draft/leaderboard', { cookie })).json()) as {
+    top: { handle: string; points: number }[];
+  };
+  // Boss's Orders made Stuttgart's top cut: the safe pick paid 55 on 50, its weekend's net while the next waits to open.
+  assert.deepEqual(board.top, [{ handle: 'pat', points: START_BALANCE - 50 + 55, rank: 1, week: 5 }]);
+});
+
+test('two settlements racing for the same picks pay them once', async () => {
+  await withPlayers();
+  const cookie = await signIn('pat');
+  await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
   live.raw
     .prepare("UPDATE draft_markets SET status = 'settled', body = json_set(body, '$.status', 'settled', '$.result', 0)")
     .run();
   assert.ok(await readEvent(live, SLUG));
-  const due = await duePicks(live, SLUG, false, 10);
+  const due = await duePicks(live, SLUG, { listed: [], keys: [] }, 10);
   assert.equal(due.length, 1);
   const body = JSON.parse(due[0].body) as { payout: number };
   const settled = [[due[0].id, 'won', body.payout, { ...body, result: 'won' }]] as never;
-  await settlePicks(live, settled);
-  await settlePicks(live, settled);
+  await settlePicks(live, '', settled);
+  await settlePicks(live, '', settled);
   const wallet = await mine(cookie);
   assert.equal(wallet.balance, START_BALANCE - wallet.picks[0].charge + body.payout);
 });
 
 test('a late second start of the event changes nothing, even after a pick has moved its market', async () => {
-  await published();
+  await withPlayers();
   const cookie = await signIn('pat');
-  await send(cookie, { kind: 'market', market: DECK_ID, outcome: 0, stake: 100, version: 0 });
+  await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
   // A request that read no event before the pick lands its start after it.
-  const { row } = (await readEvent(live, SLUG))!;
-  await createEvent(live, row.season, row.state, [deckMarket(BOOK_JSON)]);
+  const { row, markets } = (await readEvent(live, SLUG))!;
+  await createEvent(
+    live,
+    row.season,
+    row.state,
+    markets.map(m => ({ ...m, version: 0 }))
+  );
   const after = (await readEvent(live, SLUG))!;
   assert.equal(after.row.sync, row.sync);
-  assert.equal(after.markets.find(m => m.id === DECK_ID)?.version, 1);
+  assert.equal(after.markets.find(m => m.id === PLAYER)?.version, 1);
 });
 
 test('a house step that read a market a pick has moved since lands nothing, so the next one starts from the pick', async () => {
-  await published();
+  await withPlayers();
   const cookie = await signIn('pat');
   const stored = (await readEvent(live, SLUG))!;
-  const deck = stored.markets.find(m => m.id === DECK_ID)!;
-  await send(cookie, { kind: 'market', market: DECK_ID, outcome: 0, stake: 100, version: 0 });
-  const settled = { ...deck, status: 'settled' as const, result: 1, seen: deck.version };
+  const player = stored.markets.find(m => m.id === PLAYER)!;
+  await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
+  const settled = { ...player, status: 'settled' as const, result: 1, seen: player.version };
   await writeStep(live, SLUG, stored.row, {
     state: { ...stored.row.state, round: 3 },
     hash: 'later',
-    markets: [settled]
+    markets: [settled],
+    all: [settled]
   });
   const after = (await readEvent(live, SLUG))!;
   assert.equal(after.row.sync, stored.row.sync);
   assert.equal(after.row.state.round, 0);
   assert.deepEqual(
-    [after.markets.find(m => m.id === DECK_ID)?.status, after.markets.find(m => m.id === DECK_ID)?.version],
+    [after.markets.find(m => m.id === PLAYER)?.status, after.markets.find(m => m.id === PLAYER)?.version],
     ['open', 1]
+  );
+});
+
+test('a card pick names the book it was quoted on, and one on an older book is refused', async () => {
+  put(draftCardsKey(SLUG), { ...TIERED, revision: 'b' });
+  await published();
+  const cookie = await signIn('pat');
+  const card = { kind: 'card', card: 'MEG 114', stake: 50 };
+  const stale = await send(cookie, { ...card, revision: await quotedOn('a') });
+  assert.equal(stale.status, 409);
+  assert.equal(((await stale.json()) as { reason: string }).reason, 'moved');
+  assert.equal((await send(cookie, card)).status, 409);
+  assert.equal((await send(cookie, { ...card, revision: await quotedOn('b') })).status, 200);
+});
+
+test('a card pick quoted before round 1 paired is refused once the field it counts over is known', async () => {
+  await published();
+  const cookie = await signIn('pat');
+  // Quoted on the estimate of a regional's day 2, then round 1 pairs while card picks are still open.
+  const before = await quotedOn();
+  postRound(1, false);
+  await published();
+  const order = { kind: 'card', card: 'PBL 062', stake: 90 };
+  const stale = await send(cookie, { ...order, revision: before });
+  assert.equal(stale.status, 409);
+  assert.equal(((await stale.json()) as { reason: string }).reason, 'moved');
+  const placed = await send(cookie, { ...order, revision: await quotedOn() });
+  assert.equal(placed.status, 200);
+  const { wallet } = (await placed.json()) as { wallet: Wallet };
+  const { state } = (await readEvent(live, SLUG))!.row;
+  const bastiodon = cardList(BOOK_JSON).find(c => c.uid === 'PBL 062')!;
+  assert.deepEqual(wallet.cardPicks[0].odds, cardOdds(bastiodon, cardSizes(state)));
+});
+
+/** Rows the live database has changed since it opened. */
+const writes = () => (live.raw.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+
+test('a colo shares one read of the board under the index the browser saw, but not one still paying picks, and the ranks under the settlements it saw', async () => {
+  const kept = new Map<string, Response>();
+  const cache = {
+    match: (key: string) => Promise.resolve(kept.get(key)?.clone()),
+    put: (key: string, response: Response) => Promise.resolve(void kept.set(key, response))
+  };
+  const reads: string[] = [];
+  const { prepare } = live;
+  live.prepare = (sql: string) => {
+    reads.push(sql);
+    return prepare(sql);
+  };
+  Object.assign(globalThis, { caches: { default: cache } });
+  try {
+    const cookie = await signIn('pat');
+    const version = async (v = '') =>
+      ((await (await call(season.onRequestGet, `/api/draft/season${v}`)).json()) as Published).markets.find(
+        m => m.id === PLAYER
+      )?.version;
+    await withPlayers();
+    await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
+    const asked = reads.length;
+    // Shared: the pick isn't in the copy, which the browser that made it keeps from the pick's answer.
+    assert.equal(await version(), 0);
+    assert.equal(reads.length, asked);
+    // A browser that saw the index move asks under its version, and gets a read from after it.
+    postRound(1, false);
+    assert.equal(await version('?v=1.0.0'), 1);
+    // Paying picks: each read carries the payout on until it's done.
+    postRound(1, true);
+    live.raw.prepare("UPDATE draft_events SET state = json_set(state, '$.settling', json('true'))").run();
+    const paying = async () => (await call(season.onRequestGet, '/api/draft/season?v=1.1.0')).json();
+    await paying();
+    const settling = reads.length;
+    await paying();
+    assert.ok(reads.length > settling);
+    // The ranks are shared under the settlements a browser saw, and read again under new ones.
+    const ranks = async (at: string) => {
+      await call(leaderboard.onRequestGet, `/api/draft/leaderboard?at=${at}`);
+      return reads.length;
+    };
+    const ranked = await ranks('a');
+    assert.equal(await ranks('a'), ranked);
+    assert.ok((await ranks('b')) > ranked);
+  } finally {
+    Object.assign(globalThis, { caches: undefined });
+    live.prepare = prepare;
+  }
+});
+
+test('after the final and before the lists, reading the event writes nothing', async () => {
+  await published();
+  postRound(18, true);
+  await published();
+  const before = writes();
+  await published();
+  await published();
+  assert.equal(writes(), before);
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  await published();
+  assert.ok(writes() > before);
+});
+
+test('payouts past one batch carry on with the next read, even when nothing else has moved', async () => {
+  await withPlayers();
+  live.raw
+    .prepare("INSERT INTO draft_wallets (season, account, balance, riding) VALUES ('2027', 'id-pat', 0, 501)")
+    .run();
+  const pick = JSON.stringify({ slug: SLUG, market: PLAYER, outcome: 0, shares: 2, charge: 1, payout: 200, at: 0 });
+  const insert = live.raw.prepare(
+    "INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, at) VALUES ('2027', 'id-pat', ?, 'market', ?, ?, 1, 0)"
+  );
+  for (let i = 0; i < 501; i += 1) {
+    insert.run(SLUG, PLAYER, pick);
+  }
+  const open = () =>
+    live.raw.prepare('SELECT COUNT(*) AS n FROM draft_picks WHERE result IS NULL').get() as { n: number };
+  postRound(18, true);
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  await published();
+  assert.equal(open().n, 1);
+  await published();
+  assert.equal(open().n, 0);
+  assert.equal((await readEvent(live, SLUG))?.row.state.settling, undefined);
+});
+
+test('a weekend board keeps its first event, and its shared picks, until the whole weekend is over', async () => {
+  const saturday = openSaturday();
+  const sunday = new Date(Date.parse(saturday) + DAY).toISOString().slice(0, 10);
+  const monday = new Date(Date.parse(saturday) + 2 * DAY).toISOString().slice(0, 10);
+  const event = (slug: string, lastDay: string) => ({
+    slug,
+    name: slug,
+    kind: 'regional',
+    rk9Id: slug,
+    pod: 2,
+    firstDay: saturday,
+    lastDay
+  });
+  put(LIVE_SCHEDULE_KEY, {
+    generatedAt: new Date().toISOString(),
+    events: [event('atlanta-2027', sunday), event('sydney-2027', monday)]
+  });
+  put(draftCardsKey('atlanta-2027'), TIERED);
+  put(draftCardsKey('sydney-2027'), TIERED);
+  const realNow = Date.now;
+  try {
+    // A day and a half past Sunday, Atlanta is over where it was held; Sydney, listed to Monday, isn't.
+    Date.now = () => Date.parse(sunday) + 37 * 3_600_000;
+    const state = (await published()) as Published & { more: Published[] };
+    assert.equal(state.event?.slug, 'atlanta-2027');
+    assert.deepEqual((state.event as { with?: { slug: string }[] }).with?.[0].slug, 'sydney-2027');
+    assert.equal(state.more[0].event?.slug, 'sydney-2027');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("one account can't push a shared price for another to take: bob moves a player's chance 10 points a round at most", async () => {
+  await withPlayers();
+  postRound(1, false);
+  await published();
+  postRound(1, true);
+  const player = (await published()).markets.find(m => m.kind === 'cut')!;
+  const [bob, carol] = [await signIn('bob'), await signIn('carol')];
+  const yes = { kind: 'market', market: player.id, outcome: 0 };
+  // Bob's 300 would move it past the 10-point cap, for carol to take the other side cheap.
+  const pushed = await send(bob, { ...yes, stake: 300, version: player.version });
+  assert.equal(pushed.status, 409);
+  assert.equal(((await pushed.json()) as { reason: string }).reason, 'stake');
+  const room = moveRoom(player, 0, [], SLUG);
+  assert.ok(room > 0 && room < 300);
+  assert.equal((await send(bob, { ...yes, stake: room, version: player.version })).status, 200);
+  const moved = (await published()).markets.find(m => m.id === player.id)!;
+  assert.ok(prices(moved.q, moved.b)[0] - prices(player.q, player.b)[0] <= MOVE_CAP);
+  // Bob's room is spent until the house prices it again; carol's isn't.
+  assert.equal((await send(bob, { ...yes, stake: 5, version: moved.version })).status, 409);
+  assert.equal((await send(carol, { ...yes, stake: 5, version: moved.version })).status, 200);
+  postRound(2, false);
+  await published();
+  postRound(2, true);
+  const repriced = (await published()).markets.find(m => m.id === player.id)!;
+  assert.equal((await send(bob, { ...yes, stake: 5, version: repriced.version })).status, 200);
+});
+
+test('a top cut hit settles on a partial list, while a deck pick waits for every cut list, writing nothing meanwhile', async () => {
+  await published();
+  const cookie = await signIn('pat');
+  await send(cookie, { kind: 'deck', deck: 'Slowking', tier: 'cut', stake: 100, revision: '' });
+  await send(cookie, { kind: 'card', card: 'MEG 114', stake: 50, revision: await quotedOn() });
+  postRound(18, true);
+  const partial = { coverage: { cut: 0.9, t128: 0.9, day2: 0.9 }, final: false };
+  put(draftListsKey(FIXTURE.index.rk9Id), { ...LISTS, ...partial });
+  await published();
+  // Boss's Orders is in the cut lists posted so far; a missing list can't take that back.
+  const waiting = await mine(cookie);
+  assert.deepEqual([waiting.deckPicks[0].result, waiting.cardPicks[0].result], [undefined, 'won']);
+  const before = writes();
+  await published();
+  assert.equal(writes(), before);
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  await published();
+  // Two of the thirteen cut decks were Slowking, against its predicted share.
+  const settled = await mine(cookie);
+  const paid = deckPays(100, waiting.deckPicks[0].predicted, [2 / 13]);
+  assert.deepEqual([settled.deckPicks[0].paid, settled.cardPicks[0].paid], [paid, waiting.cardPicks[0].paid]);
+  assert.ok(paid > 100);
+});
+
+test('a hit whose bonus can still grow waits for the full lists, and pays what complete lists first would have', async () => {
+  await published();
+  const cookie = await signIn('pat');
+  // Wondrous Patch pays more for more decks and a better finish: three cut decks, the champion's among them.
+  const placed = await send(cookie, { kind: 'card', card: 'PFL 094', stake: 100, revision: await quotedOn() });
+  assert.equal(placed.status, 200, await placed.clone().text());
+  postRound(18, true);
+  const patch = LISTS.cards['PFL 094'];
+  const early = { ...patch, cut: { decks: 1, placement: 'cut' as const, copies: 4 } };
+  put(draftListsKey(FIXTURE.index.rk9Id), {
+    ...LISTS,
+    cards: { ...LISTS.cards, 'PFL 094': early },
+    coverage: { cut: 0.9, t128: 0.9, day2: 0.9 },
+    final: false
+  });
+  await published();
+  assert.equal((await mine(cookie)).cardPicks[0].result, undefined);
+  // Held, not due: the step that found the partial lists isn't left settling on it.
+  assert.equal((await published()).event?.settling, undefined);
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  await published();
+  const [pick] = (await mine(cookie)).cardPicks;
+  assert.deepEqual([pick.result, pick.paid], ['won', settleCard(pick, [patch.cut!]).paid]);
+  assert.equal(pick.paid, 182);
+});
+
+test("a weekend's parlay waits for each event's champion's list: a partial Sydney list showing another count leaves it open", async () => {
+  const days = { kind: 'regional', pod: 2, firstDay: openSaturday(), lastDay: today(1) };
+  put(LIVE_SCHEDULE_KEY, {
+    generatedAt: new Date().toISOString(),
+    events: [
+      { slug: SLUG, name: 'Stuttgart', rk9Id: FIXTURE.index.rk9Id, ...days },
+      { slug: 'sydney-2027', name: 'Sydney', rk9Id: 'SY01', ...days }
+    ]
+  });
+  put(draftCardsKey('sydney-2027'), TIERED);
+  await published();
+  const cookie = await signIn('pat');
+  const parlay = { kind: 'card', card: 'MEG 131', stake: 40, exact: 4, revision: await quotedOn() };
+  assert.equal((await send(cookie, parlay)).status, 200);
+  assert.equal((await send(cookie, { ...parlay, exact: 3 })).status, 200);
+  postRound(18, true);
+  const final = { ...roundOf(18, true), updatedAt: new Date().toISOString() };
+  put('live/v1/sydney-2027/r18.json', final);
+  put('live/v1/sydney-2027/index.json', { ...indexAt(18, true), updatedAt: final.updatedAt });
+  // Sydney's best cut list so far, the finalist's, runs three Ultra Ball; the champion's, still missing, runs four.
+  const ultra = LISTS.cards['MEG 131'];
+  const three = { ...ultra, cut: { ...ultra.cut!, placement: 'finals' as const, copies: 3 } };
+  put(draftListsKey(FIXTURE.index.rk9Id), LISTS_JSON);
+  put(draftListsKey('SY01'), {
+    ...LISTS,
+    cards: { ...LISTS.cards, 'MEG 131': three },
+    coverage: { cut: 0.9, t128: 0.9, day2: 0.9 },
+    final: false
+  });
+  await published();
+  const parlays = (await mine(cookie)).cardPicks;
+  const on = (copies: number) => parlays.find(p => p.exact?.copies === copies)!;
+  // Neither count is settled at Sydney until its champion's list, or the whole top cut, is in.
+  assert.deepEqual([on(4).result, on(3).result], [undefined, undefined]);
+  // Kept with the pick, so My picks names both events once the board moves on.
+  assert.deepEqual(on(4).board, ['Stuttgart', 'Sydney']);
+  put(draftListsKey('SY01'), LISTS_JSON);
+  await published();
+  // Four copies at both events: the full payout, and three is a miss.
+  const settled = (await mine(cookie)).cardPicks;
+  const paid = settled.find(p => p.exact?.copies === 4)!;
+  assert.deepEqual([paid.result, paid.outcomes?.length], ['won', 2]);
+  assert.equal(settled.find(p => p.exact?.copies === 3)!.result, 'lost');
+});
+
+test('the leaderboard catches up every pending event in turn, not always the same three', async () => {
+  const slugs = ['a-2027', 'b-2027', 'c-2027', 'd-2027'];
+  for (const slug of slugs) {
+    await createEvent(live, '2027', eventState({ slug }), []);
+    live.raw
+      .prepare(
+        "INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, at) VALUES ('2027', 'id-pat', ?, 'card', 'x', '{}', 1, 0)"
+      )
+      .run(slug);
+  }
+  const read = new Set<string>();
+  const { get } = env.REPORTS!;
+  env.REPORTS = {
+    get: key => {
+      read.add(key);
+      return get(key);
+    }
+  };
+  const realNow = Date.now;
+  const start = realNow();
+  try {
+    for (let minute = 0; minute < 4; minute += 1) {
+      Date.now = () => start + minute * 60_000;
+      await call(leaderboard.onRequestGet, '/api/draft/leaderboard');
+    }
+  } finally {
+    Date.now = realNow;
+  }
+  assert.deepEqual(
+    slugs.filter(slug => read.has(`live/v1/${slug}/index.json`)),
+    slugs
+  );
+});
+
+test('reading My picks catches up every pending event in turn, not always the same three', async () => {
+  const cookie = await signIn('pat');
+  const slugs = ['a-2027', 'b-2027', 'c-2027', 'd-2027'];
+  for (const slug of slugs) {
+    await createEvent(live, '2027', eventState({ slug }), []);
+    live.raw
+      .prepare(
+        "INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, at) VALUES ('2027', 'id-pat', ?, 'card', 'x', '{}', 1, 0)"
+      )
+      .run(slug);
+  }
+  const read = new Set<string>();
+  const { get } = env.REPORTS!;
+  env.REPORTS = {
+    get: key => {
+      read.add(key);
+      return get(key);
+    }
+  };
+  const realNow = Date.now;
+  const start = realNow();
+  try {
+    for (let minute = 0; minute < 4; minute += 1) {
+      Date.now = () => start + minute * 60_000;
+      await mine(cookie);
+    }
+  } finally {
+    Date.now = realNow;
+  }
+  assert.deepEqual(
+    slugs.filter(slug => read.has(`live/v1/${slug}/index.json`)),
+    slugs
   );
 });

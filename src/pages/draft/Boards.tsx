@@ -1,16 +1,36 @@
-import { For, type JSX, Show } from 'solid-js';
+import { A } from '@solidjs/router';
+import { For, Show } from 'solid-js';
 import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
+import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
-import { DECK_ID, type Market } from '../../../shared/draft/book';
-import { type Selection, Slip } from './Slip';
-import type { DraftStore } from './store';
-import { change, changeSinceOpen, gateOf, picksOn, points, shownPrices } from './view';
+import {
+  type DeckPick,
+  type Gate,
+  type Market,
+  paysAt,
+  perCopy,
+  type Pick,
+  pickPaid
+} from '../../../shared/draft/book';
+import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
+import { seatHref } from '../live/links';
+import { FINISHES, type Selection, Slip } from './Slip';
+import type { EventStore } from './store';
+import { copiesText, deckGateOf, gateOf, perCopyText, pickKey, picksOn, playRate, points, seasonIn } from './view';
 
 export interface BoardProps {
-  store: DraftStore;
+  store: EventStore;
   selected: Selection | null;
   /** Selects a pick, or clears it with null. */
   onPick: (sel: Selection | null) => void;
+  /** On a weekend board, the ID of the event's heading, which names its region. */
+  head?: string;
+}
+
+/** A board region's heading ID and accessible name: on a weekend board, its event's heading first, and an ID of its own. */
+export function regionOf(props: BoardProps, name: string): { id: string; labelledby: string } {
+  const id = props.head ? `${props.head}-${name}` : `dr-${name}-head`;
+  return { id, labelledby: props.head ? `${props.head} ${id}` : id };
 }
 
 /** Whether this market's pick is selected, on this outcome when one is given. */
@@ -18,33 +38,79 @@ export function isSelected(props: BoardProps, market: string, outcome?: number):
   return props.selected?.market === market && (outcome === undefined || props.selected.outcome === outcome);
 }
 
-/** What you'd be paid on this outcome, if you hold any of it. */
-export function Holding(props: { store: DraftStore; market: string; outcome: number; side?: string }) {
-  const held = () => {
+/** How your settled picks on one outcome ended, which all ended the same way: what they won, lost, or that they came back. */
+function ended(picks: readonly Pick[]): { text: string; tone?: 'up' | 'down' } {
+  const result = picks[0]?.result;
+  if (result === 'won') {
+    return { text: `won ${points(picks.reduce((sum, p) => sum + pickPaid(p), 0))}`, tone: 'up' };
+  }
+  return result === 'lost'
+    ? { text: `lost ${points(picks.reduce((sum, p) => sum + p.charge, 0))}`, tone: 'down' }
+    : { text: 'refunded' };
+}
+
+/**
+ * What you'd be paid on this outcome, if you hold any of it. Once it settles,
+ * how it ended for you, in the tones My picks uses.
+ */
+export function Holding(props: { store: EventStore; market: string; outcome: number; side?: string }) {
+  const mine = () => {
     const { wallet, event } = props.store.book();
-    return picksOn(wallet, event?.slug ?? '', props.market, props.outcome).filter(p => !p.result);
+    return picksOn(wallet, event?.slug ?? '', props.market, props.outcome);
   };
-  const pays = () => held().reduce((sum, p) => sum + p.payout, 0);
+  const held = () => mine().filter(p => !p.result);
+  const settled = () => mine().filter(p => p.result);
+  const who = () => (props.side ? `You, ${props.side}` : 'You');
   return (
-    <Show when={held().length > 0}>
-      <span class='dr-held'>
-        {props.side ? `You, ${props.side}` : 'You'}: pays {points(pays())}
-      </span>
-    </Show>
+    <>
+      <Show when={held().length > 0}>
+        <span class='dr-held'>
+          {who()}: pays {held().some(p => p.par) ? 'at least ' : ''}
+          {points(held().reduce((sum, p) => sum + paysAt(p), 0))}
+        </span>
+      </Show>
+      <Show when={settled().length > 0}>
+        <span
+          class='dr-held'
+          classList={{ 'is-up': ended(settled()).tone === 'up', 'is-down': ended(settled()).tone === 'down' }}
+        >
+          {who()}: {ended(settled()).text}
+        </span>
+      </Show>
+    </>
   );
 }
 
-export function PickButton(props: BoardProps & { market: Market; outcome: number; label: string; aria: string }) {
+/** A featured player's name, linked to their seat at the event from the `name|country` key the market keeps. */
+export function SeatLink(props: { store: EventStore; market: Market; seat: number }) {
+  const name = () => props.market.names[props.seat];
+  const href = () => {
+    const key = props.market.keys?.[props.seat] ?? '';
+    const country = key.slice(key.lastIndexOf('|') + 1);
+    return seatHref(props.store.book().event?.slug ?? '', { name: name(), country }, null);
+  };
+  return (
+    <A class='dr-seat-link' href={href()}>
+      {name()}
+    </A>
+  );
+}
+
+/** A pick control: a market's outcome, opening under its row, or with `dialog` a deck or player's dialog. */
+export function PickButton(
+  props: BoardProps & { market: string; outcome: number; label: string; aria: string; dialog?: boolean }
+) {
   return (
     <button
       type='button'
-      class='dr-buy'
-      aria-expanded={isSelected(props, props.market.id, props.outcome)}
+      class='btn btn-secondary dr-buy'
+      aria-expanded={props.dialog ? undefined : isSelected(props, props.market, props.outcome)}
+      aria-haspopup={props.dialog ? 'dialog' : undefined}
       aria-label={`${props.label}: ${props.aria}`}
-      data-pick={`${props.market.id}:${props.outcome}`}
+      data-pick={pickKey(props.store.book().event, props.market, props.outcome)}
       onClick={() =>
         props.onPick(
-          isSelected(props, props.market.id, props.outcome) ? null : { market: props.market.id, outcome: props.outcome }
+          isSelected(props, props.market, props.outcome) ? null : { market: props.market, outcome: props.outcome }
         )
       }
     >
@@ -53,26 +119,29 @@ export function PickButton(props: BoardProps & { market: Market; outcome: number
   );
 }
 
-function barLabel(store: DraftStore, market: Market | undefined): string {
-  if (!market) {
-    return 'Picks are closed';
-  }
-  if (market.kind === 'deck' && market.status === 'settled') {
-    return `Settled: ${market.names[market.result ?? 0]} won`;
-  }
-  const g = gateOf(store, market);
-  return g.open ? 'Picks open' : g.note;
-}
-
-/** Whether a board takes picks, and what it settles on. */
-export function MarketBar(props: { store: DraftStore; market: Market | undefined; settles: string }) {
+/** Whether a board takes picks, and with `tip` what it settles on. */
+export function Bar(props: { store: EventStore; gate: Gate; tip: boolean; settles: string }) {
   return (
     <div class='dr-bar'>
-      <b>{barLabel(props.store, props.market)}</b>
-      <Show when={props.market?.status === 'open'}>
-        <InfoTip label='About these picks'>{props.settles}</InfoTip>
+      <Show when={seasonIn(props.store)} fallback={<Skeleton inline width='7em' height='1em' />}>
+        <b>{props.gate.open ? 'Picks open' : props.gate.note}</b>
+        <Show when={props.tip}>
+          <InfoTip label='About these picks'>{props.settles}</InfoTip>
+        </Show>
       </Show>
     </div>
+  );
+}
+
+/** Whether a market's board takes picks, and while it's open what it settles on. */
+export function MarketBar(props: { store: EventStore; market: Market | undefined; settles: string }) {
+  return (
+    <Bar
+      store={props.store}
+      gate={gateOf(props.store, props.market)}
+      tip={props.market?.status === 'open'}
+      settles={props.settles}
+    />
   );
 }
 
@@ -97,73 +166,88 @@ export function PickStrip(props: BoardProps & { market: string; outcome?: number
   );
 }
 
-function resultTag(market: Market, outcome: number): JSX.Element {
+/**
+ * Your picks on one finish of a deck: about what a copy pays at each event
+ * while open, then what they paid and on how many copies, in My picks' tones.
+ */
+function finishLine(tier: ListTier, picks: readonly DeckPick[]): { text: string; tone?: 'up' | 'down' } {
+  const who = `You, ${FINISHES[tier]}`;
+  const names = picks[0]?.board ?? [];
+  const open = picks.filter(p => !p.result);
+  if (open.length > 0) {
+    const rates = open.reduce<number[]>((sum, p) => perCopy(p).map((r, i) => r + (sum[i] ?? 0)), []);
+    return { text: `${who}: pays ${perCopyText(rates, names)}` };
+  }
+  if (picks.every(p => p.result === 'refunded')) {
+    return { text: `${who}: refunded` };
+  }
+  const [paid, stake] = picks.reduce(([a, b], p) => [a + (p.paid ?? 0), b + p.stake], [0, 0]);
+  const made = picks.find(p => p.made)?.made;
+  const on = made ? ` on ${copiesText(made, names)}` : '';
+  return { text: `${who}: paid ${points(paid)}${on}`, tone: paid > stake ? 'up' : paid < stake ? 'down' : undefined };
+}
+
+/** Your picks on a deck, a line for each finish. */
+function DeckHolding(props: { store: EventStore; deck: string }) {
+  const lines = () => {
+    const { wallet, event } = props.store.book();
+    const mine = wallet.deckPicks.filter(p => p.slug === event?.slug && p.deck === props.deck);
+    return LIST_TIERS.flatMap(tier => {
+      const on = mine.filter(p => p.tier === tier);
+      return on.length > 0 ? [finishLine(tier, on)] : [];
+    });
+  };
   return (
-    <Show when={market.status === 'settled'}>
-      <span class='dr-tag'>{market.result === outcome ? 'Won' : ''}</span>
-    </Show>
+    <For each={lines()}>
+      {line => (
+        <span class='dr-held' classList={{ 'is-up': line.tone === 'up', 'is-down': line.tone === 'down' }}>
+          {line.text}
+        </span>
+      )}
+    </For>
   );
 }
 
-/** The winning-deck board: one row per deck, the crowd's chance, and a pick button while picks are open. */
+/** The deck board: one row per tracked deck, its predicted share of the field, and a pick button while picks are open. */
 export function DecksBoard(props: BoardProps) {
-  const market = () => props.store.book().markets.find(m => m.id === DECK_ID);
-  const open = () => gateOf(props.store, market()).open;
-  const rows = () => {
-    const m = market();
-    return m ? shownPrices(m).map((price, outcome) => ({ m, price, outcome })) : [];
-  };
+  const gate = () => deckGateOf(props.store);
   return (
     <section class='dr-narrow' aria-labelledby='dr-decks-head'>
       <h2 id='dr-decks-head' class='sr-only'>
-        Winning deck
+        Decks
       </h2>
-      <MarketBar store={props.store} market={market()} settles='Which deck wins · settles when the lists post' />
-      <ul class='dr-list' classList={{ 'is-closed': !open() }}>
-        {/* Keyed by outcome, so a row and its open strip outlast the price moves that redraw the rest. */}
-        <For each={rows().map(r => r.outcome)}>
-          {outcome => {
-            const row = () => rows()[outcome];
-            return (
-              <>
-                <li
-                  class='dr-row'
-                  classList={{
-                    'is-won': row().m.status === 'settled' && row().m.result === outcome,
-                    'is-sel': isSelected(props, row().m.id, outcome)
-                  }}
-                >
-                  <ArchetypeIcons slugs={row().m.icons?.[outcome] ?? []} reserveSlot />
-                  <span class='dr-name'>
-                    {row().m.names[outcome]}
-                    <Holding store={props.store} market={row().m.id} outcome={outcome} />
-                  </span>
-                  <span class='dr-chance'>{row().price}%</span>
-                  <span
-                    class='dr-chg'
-                    classList={{
-                      up: changeSinceOpen(row().m, outcome) > 0,
-                      down: changeSinceOpen(row().m, outcome) < 0
-                    }}
-                  >
-                    {change(changeSinceOpen(row().m, outcome))}
-                  </span>
-                  <Show when={open()} fallback={resultTag(row().m, outcome)}>
-                    <PickButton
-                      {...props}
-                      market={row().m}
-                      outcome={outcome}
-                      label={`Pick ${row().price}`}
-                      aria={`${row().m.names[outcome]} wins`}
-                    />
-                  </Show>
-                </li>
-                <PickStrip {...props} market={row().m.id} outcome={outcome} />
-              </>
-            );
-          }}
-        </For>
-      </ul>
+      <Bar
+        store={props.store}
+        gate={gate()}
+        tip={gate().open}
+        settles='How many copies make day 2, the top 128 or the top cut · settles when the lists post'
+      />
+      <Show when={seasonIn(props.store)} fallback={<Skeleton height='240px' />}>
+        <ul class='dr-list' classList={{ 'is-closed': !gate().open }}>
+          <For each={props.store.book().decks}>
+            {deck => (
+              <li class='dr-row' classList={{ 'is-sel': isSelected(props, `deck:${deck.label}`) }}>
+                <ArchetypeIcons slugs={deck.icons} reserveSlot />
+                <span class='dr-name'>
+                  {deck.label}
+                  <DeckHolding store={props.store} deck={deck.label} />
+                </span>
+                <span class='dr-chance'>{playRate(deck.share)}</span>
+                <Show when={gate().open} fallback={<span class='dr-tag' />}>
+                  <PickButton
+                    {...props}
+                    market={`deck:${deck.label}`}
+                    outcome={0}
+                    label='Pick'
+                    aria={deck.label}
+                    dialog
+                  />
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
     </section>
   );
 }

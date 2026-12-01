@@ -8,6 +8,18 @@
  * with a set not legal by the event counts as none. The shares are then scaled
  * to the mass the last major gave the decks they name; the rest is other decks.
  *
+ * Each tracked deck's predicted share of day 2, the top 128 and the cut is its
+ * predicted field share times its conversion into that finish at the same six
+ * majors the card rates use (`conversions`), times its change in online play
+ * (`onlineTrend`). A conversion is the deck's share of the finish's lists over
+ * its share of the field, with CONVERSION_PRIOR lists added to both sides at
+ * the field's rate, so a deck with no history there converts at the field's
+ * average and a handful of lists can't swing it far. The online change is the
+ * square root of its share in the week before picks open over the week
+ * before that, kept within TREND_RANGE: a deck players are picking up has
+ * usually been refined. Every other deck converts as one, and the finish's
+ * shares are scaled so the tracked decks and the rest fill it exactly.
+ *
  * Card rates come from the decklists of the six majors before picks open: each
  * tracked deck's share of lists running a card, and the same share among every
  * other list for `other`. A tracked deck too new to have major lists takes its
@@ -16,6 +28,7 @@
  * @module .github/scripts/lib/draftCards
  */
 
+import { createHash } from 'node:crypto';
 import {
   cardUidOrName,
   getCanonicalCardFromData,
@@ -23,6 +36,7 @@ import {
   requireSynonymDatabase,
   type SynonymDatabase
 } from '../../../shared/data/cardIdentity';
+import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { type JsonReader, loadProductionRelease } from './build/productionRelease';
 
 const DAY_MS = 86_400_000;
@@ -40,6 +54,11 @@ const RATE_MAJORS = 6;
 /** Fewer major lists than this and a tracked deck takes its rates from online play. */
 const MIN_DECK_LISTS = 20;
 const TRACKED_DECKS = 11;
+/** Lists added at the field's rate to a deck's count in a finish, so a deck seen a few times converts near the average. */
+const CONVERSION_PRIOR = 2;
+/** The most a deck's change in online play can move its conversion, either way. */
+const TREND_RANGE = { least: 0.8, most: 1.25 };
+const TREND_DAYS = 7;
 /** A card in fewer than about one list in two thousand isn't a pick. */
 const LISTED = 0.0005;
 const TRENDS_HISTORY_KEY = 'reports/Trends - Last 30 Days/history.json';
@@ -80,6 +99,20 @@ export interface MajorList {
   cards: CardEntry[];
 }
 
+/** How far a player or their deck went, as the release's `players.json` and `decks.json` record it. */
+export interface Finish {
+  placement?: number | null;
+  madePhase2?: boolean;
+  madeTopCut?: boolean;
+}
+
+/** Whether a player or deck finished in each tier. */
+export const IN_TIER: Record<ListTier, (entry: Finish) => boolean> = {
+  day2: entry => entry.madePhase2 === true,
+  t128: entry => (entry.placement ?? Infinity) <= 128,
+  cut: entry => entry.madeTopCut === true
+};
+
 interface OnlineCards {
   items: (CardId & { pct: number; dist?: { copies: number; players: number }[] })[];
 }
@@ -113,6 +146,8 @@ export interface DraftBook {
   /** Each tracked deck's icons, from the site's archetype icon map; none where it has no entry. */
   icons: string[][];
   shares: number[];
+  /** Each tracked deck's predicted share of each finish, in `decks` order. */
+  tiers: Record<ListTier, number[]>;
   cards: DraftCard[];
 }
 
@@ -189,6 +224,56 @@ export function predictField(inputs: FieldInputs): Record<string, number> {
   const target = sum(kept.map(key => inputs.last[key] ?? 0));
   const total = sum(kept.map(key => raw[key]));
   return Object.fromEntries(kept.map(key => [key, (raw[key] * target) / total]));
+}
+
+/**
+ * Each tracked deck's conversion into each finish at the pool's majors, and
+ * last every other deck's as one: its share of the finish's lists over its
+ * share of every list, with CONVERSION_PRIOR lists at the field's rate added
+ * to both.
+ */
+export function conversions(
+  keys: readonly string[],
+  lists: readonly (MajorList & Finish)[]
+): Record<ListTier, number[]> {
+  const tracked = new Set(keys);
+  const count = (from: readonly MajorList[]) => {
+    const counts = new Map<string, number>();
+    for (const list of from) {
+      const key = tracked.has(archetypeKey(list.archetype)) ? archetypeKey(list.archetype) : '';
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const field = count(lists);
+  const into = (tier: ListTier) => {
+    const listed = lists.filter(list => IN_TIER[tier](list) && list.cards.length > 0);
+    const made = count(listed);
+    return [...keys, ''].map(key => {
+      const expected = ((field.get(key) ?? 0) / lists.length) * listed.length;
+      return ((made.get(key) ?? 0) + CONVERSION_PRIOR) / (expected + CONVERSION_PRIOR);
+    });
+  };
+  return Object.fromEntries(LIST_TIERS.map(tier => [tier, into(tier)])) as Record<ListTier, number[]>;
+}
+
+/** Each tracked deck's predicted share of a finish (`conversions` last holds every other deck's), the whole finish filled. */
+function finishShares(shares: readonly number[], converts: readonly number[], trend: readonly number[]): number[] {
+  const raw = shares.map((share, i) => share * converts[i] * trend[i]);
+  const other = (1 - sum(shares)) * converts[shares.length];
+  const total = sum(raw) + other;
+  return raw.map(share => round(share / total, 5));
+}
+
+/** Each deck's change in online play: the root of its share in the week before picks open over the week before, in TREND_RANGE; 1 unless both have it. */
+export function onlineTrend(days: readonly LedgerDay[], picksOpen: string, keys: readonly string[]): number[] {
+  const week = addDays(picksOpen, -TREND_DAYS);
+  const recent = ledgerShares(days, week, picksOpen);
+  const before = ledgerShares(days, addDays(week, -TREND_DAYS), week);
+  return keys.map(key => {
+    const [now, then] = [recent[key] ?? 0, before[key] ?? 0];
+    return now > 0 && then > 0 ? Math.min(TREND_RANGE.most, Math.max(TREND_RANGE.least, Math.sqrt(now / then))) : 1;
+  });
 }
 
 /** The decks a book tracks, by predicted share: the field's top eleven and every other deck at least SEEN online. */
@@ -388,7 +473,8 @@ function describe(request: BookRequest, recent: MajorWeekend[], pool: readonly E
     `0.4 of each deck's online share ${from} to ${to} (scaled to ${recent[0].names.join(' and ')}) ` +
     `plus 0.6 of its average share at ${recent.map(weekend => weekend.names.join(' and ')).join(' and ')}, ` +
     `0.4 of its online share for a deck at neither, and none for a deck whose set isn't legal yet. ` +
-    `Per-deck and other-deck rates from ${pool.length} majors, ${pool[pool.length - 1].date} to ${pool[0].date}${newDecks}`
+    `Per-deck and other-deck rates, and each deck's conversion into day 2, the top 128 and the cut, from ` +
+    `${pool.length} majors, ${pool[pool.length - 1].date} to ${pool[0].date}${newDecks}`
   );
 }
 
@@ -413,13 +499,17 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
   });
   const pool = majors.slice(0, RATE_MAJORS);
   const synonyms = requireSynonymDatabase(await reader.read(SYNONYMS_KEY), SYNONYMS_KEY);
-  const lists = (await Promise.all(pool.map(event => readRequired<MajorList[]>(reader, eventKey(event, 'decks.json')))))
-    .flat()
-    .map(list => canonicalList(list, synonyms));
+  const pooled = (
+    await Promise.all(pool.map(event => readRequired<(MajorList & Finish)[]>(reader, eventKey(event, 'decks.json'))))
+  ).flat();
+  const lists = pooled.map(list => canonicalList(list, synonyms));
   const labels = labelsFrom(days, lists);
   const keys = request.decks?.map(archetypeKey) ?? trackedDecks(field, played);
   const decks = keys.map(key => labels[key] ?? key);
   const shares = keys.map(key => round(field[key] ?? 0, 4));
+  const converts = conversions(keys, pooled);
+  const trend = onlineTrend(days, request.picksOpen, keys);
+  const tierShare = (tier: ListTier) => finishShares(shares, converts[tier], trend);
   const iconMap = new Map(
     Object.entries((await reader.read<Record<string, string[]>>(ICONS_KEY)) ?? {}).map(([label, slugs]) => [
       archetypeKey(label),
@@ -441,15 +531,24 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
     decks,
     icons: keys.map(key => iconMap.get(key) ?? []),
     shares,
+    tiers: { day2: tierShare('day2'), t128: tierShare('t128'), cut: tierShare('cut') },
     cards: cardRates({ decks, shares, lists, online })
   };
 }
 
 /** How many days ahead of picks opening the book is rebuilt each day; it freezes once they open. */
-const BUILD_AHEAD_DAYS = 6;
+const BUILD_AHEAD_MS = 6 * DAY_MS;
 
-/** Whether an event's book is due a rebuild today: from a few days before picks open until they do. */
-export function bookDue(picksOpen: string, today: string): boolean {
-  const ahead = daysBetween(today, picksOpen);
-  return ahead >= 0 && ahead <= BUILD_AHEAD_DAYS;
+/**
+ * Whether an event's book may be written at `now`: from a few days before its
+ * picks open (`opens`, shared/live/draftDay `opensAt`) until they do, after
+ * which every pick is placed on the book as it stands.
+ */
+export function bookDue(opens: number, now: number): boolean {
+  return now < opens && opens - now <= BUILD_AHEAD_MS;
+}
+
+/** The book with its revision, which a card pick names so it can't fill on a book the player didn't see. */
+export function withRevision<T extends object>(book: T): T & { revision: string } {
+  return { ...book, revision: createHash('sha256').update(JSON.stringify(book)).digest('hex').slice(0, 12) };
 }

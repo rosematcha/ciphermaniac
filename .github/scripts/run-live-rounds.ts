@@ -16,6 +16,11 @@
  * `LIVE_NOTIFY_URL` set it POSTs `{ slug }` there after each publish, so the
  * Discord bot can post a new round the moment it is out rather than on its next
  * look. The notice carries no data: the bot still reads the round from R2.
+ *
+ * It also publishes Draft's featured players beside the rounds, so the Draft
+ * function needn't price the field: from RK9's roster every three hours from
+ * the day before round 1 (lib/draftRoster.ts), or else once round 1 is out
+ * (lib/draftFeatured.ts).
  */
 
 import { createHash } from 'node:crypto';
@@ -23,10 +28,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { draftFeaturedKey } from '../../shared/draft/files.ts';
 import { parseRk9Events } from '../../shared/live/rk9Events.ts';
 import { buildSchedule, isEventLive, isScheduleStale, LIVE_SCHEDULE_KEY } from '../../shared/live/schedule.ts';
 import { initialState, LIVE_CACHE_CONTROL, liveKeys, resumeState, tickEvent } from '../../shared/live/tick.ts';
 import type { LiveEvent, LiveIndex, LiveSchedule, LiveState } from '../../shared/live/types.ts';
+import { publishFeatured } from './lib/draftFeatured.ts';
+import { lastLook, type Look, lookAtRoster, lookDue, rosterFollowed } from './lib/draftRoster.ts';
 import { intEnv, r2Config } from './lib/env.ts';
 import { createR2Client, putJson, readJson } from './lib/r2.mjs';
 
@@ -135,6 +143,41 @@ async function notify(url: string | undefined, slug: string): Promise<void> {
 /** Probes that find nothing run every ten seconds; logging them would bury everything else. */
 const QUIET_OUTCOMES = new Set(['skipped', 'probed']);
 
+/** Events whose Draft featured players are published, so they aren't looked for again this run. */
+const featured = new Set<string>();
+
+/** Publishes Draft's featured players after a round is written, until they are; a failure only waits for the next round. */
+async function feature(event: LiveEvent, publisher: Publisher): Promise<void> {
+  try {
+    if (!featured.has(event.slug) && (await publishFeatured(event, publisher))) {
+      featured.add(event.slug);
+    }
+  } catch (error) {
+    console.warn(`${event.slug} featured players failed: ${String(error)}`);
+  }
+}
+
+/** When each followed roster was last looked at, read once a run from its featured file. */
+const rosterLooks = new Map<string, Look | null>();
+
+/** Looks at an event's roster when one is due; a failed look waits for the next. */
+async function lookAtEvent(event: LiveEvent, publisher: Publisher): Promise<void> {
+  const now = Date.now();
+  try {
+    if (!rosterLooks.has(event.slug)) {
+      rosterLooks.set(event.slug, lastLook(await publisher.read(draftFeaturedKey(event.slug))));
+    }
+    const last = rosterLooks.get(event.slug) ?? null;
+    if (lookDue(event, now, last)) {
+      // Counted as it starts, so a slow look isn't started again and a failed one waits for the next mark.
+      rosterLooks.set(event.slug, { at: now, closes: last?.closes ?? null });
+      rosterLooks.set(event.slug, await lookAtRoster(event, publisher, { now, fetchPage: fetchRk9 }));
+    }
+  } catch (error) {
+    console.warn(`${event.slug} roster failed: ${String(error)}`);
+  }
+}
+
 async function pollEvent(event: LiveEvent, states: Map<string, LiveState>, publisher: Publisher): Promise<void> {
   const now = new Date();
   let state = states.get(event.slug);
@@ -147,6 +190,7 @@ async function pollEvent(event: LiveEvent, states: Map<string, LiveState>, publi
     }
     if (result.outcome === 'written') {
       await notify(process.env.LIVE_NOTIFY_URL, event.slug);
+      await feature(event, publisher);
     }
   } catch (error) {
     // A failed look still counts as one, so an RK9 outage is retried at the pace, not on every loop.
@@ -164,11 +208,15 @@ async function main(): Promise<void> {
   const states = new Map<string, LiveState>();
   const schedule = await currentSchedule(publisher);
   while (Date.now() < deadline) {
-    const live = (schedule?.events ?? []).filter(event => isEventLive(event, new Date()));
-    if (live.length === 0) {
+    const events = schedule?.events ?? [];
+    const live = events.filter(event => isEventLive(event, new Date()));
+    const rosters = events.filter(event => rosterFollowed(event, Date.now()));
+    if (live.length === 0 && rosters.length === 0) {
       console.log('No live events.');
       return;
     }
+    // A roster page runs to megabytes, so its look isn't waited on: rounds keep their pace meanwhile.
+    rosters.forEach(event => void lookAtEvent(event, publisher));
     await Promise.all(live.map(event => pollEvent(event, states, publisher)));
     await sleep(LOOP_MS);
   }

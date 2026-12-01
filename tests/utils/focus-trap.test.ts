@@ -10,9 +10,8 @@ import { focusableIn, keepTabIn } from '../../src/lib/focusTrap.ts';
 
 interface FakeElement {
   name: string;
-  disabled?: boolean;
+  tabIndex: number;
   focus: () => void;
-  hasAttribute: (name: string) => boolean;
 }
 
 const doc = globalThis as unknown as { document?: { activeElement: unknown } };
@@ -24,13 +23,11 @@ function layer(names: string[]) {
   const focused: string[] = [];
   const nodes: FakeElement[] = names.map(name => ({
     name,
-    disabled: name.startsWith('off'),
+    // An `off` control is out of the tab order, as a roving radio that isn't chosen is.
+    tabIndex: name.startsWith('off') ? -1 : 0,
     focus: () => {
       focused.push(name);
       doc.document = { activeElement: nodes.find(n => n.name === name) };
-    },
-    hasAttribute(attribute: string) {
-      return attribute === 'disabled' && this.disabled === true;
     }
   }));
   const root = {
@@ -48,12 +45,19 @@ function tab(shiftKey = false, key = 'Tab') {
   };
 }
 
-test('only enabled controls count', () => {
+test('only tab stops count', () => {
   const { root } = layer(['close', 'off-save', 'name']);
   assert.deepEqual(
     focusableIn(root).map(node => (node as unknown as FakeElement).name),
     ['close', 'name']
   );
+});
+
+test('Shift+Tab from a chosen radio past the first wraps to the last control', () => {
+  const { root, nodes, focused } = layer(['off-day2', 'top128', 'off-cut', 'place']);
+  doc.document = { activeElement: nodes[1] };
+  keepTabIn(root, tab(true).event);
+  assert.deepEqual(focused, ['place']);
 });
 
 test('Tab from the last control wraps to the first, and Shift+Tab from the first to the last', () => {

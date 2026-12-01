@@ -1,6 +1,6 @@
 import { A, useLocation } from '@solidjs/router';
 import { Show } from 'solid-js';
-import { draftNoticeEvent } from '../../shared/live/draftDay';
+import { draftNoticeName } from '../../shared/live/draftDay';
 import { useLiveSchedule } from '../lib/liveSchedule';
 import { useMinuteClock } from './LiveBanner';
 import '../styles/draft-notice.css';
@@ -11,11 +11,11 @@ export function DraftNotice() {
   const now = useMinuteClock();
   const location = useLocation();
   return (
-    <Show when={!location.pathname.startsWith('/tools/draft') && draftNoticeEvent(schedule()?.events ?? [], now())}>
-      {event => (
+    <Show when={!location.pathname.startsWith('/tools/draft') && draftNoticeName(schedule()?.events ?? [], now())}>
+      {name => (
         <A class='live-banner draft-notice' href='/tools/draft'>
           <span>
-            Draft is open for <b>{event().name}</b>
+            Draft is open for <b>{name()}</b>
           </span>
           {/* The design package's 16 px chevron-right, copied: importing its Icon would load every path on every page. */}
           <svg

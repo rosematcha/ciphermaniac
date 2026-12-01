@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  cardRoom,
-  cardSizes,
-  deckMarket,
-  newWallet,
-  quoteCard,
-  settleCard,
-  type Wallet
-} from '../../shared/draft/book.ts';
+import { cardRoom, cardSizes, newWallet, quoteCard, settleCard, type Wallet } from '../../shared/draft/book.ts';
 import {
   atLeast,
   cardOdds,
@@ -21,7 +13,7 @@ import {
   SAFE_PAYS,
   tierOf
 } from '../../shared/draft/cards.ts';
-import { prices } from '../../shared/draft/lmsr.ts';
+import { readCardBook } from '../../shared/draft/files.ts';
 import { cardOutcome, playOut } from '../__utils__/draft/replay.ts';
 import { BOOK, CARD_LIST, DECK_SHARES, makePlayers } from '../__utils__/draft/sim.ts';
 import { REPLAY_EVENT } from '../__utils__/draft/state.ts';
@@ -140,7 +132,7 @@ test('over many events, no tier of card picks pays back more than was staked', (
       const placed = pickCard(wallet, card, stake);
       assert.ok(placed.ok);
       ({ wallet } = placed);
-      const settled = settleCard(placed.pick, cardOutcome(played, card));
+      const settled = settleCard(placed.pick, [cardOutcome(played, card)]);
       returned[settled.tier] += settled.paid ?? 0;
       staked[settled.tier] += settled.stake;
     }
@@ -206,10 +198,7 @@ test('an exact count prices at least as common as 5% of lists, so the parlay mul
   }
 });
 
-test('the card odds, the deck market and the replay all use one deck mix', () => {
-  const market = deckMarket(BOOK);
-  const opening = prices(market.q, market.b);
-  DECK_SHARES.forEach((share, deck) => assert.ok(Math.abs(opening[deck] - share) < 1e-9));
+test('the card odds and the replay use one deck mix', () => {
   const players = Array.from({ length: 20 }, (_, seed) => makePlayers(seed + 1)).flat();
   DECK_SHARES.forEach((share, deck) => {
     const dealt = players.filter(p => p.deck === deck).length / players.length;
@@ -221,4 +210,9 @@ test('a plain hit never pays back less than was staked', () => {
   for (const card of CARD_LIST) {
     assert.ok(cardOdds(card, sizes).hit > 1, `${card.name} ${card.set} pays ${cardOdds(card, sizes).hit}`);
   }
+});
+
+test('a card book is read with its revision, and refused with one that is not text', () => {
+  assert.equal(readCardBook({ ...BOOK, revision: 'a1b2c3d4e5f6' })?.revision, 'a1b2c3d4e5f6');
+  assert.equal(readCardBook({ ...BOOK, revision: 7 }), null);
 });

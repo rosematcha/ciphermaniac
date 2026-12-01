@@ -29,6 +29,10 @@
   font-size: var(--text-base);
   color: var(--muted);
 }
+/* On a board, one line per event. */
+.dr-status-line {
+  display: block;
+}
 .dr-replay {
   grid-area: replay;
   display: flex;
@@ -69,6 +73,21 @@
   min-width: 44px;
   min-height: 44px;
 }
+/* A locked tab's hint, under the strip on a phone, where the strip scrolls sideways and would clip its bubble. */
+.dr-tab-hint {
+  display: none;
+}
+@media (max-width: 640px) {
+  .dr-tabs .info-tip-bubble {
+    display: none;
+  }
+  .dr-tab-hint {
+    display: block;
+    margin: var(--space-2) 0 0;
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+}
 
 /* A board's state, with what it settles on in a tooltip. */
 .dr-bar {
@@ -99,14 +118,14 @@
 }
 .dr-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 3.5em 2.5em 5.5em;
+  grid-template-columns: auto minmax(0, 1fr) 3.5em 5.5em;
   align-items: center;
   gap: var(--space-3);
   min-height: 52px;
   padding: 4px 14px;
 }
 .dr-list.is-closed .dr-row {
-  grid-template-columns: auto minmax(0, 1fr) 3.5em 2.5em 3em;
+  grid-template-columns: auto minmax(0, 1fr) 3.5em 3em;
 }
 .dr-row:nth-child(even of .dr-row),
 .dr-match:nth-child(even of .dr-match),
@@ -119,10 +138,14 @@
   font-weight: 600;
   min-width: 0;
 }
+/* In ink, as /live's pairings set a seat's name; the underline on hover marks the link. */
+.dr-seat-link {
+  color: var(--fg);
+}
 .dr-held {
   font-size: var(--text-xs);
   font-weight: 500;
-  color: var(--accent-ink);
+  color: var(--muted);
 }
 .dr-chance {
   text-align: right;
@@ -130,46 +153,22 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.dr-chg {
-  font-size: var(--text-xs);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.dr-chg.up {
-  color: var(--positive);
-}
-.dr-chg.down {
-  color: var(--negative);
-}
-.dr-row.is-won .dr-name {
-  color: var(--accent-ink);
-}
 .dr-tag {
   justify-self: end;
   font-size: var(--text-base);
   font-weight: 600;
 }
 
-/* A pick button: bordered; open shows an ink edge, not a fill, so Place pick
-   stays the one marigold control. Pressing it again closes the pick. */
+/* A pick button (`.btn-secondary`); open shows an ink edge, not a fill, so Place
+   pick stays the one marigold control. Pressing it again closes the pick. */
 .dr-buy {
+  justify-content: center;
   min-width: 4.5em;
   min-height: 40px;
   padding: 0 10px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-base);
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--ms-fast) var(--ease-base);
-}
-.dr-buy:hover {
-  background: var(--row-hover);
 }
 .dr-buy[aria-expanded='true'] {
   background: var(--surface-2);
@@ -201,7 +200,7 @@
   display: grid;
   gap: 6px;
 }
-.dr-strip-stake .dr-slip-stake {
+.dr-strip-form .dr-slip-stake {
   justify-content: flex-start;
   gap: var(--space-3);
 }
@@ -238,21 +237,8 @@
   margin-bottom: var(--space-3);
 }
 .dr-card-search {
-  flex: 1;
+  flex-basis: 12em;
   min-width: 12em;
-  height: var(--control-h);
-  padding: 0 12px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--field);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-base);
-}
-.dr-card-search:focus-visible {
-  outline: none;
-  border-color: var(--fg);
-  box-shadow: var(--focus-ring);
 }
 .dr-tile {
   align-content: start;
@@ -291,8 +277,8 @@
   background: rgba(0, 0, 0, 0.7);
 }
 .dr-tile-x {
-  font-size: 17px;
-  font-weight: 800;
+  font-size: var(--text-lg);
+  font-weight: 700;
   line-height: 20px;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
@@ -349,20 +335,13 @@
 }
 
 /* ---------- Player table ---------- */
-.dr-table {
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  /* clip, not hidden or auto: it rounds the corners without becoming a scroll box, so the site's sticky
-     column heads keep working */
-  overflow: clip;
-}
 .dr-table .data td,
 .dr-table .data th {
   padding: 0 12px;
 }
 .dr-table .data td {
   height: 48px;
+  padding-block: 6px;
 }
 .dr-table .data td.num,
 .dr-table .data th.num {
@@ -389,41 +368,27 @@
 .dr-picks .dr-buy + .dr-buy {
   margin-left: 6px;
 }
-.dr-table .is-up {
+.dr-table .is-up,
+.dr-held.is-up {
   color: var(--positive);
 }
-.dr-table .is-down {
+.dr-table .is-down,
+.dr-held.is-down {
   color: var(--negative);
 }
 
 /* ---------- My picks ---------- */
-.dr-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.dr-stat-band {
   margin: 0 0 var(--space-2);
-  border-top: var(--border-width) solid var(--border);
-  border-bottom: var(--border-width) solid var(--border);
-}
-.dr-stats div {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 2px;
-  padding: 10px 0;
-}
-.dr-stats dt {
-  font-size: var(--text-xs);
-  color: var(--muted);
-}
-.dr-stats dd {
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 .dr-h3 {
-  margin: var(--space-4) 0 var(--space-2);
+  margin-block: var(--space-4) var(--space-2);
   font-size: var(--text-base);
   font-weight: 600;
+}
+/* On a weekend board, each event's name heads its part, a step above the bar under it. */
+.dr-board-event {
+  font-size: var(--text-body);
 }
 
 /* ---------- House offer: a disclosure in the head; its panel floats, so the board never moves ---------- */
@@ -514,6 +479,8 @@
 }
 .dr-slip-row b {
   color: var(--fg);
+  /* A range such as 46–142 stays on one line. */
+  white-space: nowrap;
 }
 .dr-slip-stake input {
   width: 112px;
@@ -625,6 +592,23 @@
   border-radius: var(--radius-lg);
 }
 
+/* A deck or player pick's dialog: no art, the finish chosen inside it. */
+.dr-dialog.dr-pick-sheet {
+  width: min(440px, calc(100vw - 48px));
+}
+.dr-pick-what {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.segmented.dr-pick-tiers {
+  display: flex;
+}
+.dr-pick-tiers button {
+  flex: 1;
+  justify-content: center;
+}
+
 /* ---------- Accounts: the leaderboard, the line in My picks, sign-in ---------- */
 .dr-error {
   margin-block: 0 var(--space-3);
@@ -678,6 +662,42 @@
   text-align: center;
   color: var(--muted);
 }
+/* Sort heads line their labels up over the figures, in the table's own cell padding. */
+.dr-table .data th.sortable button.th-sort {
+  padding-inline: 12px;
+}
+.dr-table .data th.dr-week-off {
+  color: var(--muted);
+}
+/* A player's name opens their picks, after a caret; the Player head lines up with the names. */
+.dr-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dr-table .row-caret {
+  width: 14px;
+  margin-right: 6px;
+  line-height: 1;
+}
+.dr-table .data th.dr-player {
+  padding-left: 32px;
+}
+.dr-dialog.dr-their-picks .dr-table .data thead th {
+  position: static;
+}
+.dr-their-picks .dr-h3:first-child {
+  margin-top: 0;
+}
+@media (min-width: 641px) {
+  .dr-dialog.dr-signin.dr-their-picks {
+    width: min(560px, calc(100vw - 48px));
+  }
+}
 .dr-foot {
   margin: var(--space-4) 0 0;
   font-size: var(--text-base);
@@ -690,7 +710,7 @@
   background: none;
   font: inherit;
   font-weight: 500;
-  color: var(--fg);
+  color: var(--accent-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
@@ -719,16 +739,89 @@
 .dr-signin-cancel {
   margin-top: 4px;
 }
-.dr-signin-ways > .btn {
-  gap: 10px;
+.dr-signin-ways .dr-empty {
+  margin: 0;
 }
-.dr-signin-ways > .btn svg {
+/* Sign in with Google and Discord, as the events site draws them (ciphermaniac-events
+   src/styles/pages/tournament.css at 4daa14fc613b4da5117d1b59a2d4638c743e79bf), each to its
+   provider's guidelines. Google: the light theme (#FFFFFF, a 1px #747775 edge inside, #1F1F1F
+   text), the dark theme in dark mode (#131314, #8E918F, #E3E3E3), Google Sans Medium 14/20, 10px
+   after the G. Discord: the pre-styled Blurple button. The two are the same size, the dialog's
+   44px. */
+@font-face {
+  font-family: 'Google Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/google-sans-latin-500.woff2') format('woff2');
+}
+.dr-sso {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 var(--space-3);
+  box-sizing: border-box;
+  border-radius: 4px;
+  font-family: 'Google Sans', Roboto, Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.25px;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .dr-sso:hover {
+    text-decoration: none;
+  }
+}
+.dr-sso svg {
   flex: none;
   width: 18px;
   height: 18px;
 }
-.dr-signin-ways .dr-empty {
-  margin: 0;
+.dr-sso-google {
+  background: #fff;
+  color: #1f1f1f;
+  border: 1px solid #747775;
+}
+@media (hover: hover) {
+  .dr-sso-google:hover {
+    background: color-mix(in srgb, #303030 8%, #fff);
+  }
+}
+body[data-mode='dark'] .dr-sso-google {
+  background: #131314;
+  color: #e3e3e3;
+  border-color: #8e918f;
+}
+@media (hover: hover) {
+  body[data-mode='dark'] .dr-sso-google:hover {
+    background: color-mix(in srgb, #e3e3e3 8%, #131314);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  body:not([data-mode]) .dr-sso-google {
+    background: #131314;
+    color: #e3e3e3;
+    border-color: #8e918f;
+  }
+}
+.dr-sso-discord {
+  background: #5865f2;
+  color: #fff;
+  border: 1px solid #5865f2;
+}
+@media (hover: hover) {
+  .dr-sso-discord:hover {
+    background: #4752c4;
+    border-color: #4752c4;
+  }
+}
+.dr-sso-discord svg {
+  width: 20px;
+  height: 20px;
 }
 /* The username and password form (PasswordForm), as the events site draws it. */
 .dr-signin-form {
@@ -896,12 +989,16 @@
   .dr-dialog .dr-slip-form > :not(.dr-slip-head, .dr-slip-what) {
     grid-column: 1 / -1;
   }
-  /* A wide table scrolls sideways with plain heads. */
-  .dr-table {
-    overflow-x: auto;
+  /* Draft's tables fit a phone with their secondary columns gone, so they wrap rather than scroll,
+     and keep the site's sticky heads (as /players does). */
+  .table-wrap.dr-table {
+    overflow: clip;
   }
-  .dr-table .data th {
-    position: static;
+  .table-wrap.dr-table .data thead th {
+    position: sticky;
+  }
+  .table-wrap.dr-table .data td {
+    white-space: normal;
   }
   .dr-row {
     grid-template-columns: auto minmax(0, 1fr) 3em 5em;
@@ -911,16 +1008,27 @@
   .dr-list.is-closed .dr-row {
     grid-template-columns: auto minmax(0, 1fr) 3em 3em;
   }
-  .dr-chg,
-  .dr-hide-s {
-    display: none;
-  }
   .dr-chance {
     font-size: var(--text-body);
   }
   .dr-table .data td,
   .dr-table .data th {
-    padding: 0 8px;
+    padding-inline: 8px;
+  }
+  /* The two figure heads wrap to two lines, so the leaderboard fits a phone. */
+  .table-wrap.dr-table .data th.sortable {
+    white-space: normal;
+  }
+  .dr-table .data th.sortable button.th-sort {
+    padding-inline: 8px;
+    line-height: 1.25;
+    text-align: right;
+  }
+  .dr-table .row-caret {
+    margin-right: 4px;
+  }
+  .dr-table .data th.dr-player {
+    padding-left: 26px;
   }
   .dr-match {
     grid-template-columns: 1fr 1fr;
@@ -942,6 +1050,12 @@
   .dr-foot .dr-link {
     min-height: 44px;
     margin-block: -10px;
+  }
+  .dr-dialog.dr-pick-sheet .dr-slip-form {
+    display: grid;
+  }
+  .dr-pick-sheet .dr-slip-form > * {
+    grid-column: auto;
   }
   .dr-dialog.dr-signin {
     width: auto;

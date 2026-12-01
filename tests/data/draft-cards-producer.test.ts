@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bookDue, buildDraftBook, predictField, trackedDecks } from '../../.github/scripts/lib/draftCards.ts';
-import { draftPlayers, listOutcomes } from '../../.github/scripts/lib/draftResults.ts';
+import {
+  bookDue,
+  buildDraftBook,
+  conversions,
+  predictField,
+  trackedDecks,
+  withRevision
+} from '../../.github/scripts/lib/draftCards.ts';
+import { draftPlayers, listOutcomes, releaseFinal } from '../../.github/scripts/lib/draftResults.ts';
 import { draftCardsKey } from '../../shared/draft/files.ts';
 
 const near = (actual: number, expected: number) =>
@@ -146,6 +153,24 @@ test('a book tracks the predicted top decks, with rates from the majors before p
   );
 });
 
+test("a deck's conversion is its share of a finish over its share of the field, and a deck with no history converts at the average", () => {
+  const major = (archetype: string, n: number, cut: number) =>
+    Array.from({ length: n }, (_, i) => ({ archetype, cards: [card('X', 'NEW', 1)], madeTopCut: i < cut }));
+  // Alpha is half the field and five of the six cut lists; Beta, untracked, the other half and one.
+  const converts = conversions(['alpha', 'nova'], [...major('Alpha', 10, 5), ...major('Beta', 10, 1)]);
+  // Three cut lists expected for each half, with two added at the field's rate to both sides.
+  near(converts.cut[0], (5 + 2) / (3 + 2));
+  assert.equal(converts.cut[1], 1);
+  near(converts.cut[2], (1 + 2) / (3 + 2));
+});
+
+test('with no finishes in its majors, every deck converts at the average, so each finish shares out as the field does', async () => {
+  const book = await buildDraftBook(reader, { eventDate: '2026-11-21', picksOpen: '2026-11-20', sets: [] });
+  for (const tier of ['day2', 't128', 'cut'] as const) {
+    book.tiers[tier].forEach((share, i) => near(share, book.shares[i]));
+  }
+});
+
 test("a book's other rate counts only lists outside the tracked decks, so it is always a share", async () => {
   const book = await buildDraftBook(reader, {
     eventDate: '2026-11-21',
@@ -177,12 +202,21 @@ test('a book needs two major weekends before picks open', async () => {
   );
 });
 
-test("an event's book is rebuilt daily from six days before picks open, then left alone", () => {
+test("an event's book is rebuilt from six days before picks open until they do, then left alone", () => {
   assert.equal(draftCardsKey('las-vegas-2027'), 'live/v1/las-vegas-2027/draft-cards.json');
-  assert.equal(bookDue('2026-12-04', '2026-11-27'), false);
-  assert.equal(bookDue('2026-12-04', '2026-11-28'), true);
-  assert.equal(bookDue('2026-12-04', '2026-12-04'), true);
-  assert.equal(bookDue('2026-12-04', '2026-12-05'), false);
+  const opens = Date.parse('2026-12-04T08:00:00Z');
+  const at = (iso: string) => bookDue(opens, Date.parse(iso));
+  assert.deepEqual(
+    [at('2026-11-28T07:59:00Z'), at('2026-11-28T08:00:00Z'), at('2026-12-04T07:59:00Z'), at('2026-12-04T08:00:00Z')],
+    [false, true, true, false]
+  );
+});
+
+test('a book carries a revision of its contents', () => {
+  const book = { decks: ['Alpha'], shares: [0.5], cards: [] };
+  assert.match(withRevision(book).revision, /^[0-9a-f]{12}$/);
+  assert.equal(withRevision(book).revision, withRevision({ ...book }).revision);
+  assert.notEqual(withRevision(book).revision, withRevision({ ...book, shares: [0.4] }).revision);
 });
 
 test("the lists' outcomes count each card's decks in the cut and day 2, with the best deck's finish and copies", () => {
@@ -202,9 +236,16 @@ test("the lists' outcomes count each card's decks in the cut and day 2, with the
       deck(20, false, [{ ...card('Z', 'NEW', 1), number: '003' }]),
       { ...deck(40, false, [{ ...card('Z', 'NEW', 4), number: '003' }]), madePhase2: false }
     ],
+    [...Array.from({ length: 3 }, () => ({ madeTopCut: true, madePhase2: true })), { madePhase2: true }, {}],
     synonyms
   );
-  assert.equal(outcomes.winner, 'Alpha');
+  assert.deepEqual(outcomes.coverage, { day2: 1, t128: 1, cut: 1 });
+  // Lists by deck in each finish; the top 128 is by placement, day 2 or not.
+  assert.deepEqual(outcomes.decks, {
+    day2: { Beta: 3, Alpha: 1 },
+    t128: { Beta: 4, Alpha: 1 },
+    cut: { Beta: 2, Alpha: 1 }
+  });
   // Both prints of X are one card; the finalist's list runs two, the better finish.
   assert.deepEqual(outcomes.cards['NEW 001'], {
     cut: { decks: 2, placement: 'finals', copies: 2 },
@@ -212,6 +253,34 @@ test("the lists' outcomes count each card's decks in the cut and day 2, with the
   });
   // Z only made day 2, and a list that missed day 2 doesn't count.
   assert.deepEqual(outcomes.cards['NEW 003'], { day2: { decks: 1, placement: 'top32', copies: 1 } });
+});
+
+test('each tier gives the share of the players who made it with a list', () => {
+  const synonyms = BUCKET['assets/card-synonyms.json'] as never;
+  const listed = { archetype: 'Alpha', placement: 2, madeTopCut: true, madePhase2: true, cards: [card('X', 'NEW', 1)] };
+  const players = [
+    { madeTopCut: true, madePhase2: true },
+    { madeTopCut: true, madePhase2: true },
+    { madePhase2: true }
+  ];
+  // The champion's list and a day 2 list are still out.
+  const partial = listOutcomes([listed], players, synonyms);
+  assert.deepEqual(partial.coverage, { day2: 1 / 3, t128: 1, cut: 0.5 });
+  const day2 = { ...listed, placement: 20, madeTopCut: false };
+  const cut = listOutcomes([listed, { ...listed, placement: 1 }], players, synonyms);
+  assert.deepEqual(cut.coverage, { day2: 2 / 3, t128: 1, cut: 1 });
+  assert.deepEqual(listOutcomes([listed, { ...listed, placement: 1 }, day2], players, synonyms).coverage, {
+    day2: 1,
+    t128: 1,
+    cut: 1
+  });
+});
+
+test('the lists are final once the release has the event completed with its decklists', () => {
+  assert.equal(releaseFinal({ rk9Id: 'SG001', completed: true, decklistCount: 1 }), true);
+  assert.equal(releaseFinal({ completed: true, decklistCount: 0 }), false);
+  assert.equal(releaseFinal({ completed: false, decklistCount: 1 }), false);
+  assert.equal(releaseFinal({}), false);
 });
 
 test('the players file keeps everyone with a top cut or two day 2s, by seat key', async () => {

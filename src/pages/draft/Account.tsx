@@ -1,24 +1,28 @@
 /**
  * Draft's account parts: the sign-in dialog and what opens it, the line in My
- * picks that says who is signed in, a sign-in that didn't go through, and the
- * season's leaderboard. Signed out, the season stays in this browser.
+ * picks that says who is signed in, and a sign-in that didn't go through.
+ * Signed out, the season stays in this browser.
  * @module src/pages/draft/Account
  */
 
-import { createResource, createSignal, For, type JSX, lazy, Show, Suspense } from 'solid-js';
+import { createSignal, For, type JSX, lazy, Show, Suspense } from 'solid-js';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
-import { latestValue } from '../../lib/resource';
-import { fetchLeaders, type Leader, type Me, signOut } from './data';
+import { type Me, signOut } from './data';
 import { Sheet } from './Sheet';
-import type { DraftStore } from './store';
-import { points } from './view';
+import type { EventStore } from './store';
 
 const UsernameForm = lazy(() => import('./PasswordForm').then(m => ({ default: m.UsernameForm })));
 
 /** Where every sign-in comes back to, with the tab it started from (`signInTab`). */
 const HERE = '/tools/draft';
 
-/** Google's four-colour G, which its branding rules ask every Google sign-in button to carry; the events site's. */
+/*
+ * The providers' own marks, unaltered, as the events site draws its sign-in
+ * buttons (ciphermaniac-events src/pages/tournaments/SignIn.tsx at
+ * 4daa14fc613b4da5117d1b59a2d4638c743e79bf): Google's standard-colour G (its
+ * guidelines forbid recolouring or resizing it) and Discord's symbol in white
+ * on Blurple.
+ */
 const GoogleG = () => (
   <svg viewBox='0 0 48 48' aria-hidden='true'>
     <path
@@ -40,11 +44,10 @@ const GoogleG = () => (
   </svg>
 );
 
-/** Discord's mark, in the button's text colour: black or white, as its brand rules allow off blurple. */
 const DiscordMark = () => (
   <svg viewBox='0 0 127.14 96.36' aria-hidden='true'>
     <path
-      fill='currentColor'
+      fill='#ffffff'
       d='M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,46,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,46,96.12,53,91.08,65.69,84.69,65.69Z'
     />
   </svg>
@@ -73,12 +76,12 @@ function Ways(props: { me: Me; next: string }) {
           <For each={oauth()}>
             {p => (
               <a
-                class='btn btn-secondary'
+                class={`dr-sso dr-sso-${p.id}`}
                 href={`/api/auth/login/${p.id}?next=${encodeURIComponent(props.next)}`}
                 rel='external'
               >
                 {p.Mark()}
-                {p.label}
+                <span>{p.label}</span>
               </a>
             )}
           </For>
@@ -175,7 +178,7 @@ async function leave() {
 }
 
 /** The end of My picks: who is signed in, or the way to the leaderboard. Nothing until the server has said. */
-export function AccountLine(props: { store: DraftStore; onSignIn: OpenSignIn }) {
+export function AccountLine(props: { store: EventStore; onSignIn: OpenSignIn }) {
   return (
     <Show when={props.store.me()}>
       {me => (
@@ -201,88 +204,5 @@ export function AccountLine(props: { store: DraftStore; onSignIn: OpenSignIn }) 
         </Show>
       )}
     </Show>
-  );
-}
-
-function LeaderRow(props: { row: Leader; mine?: boolean }) {
-  return (
-    <tr classList={{ 'dr-me': props.mine }} aria-current={props.mine ? 'true' : undefined}>
-      <td class='dr-rank'>{points(props.row.rank)}</td>
-      <td>{props.row.handle}</td>
-      <td class='num'>{points(props.row.points)}</td>
-    </tr>
-  );
-}
-
-/**
- * The season's signed-in players by points plus what's riding; signed out, a note that this
- * season isn't ranked comes first. Read without suspending, so opening the tab
- * never blanks the page while it loads.
- */
-export function Leaderboard(props: { store: DraftStore; onSignIn: OpenSignIn }) {
-  const [resource] = createResource(fetchLeaders);
-  const leaders = () => latestValue(resource);
-  // Your own place, under the top rows after a gap, when it isn't among them.
-  const own = () => {
-    const board = leaders();
-    return board?.mine && !board.top.some(row => row.handle === board.mine?.handle) ? board.mine : null;
-  };
-  return (
-    <section class='dr-narrow' aria-labelledby='dr-leaders-head'>
-      <Show when={props.store.me() && !props.store.signedIn()}>
-        <div class='dr-note'>
-          <p>You're not signed in. Signing in starts a new, ranked season; this browser's season stays here.</p>
-          <button type='button' class='btn btn-secondary' onClick={e => props.onSignIn(e.currentTarget)}>
-            Sign in
-          </button>
-        </div>
-      </Show>
-      <Show when={leaders() !== undefined || !resource.loading} fallback={<Skeleton height='320px' />}>
-        <Show when={leaders()} fallback={<p class='dr-empty'>The leaderboard didn't load. Try again later.</p>}>
-          {board => (
-            <>
-              <div class='dr-leaders-head'>
-                <h2 id='dr-leaders-head'>{board().season} season</h2>
-                <span>
-                  {points(board().players)} {board().players === 1 ? 'player' : 'players'}
-                </span>
-              </div>
-              <Show when={board().top.length > 0} fallback={<p class='dr-empty'>No one is ranked yet.</p>}>
-                <div class='dr-table'>
-                  <table class='data dr-leaders'>
-                    <thead>
-                      <tr>
-                        <th scope='col' class='dr-rank'>
-                          Rank
-                        </th>
-                        <th scope='col'>Player</th>
-                        <th scope='col' class='num'>
-                          Points and riding
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <For each={board().top}>
-                        {row => <LeaderRow row={row} mine={row.handle === board().mine?.handle} />}
-                      </For>
-                      <Show when={own()}>
-                        {row => (
-                          <>
-                            <tr class='dr-gap'>
-                              <td colspan={3}>…</td>
-                            </tr>
-                            <LeaderRow row={row()} mine />
-                          </>
-                        )}
-                      </Show>
-                    </tbody>
-                  </table>
-                </div>
-              </Show>
-            </>
-          )}
-        </Show>
-      </Show>
-    </section>
   );
 }

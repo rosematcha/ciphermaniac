@@ -1,18 +1,15 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
+import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { CardImage } from '../../components/CardImage';
-import { cardGate, cardSizes, CLOSED } from '../../../shared/draft/book';
-import { type CardInfo, cardOdds, type CardTier, tierOf } from '../../../shared/draft/cards';
+import { cardSizes } from '../../../shared/draft/book';
+import { type CardInfo, cardOdds, type CardTier, HIT_FLOOR, tierOf } from '../../../shared/draft/cards';
 import type { BoardProps } from './Boards';
 import { cardLabel, times } from './CardSlip';
-import { points } from './view';
+import { cardGateOf, playRate, points, seasonIn } from './view';
 
 const PAGE = 30;
-
-function playRate(play: number): string {
-  return play < 0.01 ? '<1%' : `${Math.round(play * 100)}%`;
-}
 
 interface TileProps {
   card: CardInfo;
@@ -77,7 +74,8 @@ function CardPickTile(props: TileProps) {
 /**
  * Card picks: every card in the event's card book but basic energy, split into
  * top cut picks (played in 1% of lists or more) and day 2 picks (rarer),
- * searchable by name, as an art grid. A tile opens the pick.
+ * searchable by name across both, as an art grid. A tile opens the pick. A card so sure
+ * that a hit pays only the floor isn't offered: it can earn 2% at most.
  */
 export function CardsBoard(props: BoardProps) {
   const [tier, setTier] = createSignal<CardTier>('cut');
@@ -88,18 +86,18 @@ export function CardsBoard(props: BoardProps) {
     const e = event();
     return e ? cardSizes(e) : { cut: 16, day2: 450 };
   };
-  const open = () => {
-    const e = event();
-    return e ? cardGate(e, props.store.now()) : CLOSED;
-  };
+  const open = () => cardGateOf(props.store);
+  // A search finds cards in both groups, this one's first; a card from the other opens its own pick.
   const matching = createMemo(() => {
     const q = query().trim().toLowerCase();
-    return props.store
+    const found = props.store
       .book()
       .cards.filter(
         card =>
-          tierOf(card) === tier() && (q === '' || `${card.name} ${card.set} ${card.number}`.toLowerCase().includes(q))
+          (q === '' ? tierOf(card) === tier() : `${card.name} ${card.set} ${card.number}`.toLowerCase().includes(q)) &&
+          cardOdds(card, sizes()).hit > HIT_FLOOR
       );
+    return [...found.filter(card => tierOf(card) === tier()), ...found.filter(card => tierOf(card) !== tier())];
   });
   const staked = (uid: string) =>
     props.store
@@ -122,13 +120,15 @@ export function CardsBoard(props: BoardProps) {
       </h2>
       <div class='dr-narrow'>
         <div class='dr-bar'>
-          <b>{open().open ? 'Picks open' : open().note}</b>
-          <Show when={open().open}>
-            <InfoTip label='About these picks'>
-              {tier() === 'cut'
-                ? 'Does it make the top cut? More pays for more decks and a better finish'
-                : 'Rare cards: does it make day 2? More pays for more decks and a better finish'}
-            </InfoTip>
+          <Show when={seasonIn(props.store)} fallback={<Skeleton inline width='7em' height='1em' />}>
+            <b>{open().open ? 'Picks open' : open().note}</b>
+            <Show when={open().open}>
+              <InfoTip label='About these picks'>
+                {tier() === 'cut'
+                  ? 'Does it make the top cut? More pays for more decks and a better finish'
+                  : 'Rare cards: does it make day 2? More pays for more decks and a better finish'}
+              </InfoTip>
+            </Show>
           </Show>
         </div>
         <div class='dr-card-tools'>
@@ -145,7 +145,7 @@ export function CardsBoard(props: BoardProps) {
             ariaLabel='Which pick'
           />
           <input
-            class='dr-card-search'
+            class='search dr-card-search'
             type='search'
             placeholder='Find a card'
             aria-label='Find a card'
@@ -161,7 +161,7 @@ export function CardsBoard(props: BoardProps) {
         when={matching().length > 0}
         fallback={
           <Show when={props.store.book().cards.length > 0}>
-            <p class='dr-empty dr-narrow'>No card by that name in this group.</p>
+            <p class='dr-empty dr-narrow'>No card by that name.</p>
           </Show>
         }
       >

@@ -1,11 +1,14 @@
 import { createEffect, createMemo, createSignal, Match, on, onMount, Show, Switch } from 'solid-js';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
-import { latestMatches } from '../../shared/draft/book';
-import { Leaderboard, SignInDialog, signInFailure, signInTab } from './draft/Account';
+import { isPlayerMarket, latestMatches } from '../../shared/draft/book';
+import { SignInDialog, signInFailure, signInTab } from './draft/Account';
+import { Leaderboard } from './draft/Leaders';
 import { DecksBoard } from './draft/Boards';
+import { EventBoards } from './draft/EventBoards';
 import { CardsBoard } from './draft/CardsBoard';
 import { CardSlip } from './draft/CardSlip';
 import { MatchesBoard } from './draft/MatchesBoard';
+import { DeckSheet, PlayerSheet } from './draft/PickSheets';
 import { PlayersBoard } from './draft/PlayersBoard';
 import { DraftHeader, MyPicks } from './draft/Panels';
 import type { Selection } from './draft/Slip';
@@ -16,26 +19,28 @@ type Tab = 'decks' | 'cards' | 'players' | 'matches' | 'mine' | 'leaders';
 
 const DECKS = { value: 'decks' as const, label: 'Decks' };
 const CARDS = { value: 'cards' as const, label: 'Cards' };
-const PLAYERS = { value: 'players' as const, label: 'Players' };
 const MINE = { value: 'mine' as const, label: 'My picks' };
 const LEADERS = { value: 'leaders' as const, label: 'Leaderboard' };
 
 /**
  * Draft (/tools/draft): a fantasy take on live events with play money. Pick
- * the winning deck, cards that turn up in the cut or day 2, featured players
- * and top tables, on the event the live schedule is on; prices move with
+ * decks and featured players to make day 2, the top 128 or the top cut, cards
+ * that turn up there, and top tables, on the event the live schedule is on; prices move with
  * signed-in picks and everything settles from the event's rounds and lists.
  * Without an account the season is kept in this browser and never ranked.
  */
 export function DraftPage() {
   const store = createDraftStore();
   const [tab, setTab] = createSignal<Tab>(signInTab() ?? 'decks');
+  // A locked tab's hint, shown under the strip: on a phone the strip scrolls sideways and clips the tab's own bubble.
+  const [hint, setHint] = createSignal('');
   const [selection, setSelection] = createSignal<Selection | null>(null);
   // The control that opened sign-in, which takes focus back when it closes.
   const [signingIn, setSigningIn] = createSignal<HTMLElement | null>(null);
   const failure = signInFailure();
-  // A memo, so the tab options are rebuilt only when Matches unlocks, and the focused tab outlasts other updates.
-  const hasMatches = createMemo(() => latestMatches(store.book().markets).length > 0);
+  // Memos, so the tab options are rebuilt only when Players or Matches unlocks, and the focused tab outlasts other updates.
+  const hasPlayers = createMemo(() => store.book().parts.some(p => p.markets.some(isPlayerMarket)));
+  const hasMatches = createMemo(() => store.book().parts.some(p => latestMatches(p.markets).length > 0));
 
   onMount(() => {
     document.title = 'Draft — Ciphermaniac';
@@ -51,11 +56,11 @@ export function DraftPage() {
     })
   );
 
-  // Only Matches is rebuilt, so the other tabs keep their buttons, and focus, when it unlocks.
+  // Only Players and Matches are rebuilt, so the other tabs keep their buttons, and focus, when one unlocks.
   const options = createMemo(() => [
     DECKS,
     CARDS,
-    PLAYERS,
+    { value: 'players' as const, label: 'Players', locked: hasPlayers() ? undefined : 'Opens when round 1 pairs' },
     { value: 'matches' as const, label: 'Matches', locked: hasMatches() ? undefined : 'Opens when a round pairs' },
     MINE,
     LEADERS
@@ -65,8 +70,13 @@ export function DraftPage() {
     setTab(next);
     setSelection(null);
   };
-  // Card picks open in a dialog; the rest open under their row.
-  // By card, so the dialog stays put while the book refreshes under it.
+  // Pressing a locked tab shows its hint, and pressing it again hides it, as its bubble does.
+  const onTabsClick = (e: MouseEvent) => {
+    const said = (e.target as Element).closest('.tab-locked button')?.getAttribute('aria-description') ?? '';
+    setHint(said === hint() ? '' : said);
+  };
+  // Card, deck and player picks open in a dialog; match picks open under their row.
+  // By card or deck, so the dialog stays put while the book refreshes under it.
   const cardPick = createMemo(
     () => {
       const sel = selection();
@@ -74,6 +84,24 @@ export function DraftPage() {
     },
     undefined,
     { equals: (a, b) => a?.uid === b?.uid }
+  );
+  const deckPick = createMemo(
+    () => {
+      const sel = selection();
+      return sel?.market.startsWith('deck:')
+        ? store.book().decks.find(d => `deck:${d.label}` === sel.market)
+        : undefined;
+    },
+    undefined,
+    { equals: (a, b) => a?.label === b?.label }
+  );
+  const playerPick = createMemo(
+    () => {
+      const sel = selection();
+      return sel?.market.startsWith('player:') ? sel : undefined;
+    },
+    undefined,
+    { equals: (a, b) => a?.market === b?.market && a?.slug === b?.slug }
   );
   const board = { store, selected: null as Selection | null, onPick: setSelection };
 
@@ -85,8 +113,13 @@ export function DraftPage() {
           {failure}
         </p>
       </Show>
-      <div class='dr-tabs dr-narrow'>
+      <div class='dr-tabs dr-narrow' onClick={onTabsClick} onFocusOut={() => setHint('')}>
         <Tabs id='draft-tabs' options={options()} selected={tab()} onSelect={selectTab} ariaLabel='Draft' />
+        <Show when={hint()}>
+          <p class='dr-tab-hint' aria-hidden='true'>
+            {hint()}
+          </p>
+        </Show>
       </div>
       <TabPanel tabs='draft-tabs' selected={tab()}>
         <Switch>
@@ -97,10 +130,10 @@ export function DraftPage() {
             <CardsBoard {...board} selected={selection()} />
           </Match>
           <Match when={tab() === 'players'}>
-            <PlayersBoard {...board} selected={selection()} />
+            <EventBoards {...board} selected={selection()} Board={PlayersBoard} />
           </Match>
           <Match when={tab() === 'matches'}>
-            <MatchesBoard {...board} selected={selection()} />
+            <EventBoards {...board} selected={selection()} Board={MatchesBoard} />
           </Match>
           <Match when={tab() === 'mine'}>
             <MyPicks store={store} onSignIn={setSigningIn} />
@@ -120,6 +153,18 @@ export function DraftPage() {
       </Show>
       <Show when={cardPick()} keyed>
         {card => <CardSlip store={store} card={card} onClose={() => setSelection(null)} />}
+      </Show>
+      <Show when={deckPick()} keyed>
+        {deck => <DeckSheet store={store} deck={deck} onClose={() => setSelection(null)} />}
+      </Show>
+      <Show when={playerPick()} keyed>
+        {sel => (
+          <PlayerSheet
+            store={sel.slug ? store.scope(sel.slug) : store}
+            selection={sel}
+            onClose={() => setSelection(null)}
+          />
+        )}
       </Show>
     </>
   );

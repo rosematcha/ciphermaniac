@@ -1,6 +1,6 @@
 import { For, Show } from 'solid-js';
 import { latestMatches, type Market } from '../../../shared/draft/book';
-import { type BoardProps, Holding, isSelected, MarketBar, PickButton, PickStrip } from './Boards';
+import { type BoardProps, Holding, isSelected, MarketBar, PickButton, PickStrip, regionOf, SeatLink } from './Boards';
 import { gateOf, shownPrices } from './view';
 
 /** What a round's match picks settle on: a top cut round by its name, a Swiss one with its tie rule. */
@@ -18,9 +18,10 @@ function seatResult(market: Market, seat: number): string {
 /** The latest round's top tables: who wins each one. */
 export function MatchesBoard(props: BoardProps) {
   const markets = () => latestMatches(props.store.book().markets);
+  const region = regionOf(props, 'matches');
   return (
-    <section class='dr-narrow' aria-labelledby='dr-matches-head'>
-      <h2 id='dr-matches-head' class='sr-only'>
+    <section class='dr-narrow' aria-labelledby={region.labelledby}>
+      <h2 id={region.id} class='sr-only'>
         Matches
       </h2>
       <Show when={markets().length > 0} fallback={<p class='dr-empty'>Match picks open when a round pairs.</p>}>
@@ -42,7 +43,9 @@ export function MatchesBoard(props: BoardProps) {
                         return (
                           <div class='dr-seat' classList={{ 'is-won': m().status === 'settled' && m().result === i }}>
                             <span class='dr-seat-who'>
-                              <b>{who().name}</b>
+                              <b>
+                                <SeatLink store={props.store} market={m()} seat={i} />
+                              </b>
                               <span class='dr-sub'>{who().record}</span>
                               <Holding store={props.store} market={m().id} outcome={i} />
                             </span>
@@ -52,7 +55,7 @@ export function MatchesBoard(props: BoardProps) {
                             >
                               <PickButton
                                 {...props}
-                                market={m()}
+                                market={m().id}
                                 outcome={i}
                                 label={`Pick ${price(i)}`}
                                 aria={`${who().name} wins table ${m().table}`}

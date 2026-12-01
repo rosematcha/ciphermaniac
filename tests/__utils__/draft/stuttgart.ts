@@ -23,6 +23,8 @@ export const BOOK_JSON = read('sao-paulo-cards.json') as CardBook;
 export const LISTS_JSON = read('stuttgart-lists.json');
 export const LISTS = readLists(LISTS_JSON)!;
 export const RECORDS = readPlayers(FIXTURE.players)!;
+/** How many players the players file holds. */
+export const PLAYER_ROWS = Object.keys((FIXTURE.players as { players: object }).players).length;
 
 /** A round's play takes about this long; a just-paired round is shown as posted this long before its last result. */
 export const ROUND_MS = 60 * 60_000;

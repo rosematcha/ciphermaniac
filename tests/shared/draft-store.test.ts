@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { deckMarket, newWallet, type Wallet } from '../../shared/draft/book.ts';
+import { newWallet, openMarket, type Wallet } from '../../shared/draft/book.ts';
 import { applyLatest, forSeason, localPick, type PlaceResult, type Saved } from '../../src/pages/draft/local.ts';
-import { BOOK } from '../__utils__/draft/sim.ts';
 import { eventState } from '../__utils__/draft/state.ts';
 
-const EVENT = eventState();
-const DECK = deckMarket(BOOK);
-const order = (stake: number) => ({ market: DECK.id, outcome: 0, stake, version: 0 });
-const pickFor = (stake: number) => (wallet: Wallet) => localPick(wallet, EVENT, DECK, order(stake));
+/** Between rounds 1 and 2, when player picks are open. */
+const EVENT = eventState({ round: 1, complete: true, field: 2698 });
+const PLAYER = openMarket('cut', 'cut:a|DE', [0.2, 0.8], { names: ['A'], keys: ['a|DE'] });
+const order = (stake: number) => ({ market: PLAYER.id, outcome: 0, stake, version: 0 });
+const pickFor = (stake: number) => (wallet: Wallet) => localPick(wallet, { event: EVENT }, PLAYER, order(stake));
 const saved = (rev: number, wallet: Wallet = newWallet('2027')): Saved => ({ rev, wallet });
 
 test('with no other tab writing, a pick is recorded and its receipt comes from the same change', () => {
@@ -20,11 +20,22 @@ test('with no other tab writing, a pick is recorded and its receipt comes from t
   assert.deepEqual(applied.state.wallet.picks, [applied.result.pick]);
   assert.equal(applied.state.wallet.balance, 1000 - applied.result.pick.charge);
   // A local pick prices like a signed-in one, but moves nothing: the market keeps its version.
-  assert.equal(DECK.version, 0);
+  assert.equal(PLAYER.version, 0);
+});
+
+test('ten small local picks pay no more than one pick of their total', () => {
+  let wallet = newWallet('2027');
+  for (let i = 0; i < 10; i++) {
+    ({ wallet } = pickFor(50)(wallet));
+  }
+  const one = pickFor(500)(newWallet('2027')).wallet;
+  const paid = (w: Wallet) => w.picks.reduce((sum, p) => sum + p.payout, 0);
+  assert.equal(wallet.picks.length, 10);
+  assert.ok(paid(wallet) <= paid(one), `${paid(wallet)} > ${paid(one)}`);
 });
 
 test("another tab's newer save wins: a pick that would overspend it is refused, and nothing is written", () => {
-  const spent = applyLatest<PlaceResult>(saved(1), saved(1), pickFor(950)).state;
+  const spent = saved(2, { ...newWallet('2027'), balance: 50 });
   const applied = applyLatest<PlaceResult>(saved(1), spent, pickFor(100));
   assert.deepEqual(applied.result, { ok: false, reason: 'funds' });
   assert.equal(applied.write, false);

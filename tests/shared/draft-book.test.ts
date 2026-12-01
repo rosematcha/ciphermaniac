@@ -3,45 +3,121 @@ import test from 'node:test';
 
 import {
   cardGate,
-  DECK_ID,
-  deckMarket,
+  type CardPick,
+  cardSizes,
+  deckGate,
+  type DeckInfo,
+  finishBonus,
   gate,
   HOUSE_AT_MOST,
   houseOffered,
+  type ListOutcomes,
   type Market,
   newWallet,
+  NO_LISTS,
   openMarket,
+  parOf,
+  pickPaid,
   quoteCard,
+  quoteDeck,
   quotePick,
   riding,
+  settleDeck,
   settledNet,
   settlePick,
   settleWallet,
   START_BALANCE,
+  tierOffered,
   type Wallet
 } from '../../shared/draft/book.ts';
-import { tierOf } from '../../shared/draft/cards.ts';
+import { exactMultiplier, isSafe, SAFE_STAKE, tierOf } from '../../shared/draft/cards.ts';
 import { chancesOf } from '../../shared/draft/chances.ts';
-import { PAIRED_MS } from '../../shared/draft/event.ts';
+import { PAIRED_MS, structureFor } from '../../shared/draft/event.ts';
 import { prices } from '../../shared/draft/lmsr.ts';
 import { cardOpeningStake, openingStake, quickStakes } from '../../src/pages/draft/view.ts';
-import { cutPlayers, newEvent, step } from '../__utils__/draft/event.ts';
+import { newEvent, step } from '../__utils__/draft/event.ts';
 import { makeSeasons } from '../__utils__/draft/season.ts';
-import { BOOK, CARD_LIST, day2Field, makePlayers, STRUCTURE } from '../__utils__/draft/sim.ts';
+import { CARD_LIST, day2Field, makePlayers, records, standings, STRUCTURE } from '../__utils__/draft/sim.ts';
 import { eventState, REPLAY_EVENT } from '../__utils__/draft/state.ts';
 
 const T = Date.parse('2026-11-28T09:00:00Z');
-const deck = () => deckMarket(BOOK);
 const field = { field: 2698 };
 /** Round `round` posted at T, with its results in or not. */
 const at = (round: number, complete: boolean) => eventState({ ...field, round, complete, postedAt: T });
 const player = (overrides: Partial<Market> = {}) =>
-  openMarket('player', 'player:a|DE', [0.2, 0.8], { names: ['A'], keys: ['a|DE'], ...overrides });
+  openMarket('cut', 'cut:a|DE', [0.2, 0.8], { names: ['A'], keys: ['a|DE'], ...overrides });
+/** Between rounds, when player picks are open. */
+const OPEN_AT = { event: at(1, true), now: T };
+const STUTTGART = structureFor(field.field);
 
-test('deck picks stay open through round 3, rounds included, and close when its results post', () => {
-  assert.equal(gate(eventState(), deck(), T).open, true);
-  assert.equal(gate(at(3, false), deck(), T + PAIRED_MS * 2).open, true);
-  assert.deepEqual(gate(at(3, true), deck(), T), { open: false, note: 'Closed after round 3' });
+test('deck picks are open until round 1 pairs at any event on the board', () => {
+  assert.equal(deckGate([eventState()]).open, true);
+  assert.deepEqual(deckGate([eventState(), at(1, false)]), { open: false, note: 'Closed when round 1 paired' });
+  assert.equal(deckGate([]).open, false);
+});
+
+/** A tracked deck predicted at `cut` copies of the cut of 13. */
+const deckInfo = (label: string, cut: number): DeckInfo => ({
+  label,
+  icons: [],
+  share: cut / 13,
+  tiers: { day2: cut / 13, t128: cut / 13, cut: cut / 13 }
+});
+/** One event's lists, every one in, with these decks in the cut. */
+const cutLists = (cut: Record<string, number>): ListOutcomes => ({
+  ...NO_LISTS,
+  final: false,
+  decks: { day2: {}, t128: {}, cut },
+  coverage: { day2: 1, t128: 1, cut: 1 }
+});
+
+test('a deck pick pays its stake times the copies in the finish over the copies predicted', () => {
+  const lists = [cutLists({ Rare: 2, Big: 2, Other: 9 })];
+  const order = { tier: 'cut' as const, stake: 100 };
+  const rare = quoteDeck({ event: eventState(), now: T }, deckInfo('Rare', 0.5), order, newWallet('2027'));
+  const big = quoteDeck({ event: eventState(), now: T }, deckInfo('Big', 4), order, newWallet('2027'));
+  assert.ok(rare.ok && big.ok);
+  assert.equal(rare.pick.copies.length, 1);
+  assert.ok(Math.abs(rare.pick.copies[0] - 0.5) < 1e-9);
+  assert.equal(settleDeck({ ...rare.pick, id: 1 }, lists, false).paid, 400);
+  assert.equal(settleDeck({ ...big.pick, id: 2 }, lists, false).paid, 50);
+  // No copies pays nothing.
+  assert.deepEqual(settleDeck({ ...rare.pick, id: 1 }, [cutLists({ Big: 13 })], false).result, 'lost');
+});
+
+test('a top 128 deck pick is offered only where day 2 should hold 128, and refunded if its lists never count it', () => {
+  const small = eventState({ field: 600 });
+  assert.equal(tierOffered([small], 't128'), false);
+  const order = { tier: 't128' as const, stake: 100 };
+  assert.deepEqual(quoteDeck({ event: small, now: T }, deckInfo('Rare', 1), order, newWallet('2027')), {
+    ok: false,
+    reason: 'closed'
+  });
+  const big = eventState({ field: 2698 });
+  assert.equal(tierOffered([big, small], 't128'), false);
+  const quoted = quoteDeck({ event: big, now: T }, deckInfo('Rare', 1), order, newWallet('2027'));
+  assert.ok(quoted.ok);
+  const short = { ...cutLists({}), final: true, coverage: { day2: 0.97, t128: 0.9, cut: 1 } };
+  assert.equal(settleDeck({ ...quoted.pick, id: 1 }, [short], true).result, 'refunded');
+});
+
+test("a weekend deck pick counts both events' copies and pays on the average share", () => {
+  const board = [eventState(), eventState({ slug: 'las-vegas-2027', name: 'Las Vegas Regional Championships' })];
+  const at = { event: board[0], now: T, board };
+  const quoted = quoteDeck(at, deckInfo('Rare', 0.5), { tier: 'cut', stake: 100 }, newWallet('2027'));
+  assert.ok(quoted.ok);
+  assert.deepEqual(
+    quoted.pick.copies.map(n => Math.round(n * 1e9) / 1e9),
+    [0.5, 0.5]
+  );
+  // Two copies at one event and none at the other: one a weekend against half a copy predicted each.
+  const lists = [cutLists({ Rare: 2, Other: 11 }), cutLists({ Other: 13 })];
+  assert.equal(settleDeck({ ...quoted.pick, id: 1 }, lists, false).paid, 200);
+  // Still waiting on one event's lists, it stays open.
+  assert.equal(
+    settleDeck({ ...quoted.pick, id: 1 }, [lists[0], { ...NO_LISTS, final: false }], false).result,
+    undefined
+  );
 });
 
 test('player picks are open between rounds and overnight, and shut during play', () => {
@@ -51,7 +127,7 @@ test('player picks are open between rounds and overnight, and shut during play',
   assert.equal(gate(at(8, true), player(), T).open, true);
 });
 
-test('top 8 picks stay open between day 2 rounds until the cut; day 2 picks close when day 2 pairs', () => {
+test('top 128 and cut picks stay open between day 2 rounds until the cut; day 2 picks close when day 2 pairs', () => {
   const day2 = openMarket('day2', 'day2:a|DE', [0.5, 0.5], { names: ['A'], keys: ['a|DE'] });
   assert.equal(gate(at(9, true), player(), T).open, true);
   assert.equal(gate(at(13, false), player(), T).note, 'Reopens when round 13 finishes');
@@ -75,44 +151,43 @@ test('card picks close when round 1 starts', () => {
 });
 
 test('a pick charges the quote and moves the price; a stale quote is refused', () => {
-  const market = deck();
-  const quoted = quotePick({ event: eventState(), now: T }, market, { outcome: 0, stake: 100, version: 0 }, 1000);
+  const market = player();
+  const quoted = quotePick(OPEN_AT, market, { outcome: 0, stake: 100, version: 0 }, newWallet('2027'));
   assert.ok(quoted.ok);
   assert.ok(quoted.filled.charge <= 100);
   assert.ok(prices(quoted.next.q, market.b)[0] > prices(market.q, market.b)[0]);
   assert.equal(quoted.next.version, 1);
-  const stale = quotePick({ event: eventState(), now: T }, quoted.next, { outcome: 0, stake: 100, version: 0 }, 1000);
+  const stale = quotePick(OPEN_AT, quoted.next, { outcome: 0, stake: 100, version: 0 }, newWallet('2027'));
   assert.deepEqual(stale, { ok: false, reason: 'moved' });
 });
 
-test('a 1,000-point pick on any deck at its opening price moves it at most 10 points', () => {
-  const market = deck();
-  market.names.forEach((name, outcome) => {
-    const order = { outcome, stake: START_BALANCE, version: 0 };
-    const quoted = quotePick({ event: eventState(), now: T }, market, order, START_BALANCE);
-    assert.ok(quoted.ok, name);
-    const moved = prices(quoted.next.q, market.b)[outcome] - prices(market.q, market.b)[outcome];
-    assert.ok(moved <= 0.1, `${name} moved ${moved}`);
-  });
-});
-
 test('a pick the wallet cannot cover is refused', () => {
-  const quoted = quotePick({ event: eventState(), now: T }, deck(), { outcome: 0, stake: 100, version: 0 }, 50);
+  const quoted = quotePick(
+    OPEN_AT,
+    player(),
+    { outcome: 0, stake: 100, version: 0 },
+    { ...newWallet('2027'), balance: 50 }
+  );
   assert.deepEqual(quoted, { ok: false, reason: 'funds' });
 });
 
 test('a pick on a market that has closed is refused', () => {
-  const quoted = quotePick({ event: at(3, true), now: T }, deck(), { outcome: 0, stake: 100, version: 0 }, 1000);
+  const quoted = quotePick(
+    { event: at(3, false), now: T + PAIRED_MS },
+    player(),
+    { outcome: 0, stake: 100, version: 0 },
+    newWallet('2027')
+  );
   assert.deepEqual(quoted, { ok: false, reason: 'closed' });
 });
 
 test('the house offer shows at 200 points or less, once an event, while deck picks are open', () => {
   const broke: Wallet = { ...newWallet('2027'), balance: HOUSE_AT_MOST };
-  assert.equal(houseOffered(broke, eventState(), deck(), T), true);
-  assert.equal(houseOffered({ ...broke, balance: HOUSE_AT_MOST + 1 }, eventState(), deck(), T), false);
+  assert.equal(houseOffered(broke, [eventState()]), true);
+  assert.equal(houseOffered({ ...broke, balance: HOUSE_AT_MOST + 1 }, [eventState()]), false);
   const taken = { ...broke, house: [{ slug: 'stuttgart-2027', card: 'MEG 114' }] };
-  assert.equal(houseOffered(taken, eventState(), deck(), T), false);
-  assert.equal(houseOffered(broke, at(3, true), deck(), T), false);
+  assert.equal(houseOffered(taken, [eventState()]), false);
+  assert.equal(houseOffered(broke, [at(1, false)]), false);
 });
 
 test('a new season starts at the opening balance', () => {
@@ -120,30 +195,74 @@ test('a new season starts at the opening balance', () => {
 });
 
 test('a settled market pays its winners, refunds a void, and the wallet adds up', () => {
-  const market = { ...deck(), status: 'settled' as const, result: 0 };
+  const settledAs = (id: string, result: number) => ({ ...player({ id }), status: 'settled' as const, result });
+  const markets = [settledAs('cut:a|DE', 0), settledAs('cut:b|DE', 1)];
   let wallet = newWallet('2027');
-  for (const outcome of [0, 1]) {
-    const quoted = quotePick({ event: eventState(), now: T }, deck(), { outcome, stake: 100, version: 0 }, 1000);
+  for (const [i, market] of markets.entries()) {
+    const quoted = quotePick(
+      OPEN_AT,
+      player({ id: market.id }),
+      { outcome: 0, stake: 100, version: 0 },
+      newWallet('2027')
+    );
     assert.ok(quoted.ok);
     const pick = {
-      id: outcome + 1,
+      id: i + 1,
       slug: 'stuttgart-2027',
-      market: DECK_ID,
-      about: { kind: 'deck' as const, names: [] },
+      market: market.id,
+      about: { kind: 'cut' as const, names: ['A'] },
       ...quoted.filled,
       at: T
     };
     wallet = { ...wallet, balance: wallet.balance - pick.charge, picks: [...wallet.picks, pick] };
   }
   assert.equal(riding(wallet), wallet.picks[0].charge + wallet.picks[1].charge);
-  const settled = settleWallet(wallet, new Map([[`stuttgart-2027:${DECK_ID}`, market]]), new Map());
+  const settled = settleWallet(wallet, new Map(markets.map(m => [`stuttgart-2027:${m.id}`, m])), new Map());
   assert.deepEqual(
     settled.picks.map(p => p.result),
     ['won', 'lost']
   );
   assert.equal(settled.balance, wallet.balance + wallet.picks[0].payout);
   assert.equal(settledNet(settled), settled.balance - START_BALANCE);
-  assert.equal(settlePick(wallet.picks[0], { ...market, status: 'void' }).result, 'refunded');
+  assert.equal(settlePick(wallet.picks[0], { ...markets[0], status: 'void' }).result, 'refunded');
+});
+
+test('a player pick is always that they make it: the other side takes no picks', () => {
+  assert.deepEqual(quotePick(OPEN_AT, player(), { outcome: 1, stake: 100, version: 0 }, newWallet('2027')), {
+    ok: false,
+    reason: 'closed'
+  });
+});
+
+test('a player pick pays more the deeper inside its finish they place, the bonus priced into its odds', () => {
+  const season = { events: 8, day2s: 5, topCuts: 1 };
+  const chances = chancesOf(season, STUTTGART);
+  const { day2 } = cardSizes(eventState(field));
+  const open = (tier: 'day2' | 't128') =>
+    openMarket(tier, `${tier}:a|DE`, [chances[tier], 1 - chances[tier]], { par: parOf(tier, chances, day2) });
+  const picked = (market: Market) => {
+    const quoted = quotePick(OPEN_AT, market, { outcome: 0, stake: 50, version: 0 }, newWallet('2027'));
+    assert.ok(quoted.ok);
+    return {
+      id: 1,
+      slug: 'stuttgart-2027',
+      market: market.id,
+      about: { kind: market.kind, names: ['A'] },
+      ...quoted.filled,
+      at: T
+    };
+  };
+  const paid = (market: Market, place: number, line: number) =>
+    pickPaid(settlePick(picked(market), { ...market, status: 'settled', result: 0, place, line }));
+  // 70th pays more on a top 128 pick than on a day 2 pick.
+  assert.ok(paid(open('t128'), 70, 128) > paid(open('day2'), 70, day2));
+  // 1st pays about twice 127th.
+  const ratio = paid(open('t128'), 1, 128) / paid(open('t128'), 127, 128);
+  assert.ok(ratio > 1.9 && ratio <= 2, `${ratio}`);
+  // Fair on average: a top 128 pick that makes it lands 1st-13th as often as the house expects the cut.
+  const inside = chances.cut / chances.t128;
+  const average = inside * finishBonus(7, 128) + (1 - inside) * finishBonus(71, 128);
+  assert.ok(Math.abs(parOf('t128', chances, day2) - average) < 1e-9);
 });
 
 test('quick stakes are 5%, 10% and 25% of the wallet, rounded to 5 under 100 and 10 from there', () => {
@@ -172,13 +291,14 @@ test('a season record moves the price: steady day 2s pay less than a thin or a l
   const losing = chancesOf({ events: 10, day2s: 0, topCuts: 0 }, STRUCTURE);
   const thin = chancesOf({ events: 2, day2s: 0, topCuts: 0 }, STRUCTURE);
   assert.ok(steady.day2 > 2 * losing.day2, `${steady.day2} against ${losing.day2}`);
-  assert.ok(steady.top8 > 3 * losing.top8);
+  assert.ok(steady.cut > 3 * losing.cut);
+  assert.ok(steady.t128 > losing.t128 && steady.t128 < steady.day2);
   assert.ok(thin.day2 > losing.day2 && thin.day2 < steady.day2);
 });
 
-test('over many events, player pick openers match how often featured players make day 2 and the top 8', () => {
-  const opened = { top8: 0, day2: 0 };
-  const made = { top8: 0, day2: 0 };
+test('over many events, player pick openers match how often featured players make day 2, the top 128 and the cut', () => {
+  const opened = { day2: 0, t128: 0, cut: 0 };
+  const made = { day2: 0, t128: 0, cut: 0 };
   for (let seed = 1; seed <= 30; seed += 1) {
     const players = makePlayers(seed);
     const seasons = makeSeasons(seed, players);
@@ -186,21 +306,24 @@ test('over many events, player pick openers match how often featured players mak
     while (event.phase !== 'done') {
       event = step(event, players);
     }
-    const cut = new Set(cutPlayers(event));
-    const day2 = new Set(day2Field(players, event.swiss));
+    // Day 2's final standings, cut to the top 128 and the cut of 13.
+    const day2 = day2Field(players, event.swiss);
+    const ranked = standings(day2, records(players, event.swiss));
+    const finish = { day2: new Set(day2), t128: new Set(ranked.slice(0, 128)), cut: new Set(ranked.slice(0, 13)) };
     const featured = seasons
       .map((season, id) => ({ id, chances: chancesOf(season, STRUCTURE) }))
-      .sort((x, y) => y.chances.top8 - x.chances.top8 || x.id - y.id)
+      .sort((x, y) => y.chances.cut - x.chances.cut || x.id - y.id)
       .slice(0, 24);
     for (const f of featured) {
-      opened.top8 += f.chances.top8;
-      opened.day2 += f.chances.day2;
-      made.top8 += Number(cut.has(f.id));
-      made.day2 += Number(day2.has(f.id));
+      for (const tier of ['day2', 't128', 'cut'] as const) {
+        opened[tier] += f.chances[tier];
+        made[tier] += Number(finish[tier].has(f.id));
+      }
     }
   }
   assert.ok(Math.abs(opened.day2 - made.day2) / made.day2 < 0.15, `day 2 ${opened.day2} against ${made.day2}`);
-  assert.ok(Math.abs(opened.top8 - made.top8) / made.top8 < 0.35, `top 8 ${opened.top8} against ${made.top8}`);
+  assert.ok(Math.abs(opened.t128 - made.t128) / made.t128 < 0.15, `top 128 ${opened.t128} against ${made.t128}`);
+  assert.ok(Math.abs(opened.cut - made.cut) / made.cut < 0.35, `cut ${opened.cut} against ${made.cut}`);
 });
 
 test('a day 2 pick ignores the exact-count parlay, which only top cut picks take', () => {
@@ -208,4 +331,27 @@ test('a day 2 pick ignores the exact-count parlay, which only top cut picks take
   const quoted = quoteCard({ event: REPLAY_EVENT, now: T }, rare, { stake: 20, exact: 2 }, newWallet('2027'));
   assert.ok(quoted.ok);
   assert.equal(quoted.pick.exact, undefined);
+});
+
+test("an exact-count parlay isn't a safe pick, so it takes nothing from the safe limit", () => {
+  const sizes = cardSizes(REPLAY_EVENT);
+  const card = CARD_LIST.find(c => tierOf(c) === 'cut' && isSafe(c, sizes) && exactMultiplier(c, 4) > 1);
+  const spent = { slug: REPLAY_EVENT.slug, safe: true, stake: SAFE_STAKE } as CardPick;
+  const wallet = { ...newWallet('2027'), cardPicks: [spent] };
+  const quoted = quoteCard({ event: REPLAY_EVENT, now: T }, card, { stake: 40, exact: 4 }, wallet);
+  assert.ok(quoted.ok);
+  assert.equal(quoted.pick.safe, false);
+});
+
+test("a count the slip doesn't offer is refused, so a ×1 parlay can't get around the safe limit", () => {
+  const sizes = cardSizes(REPLAY_EVENT);
+  const safe = CARD_LIST.find(c => tierOf(c) === 'cut' && isSafe(c, sizes))!;
+  const at = { event: REPLAY_EVENT, now: T };
+  // A card lists run once, as an ACE SPEC is: one copy multiplies by ×1, and no other count is seen.
+  const single = { ...safe, copies: [1, 0, 0, 0] };
+  assert.equal(exactMultiplier(single, 1), 1);
+  assert.deepEqual(quoteCard(at, single, { stake: 1000, exact: 1 }, newWallet('2027')), { ok: false, reason: 'stake' });
+  // A count the slip does offer still fills.
+  const mostlyOne = { ...safe, copies: [0.95, 0.05, 0, 0] };
+  assert.ok(quoteCard(at, mostlyOne, { stake: 40, exact: 2 }, newWallet('2027')).ok);
 });

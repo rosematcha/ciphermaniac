@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { draftNoticeDay, draftNoticeEvent } from '../../shared/live/draftDay.ts';
+import { draftNoticeDay, draftNoticeEvent, draftNoticeName, opensAt } from '../../shared/live/draftDay.ts';
 import type { LiveEvent } from '../../shared/live/types.ts';
 
 function event(fields: Partial<LiveEvent>): LiveEvent {
@@ -67,4 +67,34 @@ test("without a zone, or with one the runtime lacks, the notice keeps the reader
       false
     ]);
   }
+});
+
+test('picks open at midnight at the venue on the notice day, or at the earliest midnight anywhere without a zone', () => {
+  assert.equal(opensAt(event({ timeZone: 'Australia/Brisbane' })), Date.parse('2026-09-24T14:00:00Z'));
+  const vegas = event({ firstDay: '2026-12-04', lastDay: '2026-12-06', timeZone: 'America/Los_Angeles' });
+  assert.equal(opensAt(vegas), Date.parse('2026-12-04T08:00:00Z'));
+  assert.equal(opensAt(event({ timeZone: 'Asia/Kolkata' })), Date.parse('2026-09-24T18:30:00Z'));
+  assert.equal(opensAt(event({})), Date.parse('2026-09-24T10:00:00Z'));
+});
+
+test("on a weekend board, the notice waits for the board's lead to open, even in an earlier zone", () => {
+  const days = { firstDay: '2027-01-16', lastDay: '2027-01-17' };
+  const atlanta = event({ ...days, slug: 'atlanta-2027', timeZone: 'America/New_York' });
+  const sydney = event({ ...days, slug: 'sydney-2027', timeZone: 'Australia/Sydney' });
+  // Atlanta leads the board and opens at midnight in New York, 05:00 UTC; Sydney's Friday began at 13:00 UTC the day before.
+  const notice = (iso: string) => draftNoticeEvent([sydney, atlanta], new Date(iso))?.slug;
+  assert.deepEqual(
+    ['2027-01-14T13:00:00Z', '2027-01-15T04:59:00Z', '2027-01-15T05:00:00Z', '2027-01-15T13:00:00Z'].map(notice),
+    [undefined, undefined, 'sydney-2027', 'atlanta-2027']
+  );
+});
+
+test('on a weekend board, the notice names every event on it by its short name; alone, by its full name', () => {
+  const days = { firstDay: '2026-11-28', lastDay: '2026-11-29', timeZone: 'Europe/Berlin' };
+  const stuttgart = event({ ...days, slug: 'stuttgart-2027', name: 'Stuttgart Regional Championships' });
+  const sydney = event({ ...days, slug: 'sydney-2027', name: 'Sydney Regional Championships' });
+  const friday = new Date('2026-11-27T12:00:00Z');
+  assert.equal(draftNoticeName([sydney, stuttgart], friday), 'Stuttgart and Sydney');
+  assert.equal(draftNoticeName([stuttgart], friday), 'Stuttgart Regional Championships');
+  assert.equal(draftNoticeName([stuttgart], new Date('2026-11-26T12:00:00Z')), undefined);
 });

@@ -14,7 +14,7 @@ export function eventState(overrides: Partial<EventState> = {}): EventState {
     postedAt: 0,
     field: 0,
     finished: false,
-    listed: false,
+    listed: [],
     ...overrides
   };
 }

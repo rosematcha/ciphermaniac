@@ -15,6 +15,10 @@
 
 import type { LiveCut, LiveEventKind } from '../live/types';
 
+/** The finishes the lists settle: day 2, the top 128 and the cut. Card picks use day 2 and the cut. */
+export type ListTier = 'day2' | 't128' | 'cut';
+export const LIST_TIERS: readonly ListTier[] = ['day2', 't128', 'cut'];
+
 /** How long after its pairings post a round counts as not yet started. */
 export const PAIRED_MS = 5 * 60_000;
 
@@ -57,9 +61,27 @@ export interface EventState {
   /** The top cut round's name (`Top 8`, `Final`) while the cut is on. */
   stage?: string;
   finished: boolean;
-  /** The lists are in and the deck, card and house picks are settled. */
-  listed: boolean;
+  /**
+   * The tiers whose card and deck picks all settle: at every board event, a
+   * miss counts or the lists are final (sync `tiersListed`). The house offer
+   * goes with `cut`.
+   */
+  listed: ListTier[];
+  /** How many picks the lists decide in tiers not yet listed (book `hitKeys`), so the server settles them early. */
+  hits?: number;
+  /** The board events, by RK9 ID, whose lists never posted and settle as empty; every other lists file is one it settles from. */
+  empty?: string[];
+  /** On a weekend board, every event's name, the first event's first. */
+  board?: string[];
+  /** The board's other events, when this is its first (./board): their deck and card picks are this event's (`carries`). */
+  with?: { slug: string; rk9Id: string; kind: LiveEventKind }[];
+  /** A step decided picks that aren't all paid yet. */
+  settling?: true;
 }
+
+/** Whether the event carries its board's deck and card picks and house offer: it's the board's first, or on no board. */
+export const carries = (event: Pick<EventState, 'board' | 'with'>): boolean =>
+  event.board === undefined || event.with !== undefined;
 
 export function structureFor(field: number): Structure {
   const [day1, line] = field <= 128 ? [7, 13] : field <= 4096 ? [8, 16] : [9, 19];
@@ -70,19 +92,6 @@ export const structureOf = (event: Pick<EventState, 'field'>): Structure => stru
 
 export function inCut(event: Pick<EventState, 'cut' | 'round'>): boolean {
   return event.cut !== undefined && event.round >= event.cut.from;
-}
-
-/** Swiss rounds with every result in. */
-export function swissPlayed(event: EventState): number {
-  if (inCut(event)) {
-    return (event.cut?.from ?? 1) - 1;
-  }
-  return event.complete ? event.round : Math.max(0, event.round - 1);
-}
-
-/** The first top cut round with eight players left: the top 8. */
-export function topEightRound(cut: LiveCut): number {
-  return cut.from + Math.max(0, Math.round(Math.log2(cut.size / 8)));
 }
 
 export function phaseAt(event: EventState, now: number): Phase {

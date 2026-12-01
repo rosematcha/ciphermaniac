@@ -5,37 +5,63 @@
  * Settlement is lazy. Pages Functions have no cron, so whenever a request
  * reads an event (the season state, a pick, a season or the leaderboard), it
  * first takes one house step if the live index has moved since the last one
- * (see shared/draft/sync), then settles the picks that step decided. A quiet
- * event costs one small R2 read and one D1 read per request; a step reads only
- * the round files it needs. Steps race safely (see ./db).
+ * (see shared/draft/sync), then settles the picks that step decided. A step
+ * that decides picks marks the event `settling`, which stays until every pick
+ * it decided is paid, a batch a request, so a failed or capped payout carries
+ * on with the next read. A quiet event costs one small R2 read and one D1 read
+ * per request (before round 1, a second small R2 read for the featured
+ * players); a step reads only the round files it needs. Steps race safely
+ * (see ./db).
+ *
+ * Events whose round 1 falls on the same weekend are one board
+ * (shared/draft/board): each is followed and stepped on its own, and the first
+ * carries the board's deck and card picks, settled from every event's lists
+ * once all are in.
  * @module functions/lib/draft/house
  */
 
 import {
   type CardPick,
-  deckMarket,
+  type DeckPick,
+  hitKeys,
   HOUSE_STAKE,
+  houseListed,
   type HousePick,
   type ListOutcomes,
   type Market,
   type Pick as MarketPick,
-  outcomeOf,
+  NO_LISTS,
   pickPaid,
-  settleCard,
-  settleHouse,
+  settleDeck,
+  settleListed,
   settlePick
 } from '../../../shared/draft/book.js';
-import type { EventState } from '../../../shared/draft/event.js';
+import { boardBook, nextBoard } from '../../../shared/draft/board.js';
+import { CARD_TIERS, type CardBook } from '../../../shared/draft/cards.js';
+import type { EventState, ListTier } from '../../../shared/draft/event.js';
 import {
   draftCardsKey,
+  draftFeaturedKey,
   draftListsKey,
   draftPlayersKey,
   readCardBook,
+  readFeatured,
   readLists,
   readPlayers
 } from '../../../shared/draft/files.js';
-import { advance, type LiveView, recordsWanted, roundsWanted } from '../../../shared/draft/sync.js';
+import {
+  advance,
+  featuredWanted,
+  listsFinal,
+  listsNews,
+  listsWanted,
+  type LiveView,
+  recordsWanted,
+  roundsWanted,
+  unfeatured
+} from '../../../shared/draft/sync.js';
 import { isRecord } from '../../../shared/data/validate.js';
+import { opensAt, weekendOf } from '../../../shared/live/draftDay.js';
 import { LIVE_SCHEDULE_KEY } from '../../../shared/live/schedule.js';
 import type { LiveEvent, LiveIndex, LiveRound } from '../../../shared/live/types.js';
 import type { D1Like } from '../types.js';
@@ -47,6 +73,7 @@ import {
   type Settled,
   settlePicks,
   type Stored,
+  unsettledEvents,
   writeStep
 } from './db.js';
 
@@ -66,7 +93,8 @@ export interface Ready {
   bucket: DraftBucket;
 }
 
-const HOUR = 3_600_000;
+/** Earlier events a leaderboard read settles beside its board's, so lists that came late reach the ranks. */
+const CATCH_UP = 3;
 /** Settled at most this many picks a request, so a busy event can't run a request out of time; the rest go next. */
 const SETTLE_BATCH = 500;
 
@@ -87,17 +115,33 @@ export function seasonOf(slug: string): string {
   return /-(\d{4})$/.exec(slug)?.[1] ?? '';
 }
 
-const dayStart = (day: string) => Date.parse(`${day}T00:00:00Z`);
-
-/** Picks open on the venue's first morning: the first listed day at the widest offset ahead of UTC. */
-export const opensAt = (event: Pick<LiveEvent, 'firstDay'>): number => dayStart(event.firstDay) - 14 * HOUR;
-
-/** The event Draft is on: the soonest on the schedule whose days aren't over where it's held. */
-export async function scheduledEvent(bucket: DraftBucket, now: number): Promise<LiveEvent | null> {
+/**
+ * The board Draft is on: the soonest event on the schedule whose days aren't
+ * over where it's held, with every other whose round 1 is on the same weekend,
+ * by first day and then slug. Empty with nothing scheduled. An event over
+ * before the rest of its weekend stays on, so the board keeps its first event,
+ * which carries the shared picks, until the whole weekend is over.
+ */
+export async function scheduledBoard(bucket: DraftBucket, now: number): Promise<LiveEvent[]> {
   const schedule = await readJson(bucket, LIVE_SCHEDULE_KEY);
   const events = isRecord(schedule) && Array.isArray(schedule.events) ? (schedule.events as LiveEvent[]) : [];
-  const ahead = events.filter(event => now < dayStart(event.lastDay) + 36 * HOUR);
-  return ahead.sort((a, b) => a.firstDay.localeCompare(b.firstDay))[0] ?? null;
+  return nextBoard(events, now);
+}
+
+/** The card books of every event on a board, as one; null until each event has its own. */
+export async function readBoardBook(
+  bucket: DraftBucket,
+  board: readonly Pick<LiveEvent, 'slug' | 'kind'>[]
+): Promise<CardBook | null> {
+  const books = await Promise.all(
+    board.map(async event => readCardBook(await readJson(bucket, draftCardsKey(event.slug))))
+  );
+  return books.every(book => book !== null)
+    ? boardBook(
+        books as CardBook[],
+        board.map(event => event.kind)
+      )
+    : null;
 }
 
 function initialState(event: LiveEvent): EventState {
@@ -112,12 +156,17 @@ function initialState(event: LiveEvent): EventState {
     postedAt: 0,
     field: 0,
     finished: false,
-    listed: false
+    listed: []
   };
 }
 
-/** The event with its markets, brought up to date; null while its picks aren't open or it has no card book. */
-export async function followEvent(ready: Ready, event: LiveEvent, now: number): Promise<Stored | null> {
+/**
+ * The event with its markets, brought up to date; null while its picks aren't
+ * open or, for a board's first event, until every event's card book is in.
+ * `board` is the event's board, first event first; the first carries the
+ * board's deck and card picks.
+ */
+async function followEvent(ready: Ready, event: LiveEvent, now: number, board: LiveEvent[]): Promise<Stored | null> {
   const stored = await readEvent(ready.db, event.slug);
   if (stored) {
     return step(ready, stored, now);
@@ -125,13 +174,51 @@ export async function followEvent(ready: Ready, event: LiveEvent, now: number): 
   if (now < opensAt(event)) {
     return null;
   }
-  const book = readCardBook(await readJson(ready.bucket, draftCardsKey(event.slug)));
-  if (!book) {
+  const first = board[0].slug === event.slug;
+  const book = first ? await readBoardBook(ready.bucket, board) : null;
+  if (first && !book) {
     return null;
   }
-  await createEvent(ready.db, seasonOf(event.slug), initialState(event), [deckMarket(book)]);
+  const partners = board.slice(1).map(({ slug, rk9Id, kind }) => ({ slug, rk9Id, kind }));
+  const names = partners.length > 0 ? { board: board.map(e => e.name) } : {};
+  const state = { ...initialState(event), ...names, ...(first && partners.length > 0 ? { with: partners } : {}) };
+  await createEvent(ready.db, seasonOf(event.slug), state, []);
   const created = await readEvent(ready.db, event.slug);
   return created && step(ready, created, now);
+}
+
+/** Every event on the board, brought up to date, in the board's order, one at a time so their writes don't interleave. */
+export async function followBoard(ready: Ready, board: LiveEvent[], now: number): Promise<(Stored | null)[]> {
+  const stored: (Stored | null)[] = [];
+  for (const event of board) {
+    stored.push(await followEvent(ready, event, now, board));
+  }
+  return stored;
+}
+
+/**
+ * A few of the events with picks still open, each brought up to date: one
+ * read of their state and index each. Which few turns each minute, so events
+ * whose lists never come can't hold up the rest.
+ */
+export async function stepInTurn(ready: Ready, pending: readonly string[], now: number): Promise<void> {
+  const turn = Math.floor(now / 60_000) % Math.max(1, pending.length);
+  for (const slug of [...pending.slice(turn), ...pending.slice(0, turn)].slice(0, CATCH_UP)) {
+    const stored = await readEvent(ready.db, slug);
+    if (stored) {
+      await step(ready, stored, now);
+    }
+  }
+}
+
+/** The season's earlier events with picks still open, a few at a time (`stepInTurn`). */
+export async function catchUp(ready: Ready, season: string, board: LiveEvent[], now: number): Promise<void> {
+  const pending = await unsettledEvents(
+    ready.db,
+    season,
+    board.map(event => event.slug)
+  );
+  await stepInTurn(ready, pending, now);
 }
 
 async function readRounds(bucket: DraftBucket, slug: string, wanted: number[]): Promise<Map<number, LiveRound>> {
@@ -148,15 +235,26 @@ async function readIndex(bucket: DraftBucket, slug: string): Promise<LiveIndex |
   return isRecord(raw) && typeof raw.round === 'number' ? (raw as unknown as LiveIndex) : null;
 }
 
-/** What a step needs from R2: the round files, the records and the lists, each only when it does. */
-async function readLive(bucket: DraftBucket, stored: Stored, index: LiveIndex | null): Promise<LiveView> {
+/**
+ * Every board event's lists, the first event's first, once all are in; null
+ * until then. Once they're final, any that never came count as empty.
+ */
+async function readBoardLists(bucket: DraftBucket, state: EventState, now: number): Promise<ListOutcomes[] | null> {
+  const ids = [state.rk9Id, ...(state.with ?? []).map(w => w.rk9Id)];
+  const lists = await Promise.all(ids.map(async id => readLists(await readJson(bucket, draftListsKey(id)))));
+  return lists.every(l => l !== null) || now >= listsFinal(state) ? lists.map(l => l ?? NO_LISTS) : null;
+}
+
+/** What a step needs from R2: the round files, the records, the featured players and the lists, each only when it does. */
+async function readLive(bucket: DraftBucket, stored: Stored, index: LiveIndex | null, now: number): Promise<LiveView> {
   const { state } = stored.row;
-  const [rounds, players, lists] = await Promise.all([
+  const [rounds, players, featured, lists] = await Promise.all([
     readRounds(bucket, state.slug, roundsWanted(state, stored.markets, index)),
-    recordsWanted(state, stored.markets, index) ? readJson(bucket, draftPlayersKey(state.slug)) : null,
-    index?.finished && !state.listed ? readJson(bucket, draftListsKey(state.rk9Id)) : null
+    recordsWanted(state, index) ? readJson(bucket, draftPlayersKey(state.slug)) : null,
+    featuredWanted(state, stored.markets, index) ? readJson(bucket, draftFeaturedKey(state.slug)) : null,
+    index?.finished && listsWanted(state) ? readBoardLists(bucket, state, now) : null
   ]);
-  return { index, rounds, records: readPlayers(players), lists: readLists(lists) };
+  return { index, rounds, records: readPlayers(players), featured: readFeatured(featured), lists };
 }
 
 /** The markets a step changed, each with the version it read, so a pick that landed meanwhile isn't undone. */
@@ -167,28 +265,67 @@ function changedMarkets(before: readonly Market[], after: readonly Market[]) {
     .map(m => ({ ...m, seen: was.get(m.id)?.version ?? m.version }));
 }
 
-/** One house step, if the live index has moved or the lists are due; then the picks it decided are paid. */
-export async function step(ready: Ready, stored: Stored, now: number): Promise<Stored> {
-  const { row, markets } = stored;
-  const { slug } = row.state;
-  const index = await readIndex(ready.bucket, slug);
-  if ((index?.hash ?? '') === row.hash && !(row.state.finished && !row.state.listed)) {
-    return stored;
+/** Before round 1, players the poller has featured from RK9's roster since the last step; null while there are none. */
+async function featuredNews(bucket: DraftBucket, stored: Stored): Promise<LiveView | null> {
+  const featured = readFeatured(await readJson(bucket, draftFeaturedKey(stored.row.state.slug)));
+  return featured && unfeatured(featured, stored.markets).length > 0
+    ? { index: null, rounds: new Map(), records: null, featured, lists: null }
+    : null;
+}
+
+/**
+ * What the live pipeline shows that the stored step hasn't seen: a new index,
+ * players featured before round 1, or lists that now settle a finished
+ * event's tier or a card pick. Null while nothing has moved, so a read
+ * writes nothing.
+ */
+async function liveNews(
+  bucket: DraftBucket,
+  stored: Stored,
+  index: LiveIndex | null,
+  now: number
+): Promise<LiveView | null> {
+  const { state, hash } = stored.row;
+  if ((index?.hash ?? '') !== hash) {
+    return readLive(bucket, stored, index, now);
   }
-  const live = await readLive(ready.bucket, stored, index);
+  if (!index) {
+    return featuredNews(bucket, stored);
+  }
+  const lists = state.finished && listsWanted(state) ? await readBoardLists(bucket, state, now) : null;
+  return lists && listsNews(state, lists, now) ? { index, rounds: new Map(), records: null, lists } : null;
+}
+
+/** Lands one house step; one that decides picks marks the event settling until they're paid. */
+async function land(ready: Ready, stored: Stored, live: LiveView, now: number): Promise<Stored> {
+  const { row, markets } = stored;
   const next = advance(row.state, markets, live, now);
-  // Whether this step or a racing one landed, the stored event is now the newer one.
-  await writeStep(ready.db, slug, row, {
-    state: next.event,
-    hash: index?.hash ?? '',
-    markets: changedMarkets(markets, next.markets)
+  const changed = changedMarkets(markets, next.markets);
+  const listed = next.event.listed.length !== row.state.listed.length;
+  const hits = (next.event.hits ?? 0) > (row.state.hits ?? 0);
+  const decided = listed || hits || changed.some(m => m.status !== 'open');
+  await writeStep(ready.db, row.state.slug, row, {
+    state: decided ? { ...next.event, settling: true } : next.event,
+    hash: live.index?.hash ?? '',
+    markets: changed,
+    all: next.markets
   });
-  const current = (await readEvent(ready.db, slug)) ?? stored;
-  await settleDue(ready, current, live.lists);
+  // Whether this step or a racing one landed, the stored event is now the newer one.
+  return (await readEvent(ready.db, row.state.slug)) ?? stored;
+}
+
+/** One house step, if the live index has moved or the lists are due; then any picks still due are paid. */
+export async function step(ready: Ready, stored: Stored, now: number): Promise<Stored> {
+  const index = await readIndex(ready.bucket, stored.row.state.slug);
+  const live = await liveNews(ready.bucket, stored, index, now);
+  const current = live ? await land(ready, stored, live, now) : stored;
+  if (current.row.state.settling) {
+    await settleDue(ready, current, live?.lists ?? null, now);
+  }
   return current;
 }
 
-function settleRow(row: PickRow, lists: ListOutcomes | null): Settled[] {
+function settleRow(row: PickRow, lists: ListOutcomes[] | null, listed: readonly ListTier[]): Settled[] {
   if (row.kind === 'market') {
     const next = settlePick(
       JSON.parse(row.body) as MarketPick,
@@ -199,24 +336,33 @@ function settleRow(row: PickRow, lists: ListOutcomes | null): Settled[] {
   if (!lists) {
     return [];
   }
-  if (row.kind === 'card') {
-    const pick = JSON.parse(row.body) as CardPick;
-    const next = settleCard(pick, outcomeOf(lists, pick.card, pick.tier));
-    return [[row.id, next.result ?? 'lost', next.paid ?? 0, next]];
+  if (row.kind === 'deck' || row.kind === 'card') {
+    const pick = JSON.parse(row.body) as DeckPick | CardPick;
+    const next =
+      'deck' in pick
+        ? settleDeck(pick, lists, listed.includes(pick.tier))
+        : settleListed(pick, lists, listed.includes(pick.tier));
+    return next.result ? [[row.id, next.result, next.paid ?? 0, next]] : [];
   }
-  const taken = JSON.parse(row.body) as HousePick;
-  const house = settleHouse(taken, outcomeOf(lists, taken.card, 'cut'));
-  return [[row.id, house.result ?? 'lost', house.result === 'won' ? HOUSE_STAKE : 0, house]];
+  const house = houseListed(JSON.parse(row.body) as HousePick, lists, listed.includes('cut'));
+  return house.result ? [[row.id, house.result, house.result === 'won' ? HOUSE_STAKE : 0, house]] : [];
 }
 
-/** Pays every open pick on the event that its markets or the lists have decided. */
-async function settleDue(ready: Ready, stored: Stored, lists: ListOutcomes | null): Promise<void> {
-  const { listed, rk9Id, slug } = stored.row.state;
-  const rows = await duePicks(ready.db, slug, listed, SETTLE_BATCH);
-  const needLists = listed && !lists && rows.some(r => r.kind !== 'market');
-  const known = needLists ? readLists(await readJson(ready.bucket, draftListsKey(rk9Id))) : lists;
-  await settlePicks(
-    ready.db,
-    rows.flatMap(r => settleRow(r, known))
-  );
+/** The keys of picks the lists decide before their tier is listed (book `hitKeys`), reading the lists if a step found any. */
+async function hitsDue(ready: Ready, state: EventState, lists: ListOutcomes[] | null, now: number) {
+  const known = !lists && (state.hits ?? 0) > 0 ? await readBoardLists(ready.bucket, state, now) : lists;
+  const waiting = CARD_TIERS.filter(t => !state.listed.includes(t));
+  return { known, keys: known && state.hits ? hitKeys(known, waiting) : [] };
+}
+
+/** Pays a batch of the open picks on the event that its markets or the lists have decided; once none are left, it's settled. */
+async function settleDue(ready: Ready, stored: Stored, lists: ListOutcomes[] | null, now: number): Promise<void> {
+  const { state, sync } = stored.row;
+  const hits = await hitsDue(ready, state, lists, now);
+  const rows = await duePicks(ready.db, state.slug, { listed: state.listed, keys: hits.keys }, SETTLE_BATCH);
+  const needLists = !hits.known && rows.some(r => r.kind !== 'market');
+  const known = needLists ? await readBoardLists(ready.bucket, state, now) : hits.known;
+  const settled = rows.flatMap(r => settleRow(r, known, state.listed));
+  const drained = rows.length < SETTLE_BATCH && settled.length === rows.length;
+  await settlePicks(ready.db, weekendOf(state), settled, drained ? { slug: state.slug, sync } : null);
 }

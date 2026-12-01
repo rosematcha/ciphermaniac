@@ -10,14 +10,23 @@ import { readFileSync } from 'node:fs';
 
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
-import { deckMarket, type Market, openMarket } from '../../shared/draft/book';
-import type { CardBook } from '../../shared/draft/cards';
+import * as draftSeason from '../../functions/api/draft/season';
+import { cardSizes, type Market, openMarket } from '../../shared/draft/book';
+import { type CardBook, cardList, cardOdds, maxMultiplier, tierOf } from '../../shared/draft/cards';
 import { PAIRED_MS } from '../../shared/draft/event';
+import { draftCardsKey } from '../../shared/draft/files';
+import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule';
+import { sqliteD1 } from '../__utils__/sqliteD1';
 
 const PICK = "Boss's Orders (MEG 114) makes the top cut";
-const BOOK = JSON.parse(
+const SAO_PAULO = JSON.parse(
   readFileSync(new URL('../fixtures/draft/sao-paulo-cards.json', import.meta.url), 'utf8')
 ) as CardBook;
+/** São Paulo's book, each deck predicted to make every finish at its field share. */
+const BOOK: CardBook = {
+  ...SAO_PAULO,
+  tiers: { day2: SAO_PAULO.shares, t128: SAO_PAULO.shares, cut: SAO_PAULO.shares }
+};
 const NOW = Date.parse('2026-12-05T16:00:00Z');
 const REFRESH_MS = 60_000;
 const SLUG = 'testcup-2027';
@@ -31,14 +40,12 @@ const PLAYERS = [
 ];
 
 function featured(): Market[] {
-  const about = ([name, country]: string[]) => ({
-    names: [name],
-    keys: [`${name.toLowerCase()}|${country}`],
-    records: ['1-0-0']
-  });
+  const key = ([name, country]: string[]) => `${name.toLowerCase()}|${country}`;
+  const about = (p: string[]) => ({ names: [p[0]], keys: [key(p)], records: ['1-0-0'], par: 1.5 });
   return [
-    ...PLAYERS.map(p => openMarket('player', `player:${p[0]}`, [0.2, 0.8], about(p))),
-    ...PLAYERS.map(p => openMarket('day2', `day2:${p[0]}`, [0.5, 0.5], about(p)))
+    ...PLAYERS.map(p => openMarket('day2', `day2:${key(p)}`, [0.5, 0.5], about(p))),
+    ...PLAYERS.map(p => openMarket('t128', `t128:${key(p)}`, [0.3, 0.7], about(p))),
+    ...PLAYERS.map(p => openMarket('cut', `cut:${key(p)}`, [0.2, 0.8], about(p)))
   ];
 }
 
@@ -57,7 +64,7 @@ interface Shape {
   markets?: Market[];
 }
 
-function season({ round = 0, complete = false, postedAt = NOW, markets = [deckMarket(BOOK)] }: Shape = {}) {
+function season({ round = 0, complete = false, postedAt = NOW, markets = [] as Market[] }: Shape = {}) {
   return {
     season: '2027',
     event: {
@@ -71,7 +78,7 @@ function season({ round = 0, complete = false, postedAt = NOW, markets = [deckMa
       postedAt,
       field: 512,
       finished: false,
-      listed: false
+      listed: []
     },
     upcoming: null,
     markets
@@ -91,6 +98,8 @@ class Server {
       })
     );
     await page.route('**/api/draft/season**', route => route.fulfill({ json: this.state }));
+    // An index no board matches, so every look at it reads the season: a read a minute, as `publish` expects.
+    await page.route('**/live/v1/*/index.json', route => route.fulfill({ json: { round: -1, hash: '' } }));
     await page.route('**/live/v1/*/draft-cards.json', route => route.fulfill({ json: BOOK }));
     await page.route('**/live/v1/*/reports.json', route => route.fulfill({ status: 404, body: '' }));
   }
@@ -111,11 +120,91 @@ async function open(page: Page, server = new Server()): Promise<Server> {
 
 /** A second Draft page in the same browser, on the same published state and local season. */
 async function secondPage(page: Page, context: BrowserContext, server: Server): Promise<Page> {
-  await page.waitForFunction(() => localStorage.getItem('draft-season-v1') !== null);
+  await page.waitForFunction(() => localStorage.getItem('draft-season-v2') !== null);
   const other = await context.newPage();
   await open(other, server);
   return other;
 }
+
+test('the page reads the season only when the live index moves past it, or after ten quiet looks', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page);
+  let index: unknown = null;
+  let looks = 0;
+  let answered = 0;
+  let reads = 0;
+  await page.route('**/live/v1/*/index.json', async route => {
+    looks += 1;
+    await (index ? route.fulfill({ json: index }) : route.fulfill({ status: 404, body: '' }));
+    answered += 1;
+  });
+  page.on('request', request => void (request.url().includes('/api/draft/season') && (reads += 1)));
+  await page.goto('/tools/draft');
+  await expect(page.getByRole('heading', { name: 'Test Cup Regional Championships' })).toBeVisible();
+  // A look counts once the page has its answer: the data client shares a request until it resolves, so a look made
+  // while the last is still loading would reuse it. A message to itself lets the page finish what it was doing.
+  const settled = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>(done => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => done();
+          channel.port2.postMessage(null);
+        })
+    );
+  const look = async (n: number) => {
+    await page.clock.runFor(REFRESH_MS);
+    await expect.poll(() => answered).toBe(n);
+    await settled();
+    expect(looks).toBe(n);
+  };
+  await look(1);
+  await look(2);
+  expect(reads).toBe(1);
+  // Round 1 pairs: the next look reads the season, under the index it saw.
+  index = { round: 1, playing: 3, hash: 'a', updatedAt: new Date(NOW).toISOString() };
+  server.state = season({ round: 1 });
+  await look(3);
+  await expect.poll(() => reads).toBe(2);
+  // Results coming in move the index's hash, not where the event is: no read until ten looks have passed.
+  for (let n = 4; n < 13; n += 1) {
+    index = { round: 1, playing: 13 - n, hash: `r${n}`, updatedAt: new Date(NOW).toISOString() };
+    await look(n);
+  }
+  expect(reads).toBe(2);
+  await look(13);
+  await expect.poll(() => reads).toBe(3);
+});
+
+test('the head keeps its height when the season arrives, from the schedule the banner stored', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page);
+  const event = { slug: SLUG, name: 'Test Cup Regional Championships', kind: 'regional', firstDay: '2026-12-05' };
+  const schedule = { generatedAt: '2026-12-01T00:00:00Z', events: [{ ...event, lastDay: '2026-12-06' }] };
+  await page.route('**/live/v1/schedule.json', route => route.fulfill({ json: schedule }));
+  // As the live banner stores it when the site starts.
+  await page.addInitScript(
+    stored => localStorage.setItem('cm-live-schedule', stored),
+    JSON.stringify({ fetchedAt: NOW, schedule })
+  );
+  let release = () => undefined as void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/draft/season**', async route => {
+    await held;
+    await route.fulfill({ json: server.state });
+  });
+  await page.goto('/tools/draft');
+  const tabs = page.getByRole('tablist', { name: 'Draft' });
+  await expect(page.getByRole('heading', { name: 'Test Cup Regional Championships' })).toBeVisible();
+  // Until the season says whether picks are open, the board says nothing about it.
+  await expect(page.getByText('Picks are closed')).toHaveCount(0);
+  const before = (await tabs.boundingBox())?.y;
+  release();
+  await expect(page.getByText(/^Starts /)).toBeVisible();
+  expect((await tabs.boundingBox())?.y).toBe(before);
+});
 
 test('a card pick opens in a dialog, places, and shows in My picks', async ({ page }) => {
   await open(page);
@@ -135,6 +224,51 @@ test('a card pick opens in a dialog, places, and shows in My picks', async ({ pa
   await expect(page.getByRole('cell', { name: PICK })).toBeVisible();
 });
 
+test('the Cards board leaves off a card whose hit can only pay the floor', async ({ page }) => {
+  await open(page);
+  await page.getByRole('tab', { name: 'Cards' }).click();
+  // Energy Switch is in 16% of lists: nearly sure to make the cut, so a hit pays ×1.02.
+  await page.getByRole('searchbox', { name: 'Find a card' }).fill('MEG 115');
+  await expect(page.getByText('No card by that name.')).toBeVisible();
+});
+
+test('Find a card searches both groups, and a card from the other opens its own pick', async ({ page }) => {
+  await open(page);
+  await page.getByRole('tab', { name: 'Cards' }).click();
+  const sizes = cardSizes(season().event as never);
+  const rare = cardList(BOOK).find(c => tierOf(c) === 'day2' && cardOdds(c, sizes).hit > 1.02)!;
+  await expect(page.getByRole('radio', { name: 'Top cut' })).toBeChecked();
+  await page.getByRole('searchbox', { name: 'Find a card' }).fill(rare.name);
+  await page.getByRole('button', { name: `Pick: ${rare.name} (${rare.uid}) makes day 2` }).click();
+  await expect(page.getByRole('dialog', { name: 'Your pick' })).toContainText('makes day 2');
+});
+
+test('a settled pick stays on its row with how it ended, and a seat links to its live page', async ({ page }) => {
+  const server = new Server();
+  server.state = season({ round: 1, markets: [...featured(), table] });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Matches' }).click();
+  await expect(page.getByRole('link', { name: 'Ines Varga' })).toHaveAttribute(
+    'href',
+    '/live/testcup-2027/player/ines-varga--de'
+  );
+  await page.getByRole('button', { name: /: Ines Varga wins table 301$/ }).click();
+  await page.getByRole('button', { name: 'Place pick' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  const held = page.locator('.dr-seat', { hasText: 'Ines Varga' }).locator('.dr-held');
+  const pays = /^You: pays ([\d,]+)$/.exec(await held.innerText())![1];
+  await server.publish(
+    page,
+    season({
+      round: 1,
+      complete: true,
+      markets: [...featured(), { ...table, status: 'settled', result: 0 }]
+    })
+  );
+  await expect(held).toHaveText(`You: won ${pays}`);
+  await expect(held).toHaveClass(/is-up/);
+});
+
 test('a card receipt shows the pick that was saved, even if the form changes while it saves', async ({ page }) => {
   await open(page);
   await page.getByRole('tab', { name: 'Cards' }).click();
@@ -146,7 +280,7 @@ test('a card receipt shows the pick that was saved, even if the form changes whi
     () =>
       new Promise<void>(held => {
         void navigator.locks.request(
-          'draft-season-v1',
+          'draft-season-v2',
           () =>
             new Promise<void>(release => {
               Object.assign(window, { releaseDraft: release });
@@ -159,7 +293,7 @@ test('a card receipt shows the pick that was saved, even if the form changes whi
   await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('10');
   await page.evaluate(() => (window as unknown as { releaseDraft: () => void }).releaseDraft());
 
-  await expect(dialog).toContainText('Pays at least 110 if it happens.');
+  await expect(dialog).toContainText('Pays 110 if it happens.');
 });
 
 test('Show more moves focus to the first new card, so Tab carries on through the results', async ({ page }) => {
@@ -200,13 +334,14 @@ test('a pick in another browser tab leaves focus on the Draft tab and the match 
   const other = await secondPage(page, context, server);
   const cards = page.getByRole('tab', { name: 'Cards' });
   await cards.click();
-  await other.getByRole('button', { name: /^Pick \d+: Dragapult wins$/ }).click();
+  await other.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
   await other.getByRole('button', { name: 'Place pick' }).click();
   await expect(other.getByRole('button', { name: 'Done' })).toBeVisible();
   await expect(cards).toBeFocused();
+  await other.getByRole('button', { name: 'Done' }).click();
 
   // Pairing unlocks Matches, which must not replace the focused tab.
-  const paired = season({ round: 1, markets: [deckMarket(BOOK), ...featured(), table] });
+  const paired = season({ round: 1, markets: [...featured(), table] });
   await server.publish(page, paired);
   await other.clock.runFor(REFRESH_MS);
   await expect(page.getByRole('tab', { name: 'Matches' })).not.toHaveAttribute('aria-disabled', 'true');
@@ -224,23 +359,21 @@ test('a pick in another browser tab leaves focus on the Draft tab and the match 
   await expect(seat).toBeFocused();
 });
 
-test('when the price moves and then the round pairs, focus follows the strip action', async ({ page }) => {
+test('when the price moves and then the round starts, focus follows the strip action', async ({ page }) => {
   const server = new Server();
-  const between = [deckMarket(BOOK), ...featured()];
-  server.state = season({ round: 1, complete: true, markets: between });
+  server.state = season({ round: 1, markets: [table] });
   await open(page, server);
-  const yes = /^Yes \d+: .+ makes the top 8$/;
-  await page.getByRole('tab', { name: 'Players' }).click();
-  await page.getByRole('button', { name: yes }).first().click();
+  await page.getByRole('tab', { name: 'Matches' }).click();
+  await page.getByRole('button', { name: /: Ines Varga wins table 301$/ }).click();
   await page.getByRole('button', { name: 'Place pick' }).focus();
 
   // A signed-in pick elsewhere moves the market.
-  const moved = between.map(m => (m.kind === 'player' ? { ...m, q: [m.q[0] + 1, m.q[1]], version: 1 } : m));
-  await server.publish(page, season({ round: 1, complete: true, markets: moved }));
+  const moved = { ...table, q: [table.q[0] + 1, table.q[1]], version: 1 };
+  await server.publish(page, season({ round: 1, markets: [moved] }));
   await expect(page.getByRole('button', { name: 'Use the new price' })).toBeFocused();
 
-  await server.publish(page, season({ round: 2, postedAt: NOW + REFRESH_MS, markets: moved }));
-  await expect(page.getByRole('status').filter({ hasText: 'Reopens when round 2 finishes' })).toBeVisible();
+  await server.publish(page, season({ round: 1, postedAt: NOW - PAIRED_MS, markets: [moved] }));
+  await expect(page.getByRole('status').filter({ hasText: 'Closed when the round started' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeHidden();
@@ -249,20 +382,16 @@ test('when the price moves and then the round pairs, focus follows the strip act
 test('handing focus to a closed strip never scrolls the page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   const server = new Server();
-  const between = [deckMarket(BOOK), ...featured()];
-  server.state = season({ round: 1, complete: true, markets: between });
+  server.state = season({ round: 1, markets: [table] });
   await open(page, server);
-  await page.getByRole('tab', { name: 'Players' }).click();
-  await page
-    .getByRole('button', { name: /^Yes \d+: .+ makes the top 8$/ })
-    .first()
-    .click();
+  await page.getByRole('tab', { name: 'Matches' }).click();
+  await page.getByRole('button', { name: /: Ines Varga wins table 301$/ }).click();
   // Safari leaves a tapped button unfocused, so focus sits on the body with the page scrolled to the top.
   await page.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
     window.scrollTo(0, 0);
   });
-  await server.publish(page, season({ round: 2, postedAt: NOW + REFRESH_MS, markets: between }));
+  await server.publish(page, season({ round: 1, postedAt: NOW - PAIRED_MS, markets: [table] }));
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
@@ -271,32 +400,33 @@ test('a signed-in pick goes to the server, and My picks shows the season it answ
   const server = new Server();
   await server.serve(page, true);
   let asked: unknown = null;
-  const wallet = { season: '2027', balance: 1000, picks: [], cardPicks: [], house: [] };
+  const wallet = { season: '2027', balance: 1000, picks: [], deckPicks: [], cardPicks: [], house: [] };
   await page.route('**/api/draft/me', route => route.fulfill({ json: { wallet } }));
   await page.route('**/api/draft/pick', async route => {
     asked = route.request().postDataJSON();
     const pick = {
       id: 7,
       slug: SLUG,
-      market: 'deck',
-      about: { kind: 'deck', names: ['Dragapult'] },
-      outcome: 0,
-      shares: 4.5,
-      charge: 100,
-      payout: 450,
-      average: 22.3,
+      deck: 'Dragapult',
+      tier: 'day2',
+      stake: 100,
+      predicted: 0.15,
+      copies: [13.8],
       at: NOW
     };
-    await route.fulfill({ json: { wallet: { ...wallet, balance: 900, picks: [pick] } } });
+    await route.fulfill({ json: { wallet: { ...wallet, balance: 900, deckPicks: [pick] } } });
   });
   await page.goto('/tools/draft');
-  await page.getByRole('button', { name: /^Pick \d+: Dragapult wins$/ }).click();
-  await page.getByRole('button', { name: 'Place pick' }).click();
-  await expect(page.getByText('Pays 450 if it happens.')).toBeVisible();
-  expect(asked).toEqual({ event: SLUG, kind: 'market', market: 'deck', outcome: 0, stake: 100, version: 0 });
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await expect(dialog).toContainText('Dragapult makes day 2');
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByText('Pays about 7.2 a copy.')).toBeVisible();
+  const revision = BOOK.revision ?? '';
+  expect(asked).toEqual({ event: SLUG, kind: 'deck', deck: 'Dragapult', tier: 'day2', stake: 100, revision });
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('tab', { name: 'My picks' }).click();
-  await expect(page.getByRole('cell', { name: 'Dragapult wins' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Dragapult makes day 2' })).toBeVisible();
 });
 
 test('with nothing scheduled, the boards show their closed states', async ({ page }) => {
@@ -354,7 +484,7 @@ test('signed out, the leaderboard says the season is local, and Sign in opens a 
 }) => {
   const server = new Server();
   await server.serve(page);
-  await page.route('**/api/draft/leaderboard', route => route.fulfill({ json: LEADERS }));
+  await page.route('**/api/draft/leaderboard**', route => route.fulfill({ json: LEADERS }));
   await page.goto('/tools/draft');
   await page.getByRole('tab', { name: 'Leaderboard' }).click();
   await expect(
@@ -388,9 +518,11 @@ test('signed in, your own place shows under the top rows after a gap', async ({ 
   const server = new Server();
   await server.serve(page, true);
   await page.route('**/api/draft/me', route =>
-    route.fulfill({ json: { wallet: { season: '2027', balance: 1240, picks: [], cardPicks: [], house: [] } } })
+    route.fulfill({
+      json: { wallet: { season: '2027', balance: 1240, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    })
   );
-  await page.route('**/api/draft/leaderboard', route =>
+  await page.route('**/api/draft/leaderboard**', route =>
     route.fulfill({ json: { ...LEADERS, mine: { handle: 'pat', points: 1240, rank: 14 } } })
   );
   await page.goto('/tools/draft');
@@ -404,9 +536,11 @@ test('signed in among the top rows, your own row is marked', async ({ page }) =>
   const server = new Server();
   await server.serve(page, true);
   await page.route('**/api/draft/me', route =>
-    route.fulfill({ json: { wallet: { season: '2027', balance: 2615, picks: [], cardPicks: [], house: [] } } })
+    route.fulfill({
+      json: { wallet: { season: '2027', balance: 2615, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    })
   );
-  await page.route('**/api/draft/leaderboard', route =>
+  await page.route('**/api/draft/leaderboard**', route =>
     route.fulfill({ json: { ...LEADERS, mine: { handle: 'tidepool_k', points: 2615, rank: 2 } } })
   );
   await page.goto('/tools/draft');
@@ -416,25 +550,180 @@ test('signed in among the top rows, your own row is marked', async ({ page }) =>
   await expect(page.getByRole('row', { name: '…' })).toHaveCount(0);
 });
 
+/** Forty-five ranked seasons, points falling by 10, with weekend nets that rank them another way once it has picks. */
+function field(weekend: { slugs: string[]; done: boolean } | null, mine: string | null = null) {
+  const top = Array.from({ length: 45 }, (_, i) => ({
+    handle: `player${i + 1}`,
+    points: 2000 - i * 10,
+    rank: i + 1,
+    week: !weekend || i % 5 === 4 ? null : ((i * 37) % 23) * 10 - 100
+  }));
+  const own = top.find(row => row.handle === mine);
+  return { season: '2027', players: top.length, top, weekend, mine: own ? { ...own, week: undefined } : null };
+}
+
+test('the weekend column has dashes and no sort before its first pick; sorted, it ranks the weekend, in pages of 20', async ({
+  page
+}) => {
+  await new Server().serve(page);
+  let weekend: { slugs: string[]; done: boolean } | null = null;
+  await page.route('**/api/draft/leaderboard**', route => route.fulfill({ json: field(weekend) }));
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await expect(page.getByRole('row', { name: '1 player1 2,000 –' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'This weekend' }).getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('row')).toHaveCount(21);
+  await page.getByRole('button', { name: '3', exact: true }).click();
+  await expect(page.getByRole('row', { name: '41 player41 1,600 –' })).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(6);
+
+  weekend = { slugs: [SLUG], done: false };
+  await page.reload();
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await page.getByRole('button', { name: 'This weekend' }).click();
+  await expect(page.getByRole('columnheader', { name: 'This weekend' })).toHaveAttribute('aria-sort', 'descending');
+  // Two net the most, 120, and share first; the next is third.
+  await expect(page.getByRole('row').nth(1)).toHaveAccessibleName('1 player19 1,820 +120');
+  await expect(page.getByRole('row').nth(2)).toHaveAccessibleName('1 player42 1,590 +120');
+  await expect(page.getByRole('row').nth(3)).toHaveAccessibleName('3 player14 1,870 +110');
+  // Nine without a weekend pick aren't on its ranking: 36 rows make two pages.
+  await expect(page.getByRole('button', { name: '3', exact: true })).toHaveCount(0);
+});
+
+test('signed in off the page, your own row follows it after a gap, on the weekend ranking too', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({
+      json: { wallet: { season: '2027', balance: 1600, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    })
+  );
+  await page.route('**/api/draft/leaderboard**', route =>
+    route.fulfill({ json: field({ slugs: [SLUG], done: false }, 'player41') })
+  );
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await expect(page.getByRole('row').nth(20)).toHaveAccessibleName('20 player20 1,810 –');
+  await expect(page.getByRole('row').nth(21)).toHaveAccessibleName('…');
+  await expect(page.getByRole('row').nth(22)).toHaveAccessibleName('41 player41 1,600 −20');
+  await expect(page.getByRole('row').nth(22)).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('button', { name: 'This weekend' }).click();
+  await expect(page.getByRole('row', { name: /player41/ })).toHaveAccessibleName('19 player41 1,600 −20');
+  await expect(page.getByRole('row', { name: '…' })).toHaveCount(0);
+});
+
+test("a player's row opens their settled picks: the season's any time, the weekend's only once it's done", async ({
+  page
+}) => {
+  await new Server().serve(page);
+  let weekend = { slugs: [SLUG], done: false };
+  await page.route('**/api/draft/leaderboard**', route => route.fulfill({ json: field(weekend) }));
+  const won = {
+    id: 1,
+    slug: SLUG,
+    card: 'MEG 114',
+    name: "Boss's Orders",
+    tier: 'cut',
+    stake: 50,
+    odds: { hit: 1.1, decks: [], finish: [] },
+    safe: true,
+    at: 0,
+    result: 'won',
+    paid: 55
+  };
+  const earlier = { ...won, id: 2, slug: 'earlier-2027', stake: 80, result: 'lost', paid: 0 };
+  const earlierDeck = {
+    id: 3,
+    slug: 'earlier-2027',
+    deck: 'Dragapult',
+    tier: 'cut',
+    stake: 40,
+    predicted: 0.1,
+    copies: [1.3],
+    at: 0,
+    result: 'lost',
+    paid: 0,
+    made: [0]
+  };
+  const asked: string[] = [];
+  await page.route('**/api/draft/picks**', route => {
+    asked.push(new URL(route.request().url()).searchParams.get('player') ?? '');
+    return route.fulfill({
+      json: {
+        wallet: {
+          season: '2027',
+          balance: 0,
+          picks: [],
+          deckPicks: [earlierDeck],
+          cardPicks: [won, earlier],
+          house: []
+        },
+        events: [
+          { slug: SLUG, name: 'Testcup Regional Championships' },
+          { slug: 'earlier-2027', name: 'Earlier Regional Championships' }
+        ]
+      }
+    });
+  });
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await page.getByRole('row', { name: /player2 / }).click();
+  const dialog = page.getByRole('dialog', { name: "player2's picks" });
+  await expect(dialog.getByRole('heading', { name: 'Testcup Regional Championships' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Earlier Regional Championships' })).toBeVisible();
+  await expect(dialog.getByRole('row', { name: /80 −80$/ })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'player2', exact: true })).toBeFocused();
+
+  // Mid-weekend, its ranking's rows don't open.
+  await page.getByRole('button', { name: 'This weekend' }).click();
+  await expect(page.getByRole('button', { name: 'player19', exact: true })).toHaveCount(0);
+  await page.getByRole('row').nth(1).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  weekend = { slugs: [SLUG], done: true };
+  await page.reload();
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await page.getByRole('button', { name: 'Last weekend' }).click();
+  await page.getByRole('button', { name: 'player18', exact: true }).click();
+  const last = page.getByRole('dialog', { name: "player18's picks" });
+  await expect(last.getByRole('row', { name: /50 \+5$/ })).toBeVisible();
+  await expect(last.getByRole('heading', { name: 'Earlier Regional Championships' })).toHaveCount(0);
+  // An earlier weekend's deck pick stays under its own weekend.
+  await expect(last.getByRole('row', { name: /Dragapult/ })).toHaveCount(0);
+  expect(asked).toEqual(['player2', 'player18']);
+});
+
 test('a sign-in comes back to the tab it started from, and the address drops it', async ({ page }) => {
   await new Server().serve(page);
-  await page.route('**/api/draft/leaderboard', route => route.fulfill({ json: LEADERS }));
+  await page.route('**/api/draft/leaderboard**', route => route.fulfill({ json: LEADERS }));
   await page.goto('/tools/draft?tab=leaders');
   await expect(page.getByRole('tab', { name: 'Leaderboard' })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/\/tools\/draft$/);
 });
 
-test('opening the Leaderboard, and leaving it, never takes the header and tabs off the page', async ({ page }) => {
-  await open(page);
+test('opening the Leaderboard or Players, and every other tab, never takes the header and tabs off the page', async ({
+  page
+}) => {
+  const server = new Server();
+  server.state = season({ round: 1, complete: true, markets: [...featured(), table] });
+  await open(page, server);
   let release = () => {};
-  let asked = false;
+  const asked = { leaders: false, reports: false };
   const held = new Promise<void>(resolve => {
     release = resolve;
   });
-  await page.route('**/api/draft/leaderboard', async route => {
-    asked = true;
+  await page.route('**/api/draft/leaderboard**', async route => {
+    asked.leaders = true;
     await held;
     await route.fulfill({ json: LEADERS });
+  });
+  // The deck cells' reports, which Players reads.
+  await page.route('**/live/v1/*/reports.json', async route => {
+    asked.reports = true;
+    await held;
+    await route.fulfill({ json: { decks: { 'ines varga|DE': 'Dragapult' } } });
   });
   await page.evaluate(() => {
     const state = window as unknown as { head: Element | null; lost: boolean };
@@ -446,16 +735,68 @@ test('opening the Leaderboard, and leaving it, never takes the header and tabs o
   });
   await page.getByRole('tab', { name: 'Leaderboard' }).click();
   // While the leaderboard loads.
-  await expect.poll(() => asked).toBe(true);
+  await expect.poll(() => asked.leaders).toBe(true);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  // While the deck reports load, the players show without them.
+  await expect.poll(() => asked.reports).toBe(true);
+  await expect(page.getByRole('row', { name: /Ines Varga/ })).toBeVisible();
   release();
+  await expect(page.getByRole('row', { name: /Ines Varga/ })).toContainText('Dragapult');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
   await expect(page.getByRole('row', { name: '1 ashgrove 2,840' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Decks' }).click();
-  await expect(page.getByRole('button', { name: /^Pick \d+: Dragapult wins$/ })).toBeVisible();
+  for (const name of ['Decks', 'Cards', 'Matches', 'Players', 'Leaderboard', 'My picks']) {
+    await page.getByRole('tab', { name }).click();
+    await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+  }
   const kept = await page.evaluate(() => {
     const state = window as unknown as { head: Element | null; lost: boolean };
     return { same: state.head === document.querySelector('.dr-head'), lost: state.lost };
   });
   expect(kept).toEqual({ same: true, lost: false });
+});
+
+test('a pick the server refuses as closed says why in its dialog, and the board reads the event again', async ({
+  page
+}) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({
+      json: { wallet: { season: '2027', balance: 1000, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    })
+  );
+  // The event moved on before the page read it: round 1 has paired, then it has started.
+  await page.route('**/api/draft/pick', route => {
+    const card = (route.request().postDataJSON() as { kind: string }).kind === 'card';
+    server.state = season({ round: 1, postedAt: card ? NOW - 2 * PAIRED_MS : NOW });
+    return route.fulfill({ status: 409, json: { error: 'Pick refused', reason: 'closed' } });
+  });
+  await page.goto('/tools/draft');
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Closed when round 1 paired');
+  await expect(dialog.getByRole('button', { name: 'Place pick' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('tab', { name: 'Cards' }).click();
+  await page.getByRole('button', { name: `Pick: ${PICK}` }).click();
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Closed when round 1 started');
+  await expect(dialog.getByRole('button', { name: 'Place pick' })).toBeDisabled();
+});
+
+test('on a phone, pressing a locked tab shows why under the strip, in full', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open(page);
+  // A locked tab is aria-disabled, which Playwright won't press without force.
+  const players = page.getByRole('tab', { name: 'Players' });
+  await players.click({ force: true });
+  const hint = page.locator('.dr-tab-hint');
+  await expect(hint).toHaveText('Opens when round 1 pairs');
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await players.click({ force: true });
+  await expect(hint).toBeHidden();
 });
 
 test('My picks ends with the way to sign in, signed out', async ({ page }) => {
@@ -472,7 +813,9 @@ test('My picks says who is signed in, and Sign out ends the session', async ({ p
   const server = new Server();
   await server.serve(page, true);
   await page.route('**/api/draft/me', route =>
-    route.fulfill({ json: { wallet: { season: '2027', balance: 1000, picks: [], cardPicks: [], house: [] } } })
+    route.fulfill({
+      json: { wallet: { season: '2027', balance: 1000, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    })
   );
   let out = false;
   await page.route('**/api/auth/logout', route => {
@@ -497,11 +840,13 @@ test('a signed-in pick the server fails says the pick did not go through', async
   const server = new Server();
   await server.serve(page, true);
   await page.route('**/api/draft/me', route =>
-    route.fulfill({ json: { wallet: { season: '2027', balance: 1000, picks: [], cardPicks: [], house: [] } } })
+    route.fulfill({
+      json: { wallet: { season: '2027', balance: 1000, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    })
   );
   await page.route('**/api/draft/pick', route => route.fulfill({ status: 500, body: '' }));
   await page.goto('/tools/draft');
-  await page.getByRole('button', { name: /^Pick \d+: Dragapult wins$/ }).click();
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
   await page.getByRole('button', { name: 'Place pick' }).click();
   await expect(page.getByText("The pick didn't go through, so nothing was charged. Try again.")).toBeVisible();
 });
@@ -539,4 +884,531 @@ test('the age check refuses someone too young in its own words', async ({ page }
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('alert')).toHaveText('Ciphermaniac accounts are for people 16 and older.');
   await expect(page.getByRole('link', { name: 'Find an event' })).toBeVisible();
+});
+
+test('a weekend with two events is one board: the header names both, and each lists its own players', async ({
+  page
+}) => {
+  const server = new Server();
+  const first = season({ round: 1, complete: true, markets: featured() });
+  const second = {
+    event: {
+      ...first.event,
+      slug: 'secondcup-2027',
+      name: 'Second Cup Regional Championships',
+      round: 0,
+      complete: false
+    },
+    upcoming: null,
+    markets: [
+      openMarket('day2', 'day2:lena ruiz|ES', [0.5, 0.5], { names: ['Lena Ruiz'], keys: ['lena ruiz|ES'] }),
+      openMarket('cut', 'cut:lena ruiz|ES', [0.3, 0.7], { names: ['Lena Ruiz'], keys: ['lena ruiz|ES'] })
+    ]
+  };
+  server.state = {
+    ...first,
+    event: { ...first.event, with: [{ slug: 'secondcup-2027', rk9Id: 'SC1', kind: 'regional' }] },
+    more: [second]
+  };
+  await server.serve(page);
+  await page.goto('/tools/draft');
+  await expect(
+    page.getByRole('heading', { name: 'Test Cup Regional Championships and Second Cup Regional Championships' })
+  ).toBeVisible();
+  await expect(page.getByText('Second Cup: Starts Saturday, December 5')).toBeVisible();
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await expect(page.getByRole('heading', { name: 'Second Cup Regional Championships', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Second Cup Regional Championships Players' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Test Cup Regional Championships Players' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pick: Lena Ruiz' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pick: Ines Varga' })).toBeVisible();
+});
+
+test('the notice leads to open picks: from it, a card pick places at the same instant', async ({ page }) => {
+  // The notice test's instant: 06:00 on Friday in Brisbane, when its notice first shows.
+  const at = Date.parse('2026-09-24T20:00:00Z');
+  const event = {
+    slug: 'brisbane-2027',
+    name: 'Brisbane Regional Championships',
+    kind: 'regional',
+    rk9Id: 'BR001',
+    pod: 2,
+    firstDay: '2026-09-26',
+    lastDay: '2026-09-27',
+    timeZone: 'Australia/Brisbane'
+  };
+  const schedule = { generatedAt: '2026-09-24T00:00:00Z', events: [event] };
+  const files = new Map([
+    [LIVE_SCHEDULE_KEY, JSON.stringify(schedule)],
+    [draftCardsKey(event.slug), JSON.stringify(BOOK)]
+  ]);
+  // The server's own season answer, from Draft's tables and these files, at that instant.
+  const env = {
+    LIVE_DB: sqliteD1('live.sql'),
+    REPORTS: {
+      get: (key: string) => Promise.resolve(files.has(key) ? { text: () => Promise.resolve(files.get(key)!) } : null)
+    }
+  };
+  await page.clock.setFixedTime(new Date(at));
+  await page.route('**/live/v1/schedule.json', route => route.fulfill({ json: schedule }));
+  await page.route('**/live/v1/*/draft-cards.json', route => route.fulfill({ json: BOOK }));
+  await page.route('**/api/me', route => route.fulfill({ json: { user: null, providers: [], clerkKey: null } }));
+  await page.route('**/api/draft/season**', async route => {
+    const realNow = Date.now;
+    Date.now = () => at;
+    // The handler reads the clock before its first await.
+    const answer = draftSeason.onRequestGet({ request: new Request(route.request().url()), env });
+    Date.now = realNow;
+    await route.fulfill({ json: await (await answer).json() });
+  });
+  await page.goto('/trends');
+  await page.getByRole('link', { name: 'Draft is open for Brisbane Regional Championships' }).click();
+  await page.getByRole('tab', { name: 'Cards' }).click();
+  await page.getByRole('button', { name: `Pick: ${PICK}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Picked' })).toBeVisible();
+});
+
+test('before round 1 pairs, Players is locked as Matches is', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('tab', { name: 'Players' })).toHaveAttribute('aria-disabled', 'true');
+  const server = new Server();
+  server.state = season({ round: 1, markets: featured() });
+  await open(page, server);
+  await expect(page.getByRole('tab', { name: 'Players' })).not.toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a player pick is that they make it, and pays more the higher they finish', async ({ page }) => {
+  const server = new Server();
+  server.state = season({ round: 1, complete: true, markets: featured() });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await page.getByRole('button', { name: 'Pick: Ines Varga' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await expect(dialog).toContainText('Ines Varga makes day 2');
+  await expect(dialog.getByRole('button', { name: /^(Yes|No)\b/ })).toHaveCount(0);
+  // 100 at 50 buys about 190 at the line's price; a par of 1.5 pays two thirds of it at the line, twice that for 1st.
+  const pays = dialog.locator('.dr-slip-row', { hasText: 'Pays if right' }).locator('b');
+  await expect(pays).toHaveText(/^\d+–\d+$/);
+  const [least, most] = ((await pays.textContent()) ?? '').split('–').map(Number);
+  expect(Math.abs(most - 2 * least)).toBeLessThanOrEqual(1);
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByText(`Pays at least ${least} if it happens.`)).toBeVisible();
+});
+
+test('Shift+Tab from a tier chosen with the arrows stays in the player dialog', async ({ page }) => {
+  const server = new Server();
+  server.state = season({ round: 1, complete: true, markets: featured() });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await page.getByRole('button', { name: 'Pick: Ines Varga' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('radio', { name: 'Day 2' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('radio', { name: 'Top 128' })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: 'Top 128' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Place pick' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('radio', { name: 'Top 128' })).toBeFocused();
+});
+
+test('while a round is paired, a player already in day 2 shows the record of their open finish', async ({ page }) => {
+  const server = new Server();
+  const markets = featured().map(m =>
+    m.id.startsWith('day2:')
+      ? { ...m, status: 'settled' as const, result: 0, records: ['6-0-0'] }
+      : { ...m, records: ['8-1-0'] }
+  );
+  server.state = season({ round: 10, markets });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await expect(page.locator('tr', { hasText: 'Ines Varga' }).locator('td.num').first()).toHaveText('8-1-0');
+});
+
+/** A weekend board: Test Cup first, carrying the deck and card picks, with Second Cup. */
+function weekend() {
+  const first = season();
+  const board = [first.event.name, 'Second Cup'];
+  const second = {
+    event: { ...first.event, slug: 'secondcup-2027', name: 'Second Cup', board },
+    upcoming: null,
+    markets: []
+  };
+  return {
+    ...first,
+    event: { ...first.event, board, with: [{ slug: 'secondcup-2027', rk9Id: 'SC1', kind: 'regional' }] },
+    more: [second]
+  };
+}
+
+test('on a weekend board, a deck pick counts copies at both events, and a card pick leads with what it pays at one', async ({
+  page
+}) => {
+  const server = new Server();
+  server.state = weekend();
+  await open(page, server);
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  const deck = page.getByRole('dialog', { name: 'Your pick' });
+  // Its predicted share of the top cut, at both events' 13 seats.
+  const share = BOOK.tiers!.cut[BOOK.decks.indexOf('Dragapult')];
+  // As the dialog shows them: to a tenth under ten, rounded down.
+  const tenths = (n: number) => (n < 10 ? (Math.floor(n * 10) / 10).toFixed(1) : String(Math.floor(n)));
+  const each = tenths(100 / (share * 26));
+  await deck.getByRole('radio', { name: 'Top cut' }).click();
+  await expect(deck).toContainText('Dragapult makes the top cut');
+  // Each event's figures, by name: a copy at either is worth half what one at a lone event would be.
+  for (const name of ['Test Cup', 'Second Cup']) {
+    await expect(deck.locator('.dr-slip-row', { hasText: `Expected copies at ${name}` }).locator('b')).toHaveText(
+      tenths(share * 13)
+    );
+    await expect(
+      deck.locator('.dr-slip-row', { hasText: `Pays per copy at ${name}, estimated` }).locator('b')
+    ).toHaveText(each);
+  }
+  await deck.getByRole('button', { name: 'Place pick' }).click();
+  await expect(deck.getByText(`Pays about ${each} a copy at Test Cup, ${each} at Second Cup.`)).toBeVisible();
+  await deck.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.dr-row', { hasText: 'Dragapult' }).locator('.dr-held')).toHaveText(
+    `You, the top cut: pays about ${each} a copy at Test Cup, ${each} at Second Cup`
+  );
+
+  await page.getByRole('tab', { name: 'Cards' }).click();
+  await page.getByRole('button', { name: `Pick: ${PICK}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('90');
+  // A safe pick pays one figure, so the form shows one row for it, named as a deck pick's.
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'If right at both events' })).toContainText('99');
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'Pays at' })).toHaveCount(0);
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'If right at one event' })).toContainText('49');
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  // A safe pick pays one figure, so its receipt shows one, in the form's words.
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'If right at both events' })).toContainText('99');
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'Pays at' })).toHaveCount(0);
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'If right at one event' }).locator('b')).toHaveText('49');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+
+  await page.getByRole('tab', { name: 'My picks' }).click();
+  await expect(page.locator('tr', { hasText: 'Dragapult makes the top cut' }).locator('td').last()).toHaveText(
+    `about ${each} a copy`
+  );
+  await expect(page.locator('td', { hasText: PICK })).toContainText(
+    'If right at one event: 49. If right at both events: 99.'
+  );
+});
+
+test('on a weekend board, a card pick that pays a range at both events shows its range at one', async ({ page }) => {
+  const server = new Server();
+  server.state = weekend();
+  await open(page, server);
+  // A top cut card whose bonuses pay well past its least.
+  const sizes = cardSizes(weekend().event as never);
+  const card = cardList(BOOK).find(c => tierOf(c) === 'cut' && maxMultiplier(c, sizes) > 2 * cardOdds(c, sizes).hit)!;
+  await page.getByRole('tab', { name: 'Cards' }).click();
+  await page.getByRole('searchbox', { name: 'Find a card' }).fill(card.uid);
+  await page.getByRole('button', { name: `Pick: ${card.name} (${card.uid}) makes the top cut` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('90');
+  const figure = async (label: string) =>
+    Number((await dialog.locator('.dr-slip-row', { hasText: label }).locator('b').innerText()).replace(/,/g, ''));
+  const least = await figure('Pays at least at both events');
+  const most = await figure('Pays at most at both events');
+  const range = `${Math.floor(least / 2)}–${Math.floor(most / 2)}`;
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'If right at one event' }).locator('b')).toHaveText(range);
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Picked' })).toBeVisible();
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'Pays at least at both events' })).toContainText(
+    least.toLocaleString('en-US')
+  );
+  await expect(dialog.locator('.dr-slip-row', { hasText: 'If right at one event' }).locator('b')).toHaveText(range);
+});
+
+/** Picks from last weekend's board of two, Stuttgart and Sydney: a settled card pick, an open deck pick and a match. */
+function lastWeekend() {
+  const board = ['Stuttgart Regional Championships', 'Sydney Regional Championships'];
+  const card = {
+    id: 1,
+    slug: 'stuttgart-2027',
+    board,
+    card: 'MEG 114',
+    name: "Boss's Orders",
+    tier: 'cut',
+    stake: 50,
+    odds: { hit: 1.1, decks: [], finish: [] },
+    safe: true,
+    at: NOW,
+    result: 'won',
+    paid: 27,
+    outcome: { decks: 9, placement: 'finals', copies: 2 },
+    outcomes: [
+      { decks: 9, placement: 'finals', copies: 2 },
+      { decks: 0, placement: 'cut', copies: 0 }
+    ]
+  };
+  const pick = { outcome: 0, shares: 1, charge: 10, average: 55, at: NOW };
+  const deck = {
+    id: 1,
+    slug: 'stuttgart-2027',
+    board,
+    deck: 'Dragapult',
+    tier: 'cut',
+    stake: 10,
+    predicted: 0.1,
+    copies: [1.3, 1.3],
+    at: NOW
+  };
+  const match = {
+    ...pick,
+    id: 2,
+    slug: 'sydney-2027',
+    board: [board[1], board[0]],
+    market: 'match:1:301',
+    about: { kind: 'match', names: ['Ines Varga', 'Tobias Wren'], round: 1, table: 301 },
+    payout: 18
+  };
+  return { season: '2027', balance: 947, picks: [match], deckPicks: [deck], cardPicks: [card], house: [] };
+}
+
+for (const signedIn of [false, true]) {
+  test(`after the board moves on, My picks still names each pick's events and what it pays (${signedIn ? 'signed in' : 'signed out'})`, async ({
+    page
+  }) => {
+    const wallet = lastWeekend();
+    const server = new Server();
+    await server.serve(page, signedIn);
+    await page.route('**/api/draft/me', route => route.fulfill({ json: { wallet } }));
+    await page.addInitScript(
+      saved => localStorage.setItem('draft-season-v2', saved),
+      JSON.stringify({ rev: 1, wallet })
+    );
+    await page.goto('/tools/draft');
+    await page.getByRole('tab', { name: 'My picks' }).click();
+    await expect(
+      page.getByRole('cell', { name: `${PICK}: Stuttgart: 9 decks, best made the final; Sydney: no deck ran it` })
+    ).toBeVisible();
+    // Match and player picks name their event too, since both events can share a table.
+    await expect(page.getByRole('cell', { name: 'Sydney: Ines Varga wins table 301, round 1' })).toBeVisible();
+    await expect(page.locator('tr', { hasText: 'Dragapult makes the top cut' }).locator('td').last()).toHaveText(
+      'about 3.8 a copy'
+    );
+  });
+}
+
+test('signed out, a pick has no price-move limit, since a local pick moves no price', async ({ page }) => {
+  const server = new Server();
+  server.state = season({ round: 1, complete: true, markets: featured() });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await page.getByRole('button', { name: 'Pick: Ines Varga' }).click();
+  await page.getByRole('radio', { name: 'Top cut' }).click();
+  // Signed in, 300 on a 20% player would be past what one account may move it.
+  await page.getByRole('spinbutton', { name: 'Stake' }).fill('300');
+  await expect(page.getByText('Your picks can move a price')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Place pick' })).toBeEnabled();
+});
+
+test('on a weekend board, Cancel hands focus back to the pick on its own event when both share a table', async ({
+  page
+}) => {
+  const server = new Server();
+  const board = weekend();
+  const paired = { ...board.event, round: 1 };
+  server.state = {
+    ...board,
+    event: paired,
+    markets: [table],
+    more: [{ ...board.more[0], event: { ...board.more[0].event, round: 1 }, markets: [table] }]
+  };
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Matches' }).click();
+  const second = page
+    .getByRole('region', { name: 'Second Cup Matches' })
+    .getByRole('button', { name: /Ines Varga wins table 301$/ });
+  await second.click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(second).toBeFocused();
+});
+
+test('on a weekend board, an event without player picks yet says when they open', async ({ page }) => {
+  const server = new Server();
+  const board = weekend();
+  server.state = {
+    ...board,
+    event: { ...board.event, round: 1, complete: true },
+    markets: featured()
+  };
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  const second = page.getByRole('region', { name: 'Second Cup Players' });
+  await expect(second).toContainText('Player picks open when round 1 pairs.');
+  await expect(second.getByRole('table')).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Test Cup Regional Championships Players' }).getByRole('table')
+  ).toBeVisible();
+});
+
+test('a tab open across a new season shows its fresh wallet, and saves only to it', async ({ page }) => {
+  const server = await open(page);
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  await page.getByRole('button', { name: 'Place pick' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.dr-balance')).toHaveText('900 points');
+  const next = season();
+  await server.publish(page, { ...next, season: '2028', event: { ...next.event, slug: 'testcup-2028' } });
+  await expect(page.locator('.dr-balance')).toHaveText('1,000 points');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('draft-season-v2') ?? '{}') as unknown);
+  expect(saved).toMatchObject({ wallet: { season: '2028', balance: 1000, picks: [] } });
+});
+
+test('a failed account lookup keeps the wallet loading and asks again, rather than starting local play', async ({
+  page
+}) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.addInitScript(() => {
+    const wallet = { season: '2027', balance: 400, picks: [], deckPicks: [], cardPicks: [], house: [] };
+    localStorage.setItem('draft-season-v2', JSON.stringify({ rev: 1, wallet }));
+  });
+  let asks = 0;
+  await page.route('**/api/me', route => {
+    asks += 1;
+    return asks === 1
+      ? route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      : route.fulfill({ json: { user: { id: 'u1', handle: 'pat' }, providers: ['google'], clerkKey: CLERK } });
+  });
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({
+      json: { wallet: { season: '2027', balance: 1240, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    })
+  );
+  await page.goto('/tools/draft');
+  await expect(page.getByRole('heading', { name: 'Test Cup Regional Championships' })).toBeVisible();
+  await expect.poll(() => asks).toBe(1);
+  // Not this browser's local season.
+  await expect(page.locator('.dr-balance')).toHaveText('');
+  await page.clock.runFor(1000);
+  await expect(page.locator('.dr-balance')).toHaveText('1,240 points');
+  expect(asks).toBe(2);
+});
+
+test("signed in, the header waits for the server's season rather than showing this browser's", async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.addInitScript(() => {
+    const wallet = { season: '2027', balance: 400, picks: [], deckPicks: [], cardPicks: [], house: [] };
+    localStorage.setItem('draft-season-v2', JSON.stringify({ rev: 1, wallet }));
+  });
+  let answer = () => {};
+  const asked = new Promise<void>(resolve => {
+    answer = resolve;
+  });
+  await page.route('**/api/draft/me', async route => {
+    await asked;
+    await route.fulfill({
+      json: { wallet: { season: '2027', balance: 1240, picks: [], deckPicks: [], cardPicks: [], house: [] } }
+    });
+  });
+  await page.goto('/tools/draft');
+  await expect(page.getByRole('heading', { name: 'Test Cup Regional Championships' })).toBeVisible();
+  await expect(page.locator('.dr-balance')).toHaveText('');
+  answer();
+  await expect(page.locator('.dr-balance')).toHaveText('1,240 points');
+});
+
+test('an open leaderboard reads again when a pick settles', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  const wallet = { season: '2027', balance: 1000, picks: [], deckPicks: [], cardPicks: [], house: [] };
+  await page.route('**/api/draft/me', route => route.fulfill({ json: { wallet } }));
+  let points = 1000;
+  const at: string[] = [];
+  await page.route('**/api/draft/leaderboard**', route => {
+    at.push(new URL(route.request().url()).searchParams.get('at') ?? '');
+    return route.fulfill({ json: { ...LEADERS, top: [{ handle: 'pat', points, rank: 1 }], mine: null } });
+  });
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await expect(page.getByRole('row', { name: '1 pat 1,000' })).toBeVisible();
+  points = 1024;
+  const settled = { ...featured()[0], status: 'settled' as const, result: 0 };
+  await server.publish(page, season({ markets: [settled] }));
+  await expect(page.getByRole('row', { name: '1 pat 1,024' })).toBeVisible();
+  // The shared ranks are keyed on what the page saw settle, every part of it a value.
+  expect(at.at(-1)).toBe(`${SLUG}::0:1`);
+});
+
+test('a lists file that fails to load leaves a local card pick open, and the next read settles it', async ({
+  page
+}) => {
+  const server = new Server();
+  const done = season({ round: 18, complete: true });
+  server.state = { ...done, event: { ...done.event, finished: true, listed: ['day2', 't128', 'cut'] } };
+  const pick = {
+    id: 1,
+    slug: SLUG,
+    card: 'MEG 114',
+    name: "Boss's Orders",
+    tier: 'cut',
+    stake: 50,
+    odds: { hit: 1.1, decks: [], finish: [] },
+    safe: true,
+    at: NOW
+  };
+  await page.addInitScript(
+    saved => localStorage.setItem('draft-season-v2', saved),
+    JSON.stringify({
+      rev: 1,
+      wallet: { season: '2027', balance: 950, picks: [], deckPicks: [], cardPicks: [pick], house: [] }
+    })
+  );
+  const lists = {
+    cards: { 'MEG 114': { cut: { decks: 9, placement: 'finals', copies: 2 } } },
+    decks: { day2: {}, t128: {}, cut: {} },
+    coverage: { day2: 1, t128: 1, cut: 1 },
+    final: true
+  };
+  let reads = 0;
+  await page.route('**/live/v1/draft/lists/TC001.json', route => {
+    reads += 1;
+    return reads === 1 ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ json: lists });
+  });
+  await open(page, server);
+  await expect.poll(() => reads).toBe(1);
+  await page.getByRole('tab', { name: 'My picks' }).click();
+  // Still open, not refunded: the server settled from this file.
+  await expect(page.getByRole('heading', { name: 'Open' })).toBeVisible();
+  await expect(page.locator('.dr-balance')).toHaveText('950 points');
+  await page.clock.runFor(REFRESH_MS);
+  await expect(page.locator('.dr-balance')).toHaveText('1,005 points');
+  await expect(page.getByRole('heading', { name: 'Open' })).toHaveCount(0);
+});
+
+test('signed in, a pick open on an earlier board settles in the header on the next minute', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  const pick = {
+    id: 1,
+    slug: 'earlier-2027',
+    market: 'cut:ines varga|DE',
+    about: { kind: 'cut', names: ['Ines Varga'] },
+    outcome: 0,
+    shares: 1,
+    charge: 100,
+    payout: 324,
+    average: 30,
+    at: NOW
+  };
+  const pending = { season: '2027', balance: 811, picks: [pick], deckPicks: [], cardPicks: [], house: [] };
+  const settled = { ...pending, balance: 1135, picks: [{ ...pick, result: 'won' }] };
+  let reads = 0;
+  await page.route('**/api/draft/me', route => {
+    reads += 1;
+    return route.fulfill({ json: { wallet: reads === 1 ? pending : settled } });
+  });
+  await page.goto('/tools/draft');
+  await expect(page.locator('.dr-balance')).toHaveText('811 points');
+  // Nothing on this board changed; the server settled the earlier one.
+  await server.publish(page, server.state);
+  await expect(page.locator('.dr-balance')).toHaveText('1,135 points');
 });

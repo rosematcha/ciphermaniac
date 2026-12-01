@@ -8,22 +8,27 @@
 
 import {
   aboutOf,
+  boardNames,
   type CardPick,
+  type DeckInfo,
+  type DeckPick,
   houseOffered,
   type Market,
   newWallet,
   type Pick,
   type PickRefusal,
   quoteCard,
+  quoteDeck,
   quotePick,
-  type Wallet
+  type Wallet,
+  withFills
 } from '../../../shared/draft/book';
 import type { CardInfo } from '../../../shared/draft/cards';
-import type { EventState } from '../../../shared/draft/event';
+import type { EventState, ListTier } from '../../../shared/draft/event';
 import { isRecord } from '../../../shared/data/validate';
 
 /** Bump when the saved shape changes; an older save is dropped. */
-export const KEY = 'draft-season-v1';
+export const KEY = 'draft-season-v2';
 
 export interface Saved {
   /** Bumped on every write, so another tab's newer state is never overwritten by a stale one. */
@@ -38,12 +43,13 @@ function isWallet(value: unknown): value is Wallet {
     typeof value.balance === 'number' &&
     Number.isFinite(value.balance) &&
     Array.isArray(value.picks) &&
+    Array.isArray(value.deckPicks) &&
     Array.isArray(value.cardPicks) &&
     Array.isArray(value.house)
   );
 }
 
-export function load(): Saved | null {
+function load(): Saved | null {
   try {
     const raw = localStorage.getItem(KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
@@ -110,7 +116,8 @@ function exclusive<T>(fn: () => T): Promise<T> {
  * The local season's store. `run` applies a change to the newest state and
  * saves it under the lock; if the save fails in a browser that keeps saves,
  * nothing changes and `failed` comes back, so a receipt is never shown for
- * something another tab could later overwrite.
+ * something another tab could later overwrite. A tab still on an older season
+ * once another has saved the next one writes nothing, and fails the same way.
  */
 export function localSeason(season: string, show: (wallet: Wallet) => void) {
   const persisted = storageWorks();
@@ -128,9 +135,14 @@ export function localSeason(season: string, show: (wallet: Wallet) => void) {
   };
   window.addEventListener('storage', onStorage);
   return {
+    season,
     run: <T>(change: (wallet: Wallet) => { wallet: Wallet; result: T }, failed: T): Promise<T> =>
       exclusive(() => {
-        const applied = applyLatest(state, persisted ? load() : null, change);
+        const saved = persisted ? load() : null;
+        if (saved && saved.wallet.season !== season) {
+          return failed;
+        }
+        const applied = applyLatest(state, saved, change);
         if (applied.write && persisted && !save(applied.state)) {
           return failed;
         }
@@ -143,24 +155,32 @@ export function localSeason(season: string, show: (wallet: Wallet) => void) {
 }
 
 export type PlaceResult = { ok: true; pick: Pick } | { ok: false; reason: PickRefusal };
-export type CardPlaceResult = { ok: true; pick: CardPick } | { ok: false; reason: Exclude<PickRefusal, 'moved'> };
+export type DeckPlaceResult = { ok: true; pick: DeckPick } | { ok: false; reason: PickRefusal };
+export type CardPlaceResult = { ok: true; pick: CardPick } | { ok: false; reason: PickRefusal };
 
 const nextId = (items: readonly { id: number }[]) => Math.max(0, ...items.map(item => item.id)) + 1;
 
 export type Order = { market: string; outcome: number; stake: number; version: number };
+export type DeckOrder = { deck: string; tier: ListTier; stake: number };
 export type CardOrder = { card: string; stake: number; exact?: number };
 type Change<T> = { wallet: Wallet; result: T };
+/** The event a pick is on, and on a board its followed events. */
+export type On = { event: EventState; board?: readonly EventState[] };
 
-/** A local market pick: priced like a signed-in one, without moving the market. */
-export function localPick(w: Wallet, event: EventState, market: Market | undefined, order: Order): Change<PlaceResult> {
+/** A local market pick: priced like a signed-in one after the player's own picks on it, without moving the market. */
+export function localPick(w: Wallet, on: On, market: Market | undefined, order: Order): Change<PlaceResult> {
   const at = Date.now();
-  const quoted = quotePick({ event, now: at }, market, order, w.balance);
+  const { event } = on;
+  // A local pick moves no shared price, so it has no room to fit (book `moveRoom`); it does move its own.
+  const priced = market && withFills(market, w.picks, event.slug);
+  const quoted = quotePick({ ...on, now: at }, priced, order, { balance: w.balance, picks: null });
   if (!quoted.ok || !market) {
     return { wallet: w, result: { ok: false, reason: quoted.ok ? 'closed' : quoted.reason } };
   }
   const pick: Pick = {
     id: nextId(w.picks),
     slug: event.slug,
+    ...boardNames(event),
     market: market.id,
     about: aboutOf(market),
     ...quoted.filled,
@@ -169,13 +189,20 @@ export function localPick(w: Wallet, event: EventState, market: Market | undefin
   return { wallet: { ...w, balance: w.balance - pick.charge, picks: [...w.picks, pick] }, result: { ok: true, pick } };
 }
 
-export function localCard(
-  w: Wallet,
-  event: EventState,
-  card: CardInfo | undefined,
-  order: CardOrder
-): Change<CardPlaceResult> {
-  const quoted = quoteCard({ event, now: Date.now() }, card, order, w);
+export function localDeck(w: Wallet, on: On, deck: DeckInfo | undefined, order: DeckOrder): Change<DeckPlaceResult> {
+  const quoted = quoteDeck({ ...on, now: Date.now() }, deck, order, w);
+  if (!quoted.ok) {
+    return { wallet: w, result: quoted };
+  }
+  const pick: DeckPick = { ...quoted.pick, id: nextId(w.deckPicks) };
+  return {
+    wallet: { ...w, balance: w.balance - pick.stake, deckPicks: [...w.deckPicks, pick] },
+    result: { ok: true, pick }
+  };
+}
+
+export function localCard(w: Wallet, on: On, card: CardInfo | undefined, order: CardOrder): Change<CardPlaceResult> {
+  const quoted = quoteCard({ ...on, now: Date.now() }, card, order, w);
   if (!quoted.ok) {
     return { wallet: w, result: quoted };
   }
@@ -186,9 +213,10 @@ export function localCard(
   };
 }
 
-export function localHouse(w: Wallet, event: EventState, deck: Market | undefined, card: CardInfo): Change<boolean> {
-  if (!houseOffered(w, event, deck, Date.now())) {
+/** The house offer at the board's first event, `board` its followed events, that event first. */
+export function localHouse(w: Wallet, board: readonly EventState[], card: CardInfo): Change<boolean> {
+  if (!houseOffered(w, board)) {
     return { wallet: w, result: false };
   }
-  return { wallet: { ...w, house: [...w.house, { slug: event.slug, card: card.uid }] }, result: true };
+  return { wallet: { ...w, house: [...w.house, { slug: board[0].slug, card: card.uid }] }, result: true };
 }

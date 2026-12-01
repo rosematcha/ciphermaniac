@@ -3,35 +3,82 @@
  * @module src/pages/draft/view
  */
 
-import { CLOSED, type Gate, gate, type Market, type Pick, type Wallet } from '../../../shared/draft/book';
-import { type EventState, phaseAt, structureOf } from '../../../shared/draft/event';
+import {
+  boardCardGate,
+  CLOSED,
+  deckGate,
+  type Gate,
+  gate,
+  type Market,
+  type Pick,
+  type Wallet
+} from '../../../shared/draft/book';
+import { type EventState, type Phase, phaseAt, structureOf } from '../../../shared/draft/event';
 import { prices, shownPrice } from '../../../shared/draft/lmsr';
+import { shortName } from '../../../shared/live/eventName';
 
 const COUNT = new Intl.NumberFormat('en-US');
+
+/** Whether the season has come in: until it does, a board doesn't know if picks are open. */
+export const seasonIn = (store: { book: () => { parts: readonly unknown[] } }): boolean =>
+  store.book().parts.length > 0;
 
 export function points(n: number): string {
   return COUNT.format(n);
 }
 
+/** A figure that can be small, to a tenth under ten and whole above, rounded down; `<0.1` above zero. */
+export function tenths(n: number): string {
+  if (n > 0 && n < 0.1) {
+    return '<0.1';
+  }
+  return n < 10 ? (Math.floor(n * 10) / 10).toFixed(1) : points(Math.floor(n));
+}
+
+/** Figures at each board event, the first with its unit; on a board, each named by its event (`names`, the first event's first). */
+function atEach(figures: readonly string[], unit: string, names: readonly string[]): string {
+  const at = (i: number) => (figures.length > 1 ? ` at ${shortName(names[i] ?? '')}` : '');
+  return figures.map((figure, i) => `${figure}${i === 0 ? unit : ''}${at(i)}`).join(', ');
+}
+
+/** About what a deck pick pays a copy at each board event (book `perCopy`): `about 1.2 a copy`. */
+export const perCopyText = (rates: readonly number[], names: readonly string[]): string =>
+  `about ${atEach(rates.map(tenths), ' a copy', names)}`;
+
+/** The lists a settled deck pick counted at each board event: `90 copies`. */
+export const copiesText = (made: readonly number[], names: readonly string[]): string =>
+  atEach(made.map(points), made[0] === 1 ? ' copy' : ' copies', names);
+
+/** How often a card is played, as a whole percent, `<1%` below one. */
+export function playRate(play: number): string {
+  return play < 0.01 ? '<1%' : `${Math.round(play * 100)}%`;
+}
+
 const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+
+/** When an event starts; the date keeps to one line, so a narrow head breaks before it rather than inside it. */
+const starts = (day: string) => `Starts ${DAY.format(new Date(`${day}T00:00:00Z`)).replaceAll(' ', '\u00a0')}`;
+
+/** A top cut round's phase, once it's paired; any later is complete. */
+const STAGE_PHASE: Partial<Record<Phase, string>> = { paired: 'paired', playing: 'in play' };
 
 /** Where the event stands, in one line. */
 export function eventStatus(event: EventState | null, firstDay: string | undefined, now: number): string {
   if (!event) {
-    return firstDay ? `Starts ${DAY.format(new Date(`${firstDay}T00:00:00Z`))}` : '';
+    return firstDay ? starts(firstDay) : '';
   }
   const phase = phaseAt(event, now);
   const { day1, swiss } = structureOf(event);
   const { round } = event;
   const day = round <= day1 ? `Day 1, round ${round} of ${day1}` : `Day 2, round ${round} of ${swiss}`;
   if (phase === 'pre') {
-    return `Starts ${DAY.format(new Date(`${event.firstDay}T00:00:00Z`))}`;
+    return starts(event.firstDay);
   }
   if (phase === 'done') {
     return 'Final complete';
   }
   if (event.stage) {
-    return `${event.stage} ${phase === 'playing' ? 'in play' : 'paired'}`;
+    return `${event.stage} ${STAGE_PHASE[phase] ?? 'complete'}`;
   }
   if (phase === 'overnight') {
     return 'Day 1 complete';
@@ -41,6 +88,17 @@ export function eventStatus(event: EventState | null, firstDay: string | undefin
   }
   return phase === 'playing' ? `${day} in play` : `${day} complete`;
 }
+
+/** The events a board's deck and card picks are on: its first event and the rest of its weekend. */
+export const boardEvents = (event: EventState | null): number => 1 + (event?.with?.length ?? 0);
+
+/**
+ * A pick control's `data-pick` key, `{event}:{market}:{outcome}`, by event
+ * too since two events on a board can share a table; without an outcome, the
+ * start every outcome's key shares.
+ */
+export const pickKey = (event: EventState | null, market: string, outcome?: number): string =>
+  `${event?.slug ?? ''}:${market}:${outcome ?? ''}`;
 
 /** Why a pick wasn't saved: the server failed a signed-in one, this browser's storage a local one. */
 export function unsavedText(signedIn: boolean): string {
@@ -55,14 +113,22 @@ export function gateOf(store: { book: () => { event: EventState | null }; now: (
   return event && market ? gate(event, market, store.now()) : CLOSED;
 }
 
+/** Whether deck picks are open: until round 1 pairs at any of the board's events. */
+export const deckGateOf = (store: { book: () => { events: readonly EventState[] } }): Gate =>
+  deckGate(store.book().events);
+
+/** Whether card picks are open: until round 1 starts at any of the board's events. */
+export function cardGateOf(store: {
+  book: () => { event: EventState | null; events: readonly EventState[] };
+  now: () => number;
+}): Gate {
+  const { event, events } = store.book();
+  return event ? boardCardGate(events, store.now()) : CLOSED;
+}
+
 /** The market's current chances, as the whole numbers the board shows. */
 export function shownPrices(market: Market): number[] {
   return prices(market.q, market.b).map(shownPrice);
-}
-
-/** Points the price moved since the market opened. */
-export function changeSinceOpen(market: Market, outcome: number): number {
-  return shownPrices(market)[outcome] - prices(market.q0, market.b).map(shownPrice)[outcome];
 }
 
 export function picksOn(wallet: Wallet, slug: string, market: string, outcome?: number): Pick[] {
@@ -101,11 +167,6 @@ export function cardOpeningStake(balance: number, room: number, least: number): 
   const opening = openingStake(balance, room);
   const gaining = Math.max(opening, leastGaining(least));
   return gaining <= Math.min(balance, room) ? gaining : opening;
-}
-
-/** The change since opening, blank while it hasn't moved. */
-export function change(n: number): string {
-  return n === 0 ? '' : signed(n);
 }
 
 export function signed(n: number): string {

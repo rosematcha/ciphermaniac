@@ -1,10 +1,14 @@
 /**
- * How the house prices a featured player: their chance of day 2 and of the
- * top 8, from their season record before the event and from their points once
- * it starts. Their skill is unknown, so the house weighs a spread of guesses
+ * How the house prices a featured player: their chance of day 2, of the top
+ * 128 and of the cut of 13, from their season record before the event and from
+ * their points once it starts. Their skill is unknown, so the house weighs a spread of guesses
  * (the field's spread of skill, fit to the players index) by how well each
- * explains the record. A short record barely moves the guess off the field, so
- * a player with two events is priced much like anyone.
+ * explains the record: how often they made day 2, and how often a day 2 became
+ * a top cut, which the house reads as making the cut of 13 (the index counts
+ * top cuts, most of them of 16, and has no top 128 finishes, so the top 128
+ * comes from the same guesses with no record of its own). A short record
+ * barely moves the guess off the field, so a player with two events is priced
+ * much like anyone.
  *
  * Swiss pairs players on the same points, so a strong player's later rounds
  * are against strong players. The house models the field round by round: for
@@ -31,13 +35,15 @@ export interface Standing {
 
 export interface Chances {
   day2: number;
-  top8: number;
+  t128: number;
+  cut: number;
 }
 
 /** How far apart players are: strength is e to a normal draw with this spread, fit to the players index. */
 export const SKILL_SPREAD = 0.45;
 export const TIE_RATE = 0.04;
-const TOP8 = 8;
+/** The seats each finish holds: the top 128, and the cut of 13 (3 byes, then 4 to 8 play 9 to 13). */
+const SEATS = { t128: 128, cut: 13 };
 const START: Standing = { points: 0, played: 0 };
 
 /** Guesses at a player's skill on the field's normal spread, and how common each is. */
@@ -61,15 +67,22 @@ function playRound(dist: readonly number[], winAt: readonly number[]): number[] 
 /** Day 1 over: only players on the day 2 line play on. */
 const cutAt = (dist: readonly number[], line: number) => dist.map((p, pts) => (pts >= line ? p : 0));
 
-/** Each guess's chance of winning at every points total, against the field's players on that total. */
+/** `BEATS[g][o]`: guess g's chance against guess o, worked out once. */
+const BEATS = GUESSES.map(g => GUESSES.map(o => beats(g.z, o.z)));
+
+/**
+ * Each guess's chance of winning at every points total, against the field's
+ * players on that total. Who is on each total is worked out once for every
+ * guess, which keeps building a model to about a millisecond.
+ */
 function winsAgainst(field: readonly number[][]): number[][] {
   const longest = Math.max(...field.map(d => d.length));
-  return GUESSES.map(g =>
-    Array.from({ length: longest }, (_, pts) => {
-      const on = GUESSES.map((o, j) => o.weight * (field[j][pts] ?? 0));
-      const total = on.reduce((sum, n) => sum + n, 0);
-      return total > 0 ? GUESSES.reduce((sum, o, j) => sum + on[j] * beats(g.z, o.z), 0) / total : beats(g.z, 0);
-    })
+  const on = Array.from({ length: longest }, (_, pts) => GUESSES.map((o, j) => o.weight * (field[j][pts] ?? 0)));
+  const totals = on.map(row => row.reduce((sum, n) => sum + n, 0));
+  return GUESSES.map((g, i) =>
+    on.map((row, pts) =>
+      totals[pts] > 0 ? row.reduce((sum, n, j) => sum + n * BEATS[i][j], 0) / totals[pts] : beats(g.z, 0)
+    )
   );
 }
 
@@ -79,21 +92,21 @@ interface Model {
   spread: number[][][];
   /** `wins[r][g]`: their chance at each total in round r + 1. */
   wins: number[][][];
-  /** The chance a final points total makes the top 8. */
-  cut: number[];
+  /** The chance a final points total finishes in the top 128, and in the cut. */
+  places: { t128: number[]; cut: number[] };
   opening: { day2: number; convert: number }[];
   worked: Map<string, Chances>;
 }
 
-/** The chance a final points total makes the top 8: the seats left after everyone the field puts above it. */
-function cutChances(finals: readonly number[][], field: number): number[] {
+/** The chance a final points total finishes in the top `seats`: the seats left after everyone the field puts above it. */
+function cutChances(finals: readonly number[][], field: number, seats: number): number[] {
   const total = GUESSES.reduce((sum, g) => sum + g.weight, 0);
   const at = finals[0].map((_, pts) =>
     GUESSES.reduce((sum, g, j) => sum + (g.weight * field * (finals[j][pts] ?? 0)) / total, 0)
   );
   return at.map((n, pts) => {
     const above = at.slice(pts + 1).reduce((sum, m) => sum + m, 0);
-    return n > 0 ? Math.min(1, Math.max(0, (TOP8 - above) / n)) : 0;
+    return n > 0 ? Math.min(1, Math.max(0, (seats - above) / n)) : 0;
   });
 }
 
@@ -109,18 +122,21 @@ function buildModel(structure: Structure): Model {
     structure,
     spread,
     wins,
-    cut: cutChances(spread[structure.swiss], structure.field),
+    places: {
+      t128: cutChances(spread[structure.swiss], structure.field, SEATS.t128),
+      cut: cutChances(spread[structure.swiss], structure.field, SEATS.cut)
+    },
     opening: [],
     worked: new Map()
   };
   model.opening = GUESSES.map((_, g) => {
     const open = chancesAt(model, g, START);
-    return { day2: open.day2, convert: open.top8 / open.day2 };
+    return { day2: open.day2, convert: open.cut / open.day2 };
   });
   return model;
 }
 
-/** A guess's chances of day 2 and the top 8 from where a player stands. */
+/** A guess's chances of day 2, the top 128 and the cut from where a player stands. */
 function workOut(model: Model, g: number, now: Standing): Chances {
   const { day1, line, swiss } = model.structure;
   let dist: number[] = Array.from({ length: now.points + 1 }, (_, i) => (i === now.points ? 1 : 0));
@@ -132,7 +148,8 @@ function workOut(model: Model, g: number, now: Standing): Chances {
     }
     dist = playRound(dist, model.wins[r][g]);
   }
-  return { day2, top8: dist.reduce((sum, p, pts) => sum + p * (model.cut[pts] ?? 0), 0) };
+  const reach = (chances: readonly number[]) => dist.reduce((sum, p, pts) => sum + p * (chances[pts] ?? 0), 0);
+  return { day2, t128: reach(model.places.t128), cut: reach(model.places.cut) };
 }
 
 /** The same, kept: every player shares the few hundred places a guess can stand. */
@@ -184,20 +201,21 @@ export function weigh(season: Season, now: Standing, structure: Structure): numb
   return raw.map(w => w / total);
 }
 
-/** A player's chances of day 2 and of the top 8, from their season and where they stand now. */
+/** A player's chances of day 2, the top 128 and the cut, from their season and where they stand now. */
 export function chancesOf(season: Season, structure: Structure, now: Standing = START): Chances {
   const model = modelFor(structure);
   const weights = weigh(season, now, structure);
   return GUESSES.reduce(
     (sum, _, g) => {
       const at = chancesAt(model, g, now);
-      return { day2: sum.day2 + weights[g] * at.day2, top8: sum.top8 + weights[g] * at.top8 };
+      const w = weights[g];
+      return { day2: sum.day2 + w * at.day2, t128: sum.t128 + w * at.t128, cut: sum.cut + w * at.cut };
     },
-    { day2: 0, top8: 0 }
+    { day2: 0, t128: 0, cut: 0 }
   );
 }
 
 /** The chance one player wins a decided game against another, from how much each one's guesses are worth. */
 export function winChance(a: readonly number[], b: readonly number[]): number {
-  return GUESSES.reduce((sum, g, i) => sum + a[i] * GUESSES.reduce((at, o, j) => at + b[j] * beats(g.z, o.z), 0), 0);
+  return GUESSES.reduce((sum, _, i) => sum + a[i] * GUESSES.reduce((at, __, j) => at + b[j] * BEATS[i][j], 0), 0);
 }

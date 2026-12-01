@@ -60,20 +60,25 @@ CREATE TABLE IF NOT EXISTS draft_markets (
 );
 
 -- A season's wallet. `riding` is the stake on open picks, so balance plus
--- riding is what the leaderboard ranks.
+-- riding is what the leaderboard ranks. `weekend` is the latest weekend
+-- (shared/live/draftDay weekendOf) the season has a pick on, and `week` its
+-- net there: what its settled picks paid less their stakes.
 CREATE TABLE IF NOT EXISTS draft_wallets (
   season TEXT NOT NULL,
   account TEXT NOT NULL,
   balance INTEGER NOT NULL,
   riding INTEGER NOT NULL DEFAULT 0,
+  weekend TEXT NOT NULL DEFAULT '',
+  week INTEGER NOT NULL DEFAULT 0,
   token TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (season, account)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS draft_wallets_rank ON draft_wallets (season, balance + riding);
 
--- Every pick: `kind` is market, card or house, `market` the market ID, the
--- card's set and number, or 'house'. `body` is the shared Pick, CardPick or
--- HousePick; `paid` and `result` are set once, by the step whose `token` they carry.
+-- Every pick: `kind` is market, deck, card or house, `market` the market ID,
+-- the deck pick's tier and deck, the card's set and number, or 'house'. `body`
+-- is the shared Pick, DeckPick, CardPick or HousePick; `paid` and `result` are
+-- set once, by the step whose `token` they carry.
 CREATE TABLE IF NOT EXISTS draft_picks (
   id INTEGER PRIMARY KEY,
   season TEXT NOT NULL,

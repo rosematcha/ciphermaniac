@@ -66,8 +66,8 @@ test('a stake too small to buy a hundredth of a share gets no quote', () => {
 test('the house worst case is 100 · b · ln(1 / p0)', () => {
   assert.equal(Math.round(worstCase(20, 0.02)), 7824);
   assert.equal(Math.round(worstCase(5, 0.1)), 1151);
-  // The deck market's, at its depth and floor.
-  assert.equal(Math.round(worstCase(LIQUIDITY.deck.b, LIQUIDITY.deck.floor)), 39120);
+  // A player market's, at its depth and floor.
+  assert.equal(Math.round(worstCase(LIQUIDITY.cut.b, LIQUIDITY.cut.floor)), 5260);
 });
 
 test('large share counts do not overflow', () => {

@@ -20,8 +20,8 @@ interface SheetProps {
   /** Hands focus back to what opened it, on close. */
   back: () => void;
   onClose: () => void;
-  /** The field to focus on desktop (on a phone that would raise the keyboard, so the dialog takes focus instead). */
-  field: () => HTMLElement | undefined;
+  /** The field to focus on desktop (on a phone that would raise the keyboard, so the dialog takes focus instead); the dialog without one. */
+  field?: () => HTMLElement | undefined;
   children: JSX.Element;
 }
 
@@ -44,7 +44,7 @@ export function Sheet(props: SheetProps) {
     document.documentElement.classList.add('dr-sheet-open');
     document.getElementById('root')?.setAttribute('inert', '');
     document.addEventListener('keydown', onKey);
-    queueMicrotask(() => (window.matchMedia(PHONE_QUERY).matches ? root : props.field())?.focus());
+    queueMicrotask(() => (window.matchMedia(PHONE_QUERY).matches ? root : (props.field?.() ?? root))?.focus());
   });
   onCleanup(() => {
     document.documentElement.classList.remove('dr-sheet-open');
