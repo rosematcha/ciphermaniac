@@ -3,7 +3,7 @@ import { type About, aboutOf, type Gate, type MarketKind } from '../../../shared
 import { quote, type Quote } from '../../../shared/draft/lmsr';
 import { PHONE_QUERY, returnFocus } from './Sheet';
 import type { DraftStore } from './store';
-import { gateOf, openingStake, points, quickStakes } from './view';
+import { gateOf, openingStake, points, quickStakes, unsavedText } from './view';
 
 export interface Selection {
   market: string;
@@ -253,7 +253,7 @@ export function Slip(props: { store: DraftStore; selection: Selection; onClose: 
     }
     const problems: Partial<Record<typeof result.reason, string>> = {
       funds: `You have ${points(props.store.book().wallet.balance)} points.`,
-      unsaved: "This browser couldn't save the pick, so nothing was charged. Try again."
+      unsaved: unsavedText(props.store.signedIn())
     };
     setProblem(problems[result.reason] ?? '');
   };

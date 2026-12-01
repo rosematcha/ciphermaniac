@@ -133,7 +133,7 @@ test('a callback without the state this browser was given signs no one in and as
   for (const [why, attempt] of Object.entries(tries)) {
     const { result, asked } = await asProvider(GOOGLE, () => attempt);
     assert.equal(result.status, 302, why);
-    assert.equal(result.headers.get('location'), '/settings?signin=failed', why);
+    assert.equal(result.headers.get('location'), '/tools/draft?signin=failed', why);
     assert.match(setCookie(result, 'cm_oauth'), /Max-Age=0/u, why);
     assert.deepEqual(asked, [], why);
   }
@@ -144,11 +144,11 @@ test('a provider that fails the exchange signs no one in', async () => {
   for (const fails of ['token', 'profile', 'no-token'] as const) {
     const { state, cookie } = await start('google');
     const { result } = await asProvider(GOOGLE, () => returnFrom('google', state, cookie), fails);
-    assert.equal(result.headers.get('location'), '/settings?signin=failed', fails);
+    assert.equal(result.headers.get('location'), '/tools/draft?signin=failed', fails);
   }
   const { state, cookie } = await start('google');
   const { result } = await asProvider({ ...GOOGLE, sub: '' }, () => returnFrom('google', state, cookie));
-  assert.equal(result.headers.get('location'), '/settings?signin=failed', 'no account ID');
+  assert.equal(result.headers.get('location'), '/tools/draft?signin=failed', 'no account ID');
   assert.equal(count('pending_signups') + count('users'), 0);
 });
 
@@ -322,5 +322,5 @@ test('linking adds a provider to the signed-in account, and asks for a sign-in f
   const someoneElse = await devSignIn('sam');
   const again = await start('google', '/settings', someoneElse);
   const taken = await asProvider(GOOGLE, () => returnFrom('google', again.state, `${again.cookie}; ${someoneElse}`));
-  assert.equal(taken.result.headers.get('location'), '/settings?link=used');
+  assert.equal(taken.result.headers.get('location'), '/tools/draft?link=used');
 });

@@ -26,9 +26,10 @@ import type { LiveEvent } from '../../../shared/live/types';
 import {
   fetchBook,
   fetchLists,
+  fetchMe,
   fetchMine,
   fetchPublished,
-  fetchSignedIn,
+  type Me,
   type Posted,
   postPick,
   type Published
@@ -91,7 +92,8 @@ export function createDraftStore() {
   const [cards, setCards] = createSignal<CardInfo[]>([]);
   const [wallet, setWallet] = createSignal<Wallet>(load()?.wallet ?? newWallet(''));
   const [now, setNow] = createSignal(Date.now());
-  const [signedIn, setSignedIn] = createSignal(false);
+  const [me, setMe] = createSignal<Me | null>(null);
+  const signedIn = () => Boolean(me()?.handle);
   let local: ReturnType<typeof localSeason> | null = null;
 
   const book: Accessor<Book> = createMemo(() => ({
@@ -135,7 +137,7 @@ export function createDraftStore() {
 
   /** Signed in or local is settled once, before the first read of the season. */
   const start = async () => {
-    setSignedIn(await fetchSignedIn());
+    setMe(await fetchMe());
     await refresh();
   };
   onMount(() => {
@@ -175,7 +177,7 @@ export function createDraftStore() {
     return answer;
   };
 
-  return { book, now, signedIn, ...actions({ book, signedIn, local: () => local, send }) };
+  return { book, now, me, signedIn, ...actions({ book, signedIn, local: () => local, send }) };
 }
 
 interface Actions {

@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, on, onMount, Show, Switch } from 'solid-js';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { latestMatches } from '../../shared/draft/book';
+import { Leaderboard, SignInDialog, signInFailure, signInTab } from './draft/Account';
 import { DecksBoard } from './draft/Boards';
 import { CardsBoard } from './draft/CardsBoard';
 import { CardSlip } from './draft/CardSlip';
@@ -11,12 +12,13 @@ import type { Selection } from './draft/Slip';
 import { createDraftStore } from './draft/store';
 import '../styles/pages/draft.css';
 
-type Tab = 'decks' | 'cards' | 'players' | 'matches' | 'mine';
+type Tab = 'decks' | 'cards' | 'players' | 'matches' | 'mine' | 'leaders';
 
 const DECKS = { value: 'decks' as const, label: 'Decks' };
 const CARDS = { value: 'cards' as const, label: 'Cards' };
 const PLAYERS = { value: 'players' as const, label: 'Players' };
 const MINE = { value: 'mine' as const, label: 'My picks' };
+const LEADERS = { value: 'leaders' as const, label: 'Leaderboard' };
 
 /**
  * Draft (/tools/draft): a fantasy take on live events with play money. Pick
@@ -27,8 +29,11 @@ const MINE = { value: 'mine' as const, label: 'My picks' };
  */
 export function DraftPage() {
   const store = createDraftStore();
-  const [tab, setTab] = createSignal<Tab>('decks');
+  const [tab, setTab] = createSignal<Tab>(signInTab() ?? 'decks');
   const [selection, setSelection] = createSignal<Selection | null>(null);
+  // The control that opened sign-in, which takes focus back when it closes.
+  const [signingIn, setSigningIn] = createSignal<HTMLElement | null>(null);
+  const failure = signInFailure();
   // A memo, so the tab options are rebuilt only when Matches unlocks, and the focused tab outlasts other updates.
   const hasMatches = createMemo(() => latestMatches(store.book().markets).length > 0);
 
@@ -52,7 +57,8 @@ export function DraftPage() {
     CARDS,
     PLAYERS,
     { value: 'matches' as const, label: 'Matches', locked: hasMatches() ? undefined : 'Opens when a round pairs' },
-    MINE
+    MINE,
+    LEADERS
   ]);
   // A pick opens under its row, so another tab drops it.
   const selectTab = (next: Tab) => {
@@ -74,6 +80,11 @@ export function DraftPage() {
   return (
     <>
       <DraftHeader store={store} quiet={selection() !== null} />
+      <Show when={failure}>
+        <p class='dr-narrow dr-error' role='alert'>
+          {failure}
+        </p>
+      </Show>
       <div class='dr-tabs dr-narrow'>
         <Tabs id='draft-tabs' options={options()} selected={tab()} onSelect={selectTab} ariaLabel='Draft' />
       </div>
@@ -92,10 +103,21 @@ export function DraftPage() {
             <MatchesBoard {...board} selected={selection()} />
           </Match>
           <Match when={tab() === 'mine'}>
-            <MyPicks store={store} />
+            <MyPicks store={store} onSignIn={setSigningIn} />
+          </Match>
+          <Match when={tab() === 'leaders'}>
+            <Leaderboard store={store} onSignIn={setSigningIn} />
           </Match>
         </Switch>
       </TabPanel>
+      {/* Keyed, so the opener outlives the dialog's close and takes focus back. */}
+      <Show when={signingIn()} keyed>
+        {opener => (
+          <Show when={store.me()}>
+            {me => <SignInDialog me={me()} tab={tab()} opener={opener} onClose={() => setSigningIn(null)} />}
+          </Show>
+        )}
+      </Show>
       <Show when={cardPick()} keyed>
         {card => <CardSlip store={store} card={card} onClose={() => setSelection(null)} />}
       </Show>

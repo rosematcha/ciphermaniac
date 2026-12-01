@@ -4,6 +4,8 @@
  * 100), and the caller's own place when signed in. Players appear by their
  * username. Reading it first takes the house's step on the current event, so
  * the board includes everything settled so far. `?season=` reads another one.
+ * Answers `{ season, players, top, mine }`: `players` counts every ranked
+ * season, and `mine` carries the caller's username for their own row.
  */
 
 import { jsonError, jsonResponse, PRIVATE } from '../../lib/api/responses.js';
@@ -44,7 +46,7 @@ export async function onRequestGet({ request, env }: DraftContext): Promise<Resp
   }
   const season = url.searchParams.get('season') ?? seasonOf(event?.slug ?? '');
   const user = await signedIn(env, request);
-  const { top, mine } = await readLeaders(ready.db, season, limitOf(url), user?.id ?? null);
+  const { top, mine, players } = await readLeaders(ready.db, season, limitOf(url), user?.id ?? null);
   const names = await handles(
     env.TOURNAMENT_DB,
     top.map(row => row.account)
@@ -55,5 +57,6 @@ export async function onRequestGet({ request, env }: DraftContext): Promise<Resp
     points: row.points,
     rank: 1 + top.filter(other => other.points > row.points).length
   }));
-  return jsonResponse({ season, top: rows, mine: mine ? { points: mine.points, rank: mine.rank } : null }, PRIVATE);
+  const own = mine && user ? { handle: user.handle, points: mine.points, rank: mine.rank } : null;
+  return jsonResponse({ season, players, top: rows, mine: own }, PRIVATE);
 }

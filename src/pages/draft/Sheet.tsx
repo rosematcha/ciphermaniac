@@ -13,8 +13,12 @@ export function returnFocus(pickKey: string): void {
 }
 
 interface SheetProps {
-  /** The `data-pick` key of the tile that opened it, to hand focus back to on close. */
-  pickKey: string;
+  /** The dialog's name for screen readers. */
+  label: string;
+  /** Another class beside `dr-dialog`, for a dialog laid out its own way. */
+  class?: string;
+  /** Hands focus back to what opened it, on close. */
+  back: () => void;
   onClose: () => void;
   /** The field to focus on desktop (on a phone that would raise the keyboard, so the dialog takes focus instead). */
   field: () => HTMLElement | undefined;
@@ -22,10 +26,10 @@ interface SheetProps {
 }
 
 /**
- * The card pick's frame: a centered dialog on desktop and a bottom sheet on
- * phones, in its own layer over an inert page with a dimmed backdrop that
- * closes it. Tab stays inside, Escape closes it, and focus goes back to the
- * tile that opened it.
+ * The frame of the card pick and of sign-in: a centered dialog on desktop and
+ * a bottom sheet on phones, in its own layer over an inert page with a dimmed
+ * backdrop that closes it. Tab stays inside, Escape closes it, and focus goes
+ * back to what opened it.
  */
 export function Sheet(props: SheetProps) {
   let root: HTMLDivElement | undefined;
@@ -46,13 +50,20 @@ export function Sheet(props: SheetProps) {
     document.documentElement.classList.remove('dr-sheet-open');
     document.getElementById('root')?.removeAttribute('inert');
     document.removeEventListener('keydown', onKey);
-    returnFocus(props.pickKey);
+    props.back();
   });
 
   return (
     <Portal>
       <div class='dr-scrim' aria-hidden='true' onClick={() => props.onClose()} />
-      <div ref={root} tabindex='-1' class='dr-dialog' role='dialog' aria-modal='true' aria-label='Your pick'>
+      <div
+        ref={root}
+        tabindex='-1'
+        class={`dr-dialog ${props.class ?? ''}`}
+        role='dialog'
+        aria-modal='true'
+        aria-label={props.label}
+      >
         {props.children}
       </div>
     </Portal>

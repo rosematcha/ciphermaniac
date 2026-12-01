@@ -5,6 +5,8 @@ export const SESSION_COOKIE = 'cm_session';
 export const OAUTH_COOKIE = 'cm_oauth';
 /** A sign-up waiting on its age check (see signup.ts). */
 export const SIGNUP_COOKIE = 'cm_signup';
+/** Where a sign-in that didn't go through lands, with `?signin=` or `?link=` saying why: Draft is this site's only sign-in. */
+export const SIGN_IN_FAILED = '/tools/draft';
 
 export function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get('Cookie') ?? '';

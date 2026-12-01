@@ -1,8 +1,9 @@
 // Copied from ciphermaniac-events functions/lib/accounts/setup.ts at 4daa14fc613b4da5117d1b59a2d4638c743e79bf.
 /**
  * An account's username and name, as the age check asks a new account for
- * them and /api/me/setup asks once of an account made before. Every part may
- * be left out: nothing makes anyone finish their account.
+ * them (the events site's /api/me/setup also asks once of an account made
+ * before). Every part may be left out: nothing makes anyone finish their
+ * account.
  */
 
 import { handleProblem, normalizeHandle } from '../../../shared/accounts/handle.js';
@@ -11,9 +12,6 @@ import { NAME_MAX } from '../../../shared/tournament/profile.js';
 import type { AccountSetup } from '../auth/session.js';
 import type { D1Like } from '../types.js';
 import { handleFreeSql } from './handleSql.js';
-
-/** A random first username (`randomHandle`). Checked here, not in SQL: D1 refuses a GLOB this long. */
-const RANDOM_HANDLE = /^player-[a-z0-9]{8}$/;
 
 /** The text in `value`, trimmed; null when it is none. */
 function text(value: unknown): string | null {
@@ -44,13 +42,4 @@ export async function handleFree(db: D1Like, handle: string, self: string | null
     .bind(handle, self, now)
     .first<{ free: number }>();
   return row?.free === 1;
-}
-
-/** Whether to offer the account its username and name: it still has the random one, and was never offered. */
-export async function offerSetup(db: D1Like, userId: string): Promise<boolean> {
-  const row = await db
-    .prepare('SELECT handle FROM users WHERE id = ? AND setup_offered_at IS NULL')
-    .bind(userId)
-    .first<{ handle: string }>();
-  return RANDOM_HANDLE.test(row?.handle ?? '');
 }

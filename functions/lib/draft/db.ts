@@ -306,8 +306,8 @@ export async function readLeaders(
   season: string,
   limit: number,
   account: string | null
-): Promise<{ top: Ranked[]; mine: (Ranked & { rank: number }) | null }> {
-  const [top, mine] = await db.batch([
+): Promise<{ top: Ranked[]; mine: (Ranked & { rank: number }) | null; players: number }> {
+  const [top, mine, count] = await db.batch([
     db
       .prepare(
         'SELECT account, balance + riding AS points FROM draft_wallets WHERE season = ? ORDER BY points DESC, account LIMIT ?'
@@ -318,10 +318,12 @@ export async function readLeaders(
         'SELECT account, balance + riding AS points, 1 + (SELECT COUNT(*) FROM draft_wallets w WHERE w.season = m.season ' +
           'AND w.balance + w.riding > m.balance + m.riding) AS rank FROM draft_wallets m WHERE season = ? AND account = ?'
       )
-      .bind(season, account ?? '')
+      .bind(season, account ?? ''),
+    db.prepare('SELECT COUNT(*) AS players FROM draft_wallets WHERE season = ?').bind(season)
   ]);
   return {
     top: (top.results ?? []) as Ranked[],
-    mine: ((mine.results ?? [])[0] ?? null) as (Ranked & { rank: number }) | null
+    mine: ((mine.results ?? [])[0] ?? null) as (Ranked & { rank: number }) | null,
+    players: ((count.results ?? [])[0] as { players: number } | undefined)?.players ?? 0
   };
 }

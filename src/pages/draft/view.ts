@@ -42,6 +42,13 @@ export function eventStatus(event: EventState | null, firstDay: string | undefin
   return phase === 'playing' ? `${day} in play` : `${day} complete`;
 }
 
+/** Why a pick wasn't saved: the server failed a signed-in one, this browser's storage a local one. */
+export function unsavedText(signedIn: boolean): string {
+  return signedIn
+    ? "The pick didn't go through, so nothing was charged. Try again."
+    : "This browser couldn't save the pick, so nothing was charged. Try again.";
+}
+
 /** Whether a market takes picks now; nothing does without an event. */
 export function gateOf(store: { book: () => { event: EventState | null }; now: () => number }, market?: Market): Gate {
   const { event } = store.book();

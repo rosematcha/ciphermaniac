@@ -21,6 +21,8 @@ const BOOK = JSON.parse(
 const NOW = Date.parse('2026-12-05T16:00:00Z');
 const REFRESH_MS = 60_000;
 const SLUG = 'testcup-2027';
+/** A publishable key naming a made-up Clerk instance, so the password option shows; nothing loads Clerk here. */
+const CLERK = `pk_test_${Buffer.from('clerk.example.test$').toString('base64')}`;
 
 const PLAYERS = [
   ['Ines Varga', 'DE'],
@@ -84,7 +86,9 @@ class Server {
   async serve(page: Page, signedIn = false) {
     await page.clock.install({ time: NOW });
     await page.route('**/api/me', route =>
-      route.fulfill({ json: { user: signedIn ? { id: 'u1', handle: 'pat' } : null, providers: [], clerkKey: null } })
+      route.fulfill({
+        json: { user: signedIn ? { id: 'u1', handle: 'pat' } : null, providers: ['google', 'discord'], clerkKey: CLERK }
+      })
     );
     await page.route('**/api/draft/season**', route => route.fulfill({ json: this.state }));
     await page.route('**/live/v1/*/draft-cards.json', route => route.fulfill({ json: BOOK }));
@@ -333,4 +337,206 @@ test('the day before round 1 at the venue, every page but Draft links to it', as
   await expect(page).toHaveURL(/\/tools\/draft$/);
   await expect(page.getByRole('tab', { name: 'Cards' })).toBeVisible();
   await expect(notice).toHaveCount(0);
+});
+
+const LEADERS = {
+  season: '2027',
+  players: 412,
+  top: [
+    { handle: 'ashgrove', points: 2840, rank: 1 },
+    { handle: 'tidepool_k', points: 2615, rank: 2 }
+  ],
+  mine: null
+};
+
+test('signed out, the leaderboard says the season is local, and Sign in opens a dialog Escape closes', async ({
+  page
+}) => {
+  const server = new Server();
+  await server.serve(page);
+  await page.route('**/api/draft/leaderboard', route => route.fulfill({ json: LEADERS }));
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await expect(
+    page.getByText("You're not signed in. Signing in starts a new, ranked season; this browser's season stays here.")
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2027 season' })).toBeVisible();
+  await expect(page.getByText('412 players')).toBeVisible();
+  // Ranked on points plus what's riding, so it says so rather than reading as the header's points.
+  await expect(page.getByRole('columnheader', { name: 'Points and riding' })).toBeVisible();
+  await expect(page.getByRole('row', { name: '1 ashgrove 2,840' })).toBeVisible();
+
+  const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+  await signIn.click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in' });
+  const google = dialog.getByRole('link', { name: 'Sign in with Google' });
+  await expect(google).toBeFocused();
+  // Signing in comes back to the tab it started from.
+  await expect(google).toHaveAttribute('href', '/api/auth/login/google?next=%2Ftools%2Fdraft%3Ftab%3Dleaders');
+  await expect(dialog.getByRole('link', { name: 'Sign in with Discord' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Sign in with username and password' })).toBeVisible();
+  // Tab stays inside: from Cancel, the last control, it wraps to the first.
+  await dialog.getByRole('button', { name: 'Cancel' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(google).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(signIn).toBeFocused();
+});
+
+test('signed in, your own place shows under the top rows after a gap', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({ json: { wallet: { season: '2027', balance: 1240, picks: [], cardPicks: [], house: [] } } })
+  );
+  await page.route('**/api/draft/leaderboard', route =>
+    route.fulfill({ json: { ...LEADERS, mine: { handle: 'pat', points: 1240, rank: 14 } } })
+  );
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await expect(page.getByRole('row', { name: '14 pat 1,240' })).toBeVisible();
+  await expect(page.getByRole('row', { name: '…' })).toBeVisible();
+  await expect(page.getByText("You're not signed in")).toHaveCount(0);
+});
+
+test('signed in among the top rows, your own row is marked', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({ json: { wallet: { season: '2027', balance: 2615, picks: [], cardPicks: [], house: [] } } })
+  );
+  await page.route('**/api/draft/leaderboard', route =>
+    route.fulfill({ json: { ...LEADERS, mine: { handle: 'tidepool_k', points: 2615, rank: 2 } } })
+  );
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  await expect(page.getByRole('row', { name: '2 tidepool_k 2,615' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('row', { name: '1 ashgrove 2,840' })).not.toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('row', { name: '…' })).toHaveCount(0);
+});
+
+test('a sign-in comes back to the tab it started from, and the address drops it', async ({ page }) => {
+  await new Server().serve(page);
+  await page.route('**/api/draft/leaderboard', route => route.fulfill({ json: LEADERS }));
+  await page.goto('/tools/draft?tab=leaders');
+  await expect(page.getByRole('tab', { name: 'Leaderboard' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/\/tools\/draft$/);
+});
+
+test('opening the Leaderboard, and leaving it, never takes the header and tabs off the page', async ({ page }) => {
+  await open(page);
+  let release = () => {};
+  let asked = false;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/draft/leaderboard', async route => {
+    asked = true;
+    await held;
+    await route.fulfill({ json: LEADERS });
+  });
+  await page.evaluate(() => {
+    const state = window as unknown as { head: Element | null; lost: boolean };
+    state.head = document.querySelector('.dr-head');
+    state.lost = false;
+    new MutationObserver(() => {
+      state.lost ||= !document.querySelector('.dr-head') || !document.querySelector('.dr-tabs');
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByRole('tab', { name: 'Leaderboard' }).click();
+  // While the leaderboard loads.
+  await expect.poll(() => asked).toBe(true);
+  release();
+  await expect(page.getByRole('row', { name: '1 ashgrove 2,840' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Decks' }).click();
+  await expect(page.getByRole('button', { name: /^Pick \d+: Dragapult wins$/ })).toBeVisible();
+  const kept = await page.evaluate(() => {
+    const state = window as unknown as { head: Element | null; lost: boolean };
+    return { same: state.head === document.querySelector('.dr-head'), lost: state.lost };
+  });
+  expect(kept).toEqual({ same: true, lost: false });
+});
+
+test('My picks ends with the way to sign in, signed out', async ({ page }) => {
+  await open(page);
+  await page.getByRole('tab', { name: 'My picks' }).click();
+  await expect(
+    page.getByText("Signing in starts a new season on the leaderboard. This browser's season stays here.")
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
+});
+
+test('My picks says who is signed in, and Sign out ends the session', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({ json: { wallet: { season: '2027', balance: 1000, picks: [], cardPicks: [], house: [] } } })
+  );
+  let out = false;
+  await page.route('**/api/auth/logout', route => {
+    out = true;
+    return route.fulfill({ status: 204, body: '' });
+  });
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'My picks' }).click();
+  await expect(page.getByText('Signed in as pat')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect.poll(() => out).toBe(true);
+});
+
+test('a sign-in that came back failed says so, and the address drops it', async ({ page }) => {
+  await new Server().serve(page);
+  await page.goto('/tools/draft?signin=failed');
+  await expect(page.getByRole('alert')).toHaveText('Sign-in didn’t go through. Try again.');
+  await expect(page).toHaveURL(/\/tools\/draft$/);
+});
+
+test('a signed-in pick the server fails says the pick did not go through', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({ json: { wallet: { season: '2027', balance: 1000, picks: [], cardPicks: [], house: [] } } })
+  );
+  await page.route('**/api/draft/pick', route => route.fulfill({ status: 500, body: '' }));
+  await page.goto('/tools/draft');
+  await page.getByRole('button', { name: /^Pick \d+: Dragapult wins$/ }).click();
+  await page.getByRole('button', { name: 'Place pick' }).click();
+  await expect(page.getByText("The pick didn't go through, so nothing was charged. Try again.")).toBeVisible();
+});
+
+test('the age check makes the account and goes where sign-in started', async ({ page }) => {
+  let sent: unknown = null;
+  await page.route('**/api/auth/age', async route => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ status: 204, body: '' });
+    }
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { next: '/tools/draft' } });
+  });
+  await new Server().serve(page);
+  await page.goto('/welcome');
+  await expect(page.getByRole('heading', { name: 'Set up your account' })).toBeVisible();
+  await page.getByLabel('Username').fill('quietfern');
+  await page.getByLabel('Birth date').fill('1990-04-02');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/\/tools\/draft$/);
+  expect(sent).toEqual({ handle: 'quietfern', firstName: '', lastName: '', birthDate: '1990-04-02' });
+});
+
+test('the age check refuses someone too young in its own words', async ({ page }) => {
+  await page.route('**/api/auth/age', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ status: 204, body: '' })
+      : route.fulfill({
+          status: 403,
+          json: { error: 'Ciphermaniac accounts are for people 16 and older.', minor: true }
+        })
+  );
+  await page.goto('/welcome');
+  await page.getByLabel('Birth date').fill('2015-01-01');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Ciphermaniac accounts are for people 16 and older.');
+  await expect(page.getByRole('link', { name: 'Find an event' })).toBeVisible();
 });

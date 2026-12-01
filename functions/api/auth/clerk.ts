@@ -17,15 +17,15 @@
  * where any failed sign-in goes, having read nothing.
  */
 
-import { redirectWithCookies, safeNext } from '../../lib/auth/cookies.js';
+import { redirectWithCookies, safeNext, SIGN_IN_FAILED } from '../../lib/auth/cookies.js';
 import type { Context } from '../../lib/auth/env.js';
 import { finishSignIn, type Started } from '../../lib/auth/finish.js';
 import { jsonError } from '../../lib/api/responses.js';
 import type { D1Like } from '../../lib/types.js';
 import { type ClerkAnswer, clerkKeys, clerkProfile } from '../../lib/auth/clerk.js';
 
-const failed = () => redirectWithCookies('/settings?signin=failed', []);
-const noEmail = () => redirectWithCookies('/settings?signin=email', []);
+const failed = () => redirectWithCookies(`${SIGN_IN_FAILED}?signin=failed`, []);
+const noEmail = () => redirectWithCookies(`${SIGN_IN_FAILED}?signin=email`, []);
 
 /** Where the user Clerk answered leads: no one without an email to reset by. */
 function finish(db: D1Like, request: Request, answered: ClerkAnswer | null, started: Started) {

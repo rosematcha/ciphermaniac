@@ -83,15 +83,77 @@ export async function fetchReportedDecks(slug: string): Promise<Record<string, s
   return isRecord(reports) && isRecord(reports.decks) ? (reports.decks as Record<string, string>) : {};
 }
 
-/** Whether this browser is signed in; anything but a clear yes plays locally. */
-export async function fetchSignedIn(): Promise<boolean> {
+/** Who is signed in, and the ways in the server offers (`/api/me`). */
+export interface Me {
+  /** The signed-in account's username; null plays locally. */
+  handle: string | null;
+  /** `google`, `discord`, `clerk` (username and password) and, on a local server, `dev`. */
+  providers: string[];
+  clerkKey: string | null;
+}
+
+const SIGNED_OUT: Me = { handle: null, providers: [], clerkKey: null };
+
+/** Who this browser is signed in as; anything but a clear answer plays locally. */
+export async function fetchMe(): Promise<Me> {
   try {
     const response = await fetch('/api/me', { cache: 'no-store' });
     const body: unknown = response.ok ? await response.json() : null;
-    return isRecord(body) && isRecord(body.user);
+    if (!isRecord(body)) {
+      return SIGNED_OUT;
+    }
+    const providers = Array.isArray(body.providers) ? body.providers.filter(p => typeof p === 'string') : [];
+    return {
+      handle: isRecord(body.user) && typeof body.user.handle === 'string' ? body.user.handle : null,
+      providers,
+      clerkKey: typeof body.clerkKey === 'string' ? body.clerkKey : null
+    };
   } catch {
-    return false;
+    return SIGNED_OUT;
   }
+}
+
+export interface Leader {
+  handle: string;
+  points: number;
+  rank: number;
+}
+
+export interface Leaders {
+  season: string;
+  players: number;
+  top: Leader[];
+  /** The signed-in player's own place; null signed out or before their first pick. */
+  mine: Leader | null;
+}
+
+const isLeader = (value: unknown): value is Leader =>
+  isRecord(value) &&
+  typeof value.handle === 'string' &&
+  typeof value.points === 'number' &&
+  typeof value.rank === 'number';
+
+/** The season's leaderboard, or null when the server didn't answer with one. */
+export async function fetchLeaders(): Promise<Leaders | null> {
+  try {
+    const response = await fetch('/api/draft/leaderboard', { cache: 'no-store' });
+    const body: unknown = response.ok ? await response.json() : null;
+    const valid =
+      isRecord(body) &&
+      typeof body.season === 'string' &&
+      typeof body.players === 'number' &&
+      Array.isArray(body.top) &&
+      body.top.every(isLeader) &&
+      (body.mine === null || isLeader(body.mine));
+    return valid ? (body as unknown as Leaders) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ends this browser's session; the page reloads to start the local season again. */
+export async function signOut(): Promise<void> {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
 }
 
 const isWallet = (value: unknown): value is Wallet =>

@@ -1741,7 +1741,6 @@ for (const path of [
   '/history',
   '/u/reese',
   '/apply',
-  '/welcome',
   '/privacy',
   '/terms',
   '/admin',

@@ -8,7 +8,14 @@
  * /welcome (see lib/auth/signup.ts).
  */
 
-import { clearCookie, OAUTH_COOKIE, readCookie, redirectWithCookies, safeNext } from '../../../lib/auth/cookies.js';
+import {
+  clearCookie,
+  OAUTH_COOKIE,
+  readCookie,
+  redirectWithCookies,
+  safeNext,
+  SIGN_IN_FAILED
+} from '../../../lib/auth/cookies.js';
 import { type Context, param } from '../../../lib/auth/env.js';
 import { finishSignIn, type Started } from '../../../lib/auth/finish.js';
 import { exchangeCode, isRedirectProvider } from '../../../lib/auth/oauth.js';
@@ -29,7 +36,7 @@ export async function onRequestGet({ request, env, params }: Context<'provider'>
     return jsonError('Sign-in is not available', 503);
   }
   if (!isRedirectProvider(provider) || provider === 'dev' || !code || !started) {
-    return redirectWithCookies('/settings?signin=failed', [clearCookie(request, OAUTH_COOKIE)]);
+    return redirectWithCookies(`${SIGN_IN_FAILED}?signin=failed`, [clearCookie(request, OAUTH_COOKIE)]);
   }
   try {
     const profile = await exchangeCode({ env, request, provider, code });
@@ -39,6 +46,6 @@ export async function onRequestGet({ request, env, params }: Context<'provider'>
     });
   } catch (error) {
     console.error('Sign-in failed', error instanceof Error ? error.message : 'Unknown error');
-    return redirectWithCookies('/settings?signin=failed', [clearCookie(request, OAUTH_COOKIE)]);
+    return redirectWithCookies(`${SIGN_IN_FAILED}?signin=failed`, [clearCookie(request, OAUTH_COOKIE)]);
   }
 }

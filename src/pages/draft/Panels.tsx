@@ -10,6 +10,7 @@ import {
   settledNet
 } from '../../../shared/draft/book';
 import { CardImage } from '../../components/CardImage';
+import { AccountLine, type OpenSignIn } from './Account';
 import { outcomeText, pickedCard } from './CardSlip';
 import { aboutLabel } from './Slip';
 import type { DraftStore } from './store';
@@ -262,8 +263,8 @@ function RowsTable(props: { rows: Row[]; settled: boolean }) {
   );
 }
 
-/** Your wallet, open picks and settled picks. */
-export function MyPicks(props: { store: DraftStore }) {
+/** Your wallet, open picks and settled picks, and who the season belongs to. */
+export function MyPicks(props: { store: DraftStore; onSignIn: OpenSignIn }) {
   const wallet = () => props.store.book().wallet;
   const rows = () => rowsOf(props.store);
   return (
@@ -295,6 +296,7 @@ export function MyPicks(props: { store: DraftStore }) {
           <RowsTable rows={rows().settled} settled />
         </Show>
       </Show>
+      <AccountLine store={props.store} onSignIn={props.onSignIn} />
     </section>
   );
 }

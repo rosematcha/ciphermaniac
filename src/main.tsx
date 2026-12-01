@@ -75,6 +75,7 @@ const EarningsPage = page(() => import('./pages/EarningsPage'), 'EarningsPage');
 const PackEvPage = page(() => import('./pages/PackEvPage'), 'PackEvPage');
 const SetImpactPage = page(() => import('./pages/SetImpactPage'), 'SetImpactPage');
 const DraftPage = page(() => import('./pages/DraftPage'), 'DraftPage');
+const WelcomePage = page(() => import('./pages/WelcomePage'), 'WelcomePage');
 const LivePage = page(() => import('./pages/LivePage'), 'LivePage');
 const LiveSeatPage = page(() => import('./pages/live/LiveSeatPage'), 'LiveSeatPage');
 const AboutPage = page(() => import('./pages/AboutPage'), 'AboutPage');
@@ -159,6 +160,7 @@ render(
       <Route path='/tools/pack-ev' component={PackEvPage} />
       <Route path='/tools/set-impact' component={SetImpactPage} />
       <Route path='/tools/draft' component={DraftPage} />
+      <Route path='/welcome' component={WelcomePage} />
       {/* The section shipped as /toys before it was made public — keep the old
           paths working for anyone who bookmarked or shared one. */}
       <Route path='/toys' component={() => <Navigate href='/tools' />} />
@@ -175,7 +177,6 @@ render(
           '/history',
           '/u/:handle',
           '/apply',
-          '/welcome',
           '/privacy',
           '/terms',
           '/admin',

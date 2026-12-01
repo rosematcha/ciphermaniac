@@ -266,7 +266,7 @@ test('only the primary email proven by an emailed code is the account’s', () =
 test('a token made on the events site, posted here, signs no one in and is not spent', async () => {
   const token = await sign(claimsFor('user_both', EVENTS_ORIGIN));
   const { result, asked } = await asClerk(proven('user_both'), () => post({ token }));
-  assert.equal(result.headers.get('location'), '/settings?signin=failed');
+  assert.equal(result.headers.get('location'), '/tools/draft?signin=failed');
   assert.deepEqual(asked, [], 'Clerk was never asked');
   assert.equal(count('clerk_sessions_used') + count('pending_signups'), 0);
 });
@@ -275,7 +275,7 @@ test('a sign-in posted from another site, or with no Origin, fails before anythi
   const token = await sign(claimsFor('user_abc'));
   for (const origin of [EVENTS_ORIGIN, 'https://evil.test', null]) {
     const { result, asked } = await asClerk({}, () => post({ token, origin }));
-    assert.equal(result.headers.get('location'), '/settings?signin=failed', String(origin));
+    assert.equal(result.headers.get('location'), '/tools/draft?signin=failed', String(origin));
     assert.deepEqual(asked, [], String(origin));
   }
 });
@@ -290,11 +290,11 @@ test('without all three Clerk keys there is no username sign-in', async () => {
 
 test('a token that does not hold up, Clerk failing to answer, or a banned user signs no one in', async () => {
   const { result: bad, asked } = await asClerk({}, () => post({ token: 'nope' }));
-  assert.equal(bad.headers.get('location'), '/settings?signin=failed');
+  assert.equal(bad.headers.get('location'), '/tools/draft?signin=failed');
   assert.deepEqual(asked, []);
   for (const user of [{ status: 500 }, { ...proven('user_x'), banned: true }]) {
     const { result } = await asClerk(user, async () => post({ token: await sign(claimsFor('user_x')) }));
-    assert.equal(result.headers.get('location'), '/settings?signin=failed');
+    assert.equal(result.headers.get('location'), '/tools/draft?signin=failed');
   }
   assert.equal(count('users') + count('pending_signups'), 0);
 });
@@ -326,7 +326,7 @@ test('a known username account signs straight in, and without a verified email n
   const { result: unproven } = await asClerk({ email: 'x@example.com', verified: false }, async () =>
     post({ token: await sign(claimsFor('user_nomail')) })
   );
-  assert.equal(unproven.headers.get('location'), '/settings?signin=email');
+  assert.equal(unproven.headers.get('location'), '/tools/draft?signin=email');
   assert.equal(count('users'), 1);
 });
 
@@ -345,7 +345,7 @@ test('a token from a Clerk session begun before the password changed is refused'
   const { result } = await asClerk({ ...proven('user_stolen'), passwordChangedAt: changedAt }, async () =>
     post({ token: await sign(claimsFor('user_stolen')) })
   );
-  assert.equal(result.headers.get('location'), '/settings?signin=failed');
+  assert.equal(result.headers.get('location'), '/tools/draft?signin=failed');
   assert.equal(await signedIn(old), false, 'a change Clerk reports in seconds still ends the old sessions');
 });
 
@@ -362,7 +362,7 @@ test('a token is good once, from a session still live, which Clerk must end', as
     { ...proven('user_once'), revokeStatus: 500 }
   ]) {
     const { result: refused } = await asClerk(user, async () => post({ token: await sign(claimsFor('user_once')) }));
-    assert.equal(refused.headers.get('location'), '/settings?signin=failed');
+    assert.equal(refused.headers.get('location'), '/tools/draft?signin=failed');
   }
   assert.equal(count('sessions'), before + 1);
 });

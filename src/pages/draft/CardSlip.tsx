@@ -14,10 +14,10 @@ import {
   SAFE_STAKE,
   tierOf
 } from '../../../shared/draft/cards';
-import { Sheet } from './Sheet';
+import { returnFocus, Sheet } from './Sheet';
 import { SlipDone, StakeField } from './Slip';
 import type { DraftStore } from './store';
-import { cardOpeningStake, gains, leastGaining, points } from './view';
+import { cardOpeningStake, gains, leastGaining, points, unsavedText } from './view';
 
 /** A multiplier as the slip shows it: two decimals under 2, one under 10, whole above. */
 export function times(x: number): string {
@@ -122,13 +122,16 @@ export function CardSlip(props: { store: DraftStore; card: CardInfo; onClose: ()
       setPlaced({ label: pickedCard(result.pick), payout: cardLeast(result.pick) });
       return;
     }
-    setProblem(
-      result.reason === 'unsaved' ? "This browser couldn't save the pick, so nothing was charged. Try again." : ''
-    );
+    setProblem(result.reason === 'unsaved' ? unsavedText(props.store.signedIn()) : '');
   };
 
   return (
-    <Sheet pickKey={`card:${card().uid}:0`} onClose={props.onClose} field={() => input}>
+    <Sheet
+      label='Your pick'
+      back={() => returnFocus(`card:${card().uid}:0`)}
+      onClose={props.onClose}
+      field={() => input}
+    >
       <CardImage
         set={card().set}
         number={card().number}

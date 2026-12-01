@@ -202,14 +202,16 @@ test('the leaderboard ranks signed-in seasons by balance plus riding, with the c
   await send(sam, { kind: 'card', card: 'MEG 114', stake: 50 });
   live.raw.prepare("INSERT INTO draft_wallets (season, account, balance) VALUES ('2027', 'id-pat', 1200)").run();
   const board = (await (await call(leaderboard.onRequestGet, '/api/draft/leaderboard', { cookie: sam })).json()) as {
+    players: number;
     top: { handle: string; points: number; rank: number }[];
-    mine: { points: number; rank: number };
+    mine: { handle: string; points: number; rank: number };
   };
+  assert.equal(board.players, 2);
   assert.deepEqual(board.top, [
     { handle: 'pat', points: 1200, rank: 1 },
     { handle: 'sam', points: 1000, rank: 2 }
   ]);
-  assert.deepEqual(board.mine, { points: 1000, rank: 2 });
+  assert.deepEqual(board.mine, { handle: 'sam', points: 1000, rank: 2 });
   const anonymous = (await (await call(leaderboard.onRequestGet, '/api/draft/leaderboard')).json()) as { mine: null };
   assert.equal(anonymous.mine, null);
 });

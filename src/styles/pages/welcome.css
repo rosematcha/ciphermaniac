@@ -1,0 +1,113 @@
+/* /welcome: the age check, as the events site draws it (tournament-welcome.css at 4daa14fc).
+   Labels beside the fields, each field as wide as its answer; above them on a phone. */
+.wl-page {
+  max-width: 640px;
+  margin-inline: auto;
+}
+.wl-hero {
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--rule);
+}
+.wl-box {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.wl-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--text-base);
+}
+.wl-bar:last-child {
+  border-bottom: 0;
+}
+.wl-bar.wl-form {
+  display: grid;
+  gap: var(--space-3);
+}
+.wl-field {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-4);
+  min-width: 0;
+}
+.wl-label {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.wl-input {
+  width: 100%;
+  min-height: var(--control-h);
+  padding: var(--space-2) 10px;
+  font: inherit;
+  font-size: var(--text-base);
+  color: var(--fg);
+  background: var(--bg);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.wl-input:focus-visible {
+  outline: none;
+  border-color: var(--focus-color);
+  box-shadow: var(--focus-ring);
+}
+.wl-handle {
+  max-width: 280px;
+}
+.wl-name {
+  max-width: 240px;
+}
+.wl-date {
+  max-width: 180px;
+}
+.wl-actions {
+  display: flex;
+  gap: var(--space-3);
+  padding-left: calc(120px + var(--space-4));
+}
+.wl-answer {
+  margin: 0;
+}
+.wl-error {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--negative) 82%, var(--fg));
+}
+.wl-legal {
+  display: flex;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  .wl-field {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+  .wl-handle,
+  .wl-name,
+  .wl-date {
+    max-width: none;
+  }
+  .wl-input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .wl-actions {
+    padding-left: 0;
+  }
+  .wl-actions .btn-primary {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+  }
+}
