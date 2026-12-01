@@ -151,3 +151,9 @@ jobs:
       - name: Publish changed data
         if: env.DRY_RUN != 'true'
         uses: ./.github/actions/publish
+      # After publishing, so a failed book never holds up an event. It reads the
+      # ledger Daily Data refreshed at 12:17 and rebuilds the book of each event
+      # whose picks open within six days.
+      - name: Build Draft card books
+        if: env.DRY_RUN != 'true'
+        run: npx tsx .github/scripts/run-draft-cards.ts

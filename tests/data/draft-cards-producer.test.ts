@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  bookDue,
+  buildDraftBook,
+  draftCardsKey,
+  predictField,
+  trackedDecks
+} from '../../.github/scripts/lib/draftCards.ts';
+
+const near = (actual: number, expected: number) =>
+  assert.ok(Math.abs(actual - expected) < 1e-4, `${actual} vs ${expected}`);
+
+/**
+ * Online names alpha, nova and late; the last major plays alpha and beta. Scaled online is 0.6 of the raw
+ * share, so alpha 0.30, nova 0.12, late 0.18. The two majors average alpha 0.5, beta 0.3.
+ */
+const inputs = {
+  online: { alpha: 0.5, nova: 0.2, late: 0.3 },
+  last: { alpha: 0.6, beta: 0.2 },
+  before: { alpha: 0.4, beta: 0.4 },
+  // Alpha and late first reached 0.5% online two days after a set came out that is legal on 2026-11-20.
+  firstSeen: { alpha: '2026-11-08', nova: '2026-10-01', late: '2026-11-08' },
+  start: '2026-09-11',
+  sets: [{ code: 'NEW', legalFrom: '2026-11-20' }, { code: 'OLD' }],
+  eventDate: '2026-11-14'
+};
+
+test('the field is 0.4 of scaled online play and 0.6 of the last two majors, unseen decks at 0.4 of online', () => {
+  const field = predictField(inputs);
+  // alpha 0.4 × 0.30 + 0.6 × 0.5; beta 0.6 × 0.3; nova, at neither major, 0.4 × 0.12.
+  const raw = { alpha: 0.42, beta: 0.18, nova: 0.048 };
+  // Together they keep the 0.8 the last major gave the decks named.
+  const scale = 0.8 / (raw.alpha + raw.beta + raw.nova);
+  near(field.alpha, raw.alpha * scale);
+  near(field.beta, raw.beta * scale);
+  near(field.nova, raw.nova * scale);
+});
+
+test('a book tracks the top eleven and every deck at least 0.5% online, by predicted share', () => {
+  // Thirteen decks, most predicted first; the last two are below the top eleven.
+  const keys = Array.from({ length: 13 }, (_, i) => `deck${i}`);
+  const field = Object.fromEntries(keys.map((key, i) => [key, 0.2 - i * 0.01]));
+  const online = { ...Object.fromEntries(keys.map(key => [key, 0.001])), deck11: 0.005, deck12: 0.004 };
+  assert.deepEqual(trackedDecks(field, online), keys.slice(0, 12));
+});
+
+test("a deck new since the majors that came with a set not yet legal counts as none; one the majors played doesn't", () => {
+  assert.equal('late' in predictField(inputs), false);
+  // Alpha arrived when late did but was at the majors, so it can't need the new set.
+  assert.ok(predictField(inputs).alpha > 0.5);
+  const legal = predictField({ ...inputs, eventDate: '2026-11-20' });
+  near(legal.late / legal.nova, 0.18 / 0.12);
+});
+
+const EVENTS = {
+  '2026-11-14, Regional A': '/releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa',
+  '2026-10-31, Regional B': '/releases/v1/events/2026-10-31, Regional B/bbbbbbbbbbbb',
+  // On the day picks open: the book must not read it.
+  '2026-11-20, Regional C': '/releases/v1/events/2026-11-20, Regional C/cccccccccccc'
+};
+const card = (name: string, set: string, count: number) => ({ name, set, number: '001', count });
+const lists = (archetype: string, n: number, cards: ReturnType<typeof card>[]) =>
+  Array.from({ length: n }, () => ({ archetype, cards }));
+const day = (date: string, archetypes: Record<string, number>) => ({
+  date,
+  lists: 100,
+  archetypes: Object.fromEntries(
+    Object.entries(archetypes).map(([key, n]) => [key, { displayName: key[0].toUpperCase() + key.slice(1), lists: n }])
+  )
+});
+const fortnight = Array.from({ length: 14 }, (_, i) =>
+  day(`2026-11-${String(6 + i).padStart(2, '0')}`, { alpha: 40, nova: 30 })
+);
+
+const BUCKET: Record<string, unknown> = {
+  'current.json': { releaseId: 'r1', manifest: '/releases/v1/manifests/r1.json' },
+  'releases/v1/manifests/r1.json': {
+    contractVersion: 2,
+    releaseId: 'r1',
+    publishedAt: '2026-11-19T00:00:00Z',
+    roots: Object.fromEntries(
+      ['online', 'trends', 'players', 'prices', 'catalogs', 'snapshots', 'assets'].map(scope => [
+        scope,
+        `/releases/v1/${scope}/dddddddddddd`
+      ])
+    ),
+    events: EVENTS,
+    dependencies: {}
+  },
+  'reports/Trends - Last 30 Days/history.json': { days: [day('2026-09-11', { alpha: 50 }), ...fortnight] },
+  'assets/card-synonyms.json': { synonyms: { 'X::OLD::001': 'X::NEW::001' }, canonicals: { X: 'X::NEW::001' } },
+  'releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa/meta.json': { playerCount: 100 },
+  'releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa/archetypes/index.json': [
+    { name: 'alpha', percent: 0.5 },
+    { name: 'beta', percent: 0.3 },
+    { name: 'other', percent: 0.2 }
+  ],
+  // Two prints of X in one list are one card at two copies.
+  'releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa/decks.json': [
+    ...lists('Alpha', 25, [card('X', 'NEW', 1), card('X', 'OLD', 1)]),
+    ...lists('Beta', 25, [card('Y', 'NEW', 4)]),
+    ...lists('Gamma', 10, [card('X', 'NEW', 1), card('Z', 'NEW', 1)])
+  ],
+  'releases/v1/events/2026-10-31, Regional B/bbbbbbbbbbbb/meta.json': { playerCount: 100 },
+  'releases/v1/events/2026-10-31, Regional B/bbbbbbbbbbbb/archetypes/index.json': [
+    { name: 'alpha', percent: 0.4 },
+    { name: 'beta', percent: 0.4 }
+  ],
+  // Deck lists carry raw collector numbers; the synonyms database pads them.
+  'releases/v1/events/2026-10-31, Regional B/bbbbbbbbbbbb/decks.json': lists('Alpha', 5, [
+    { ...card('X', 'OLD', 2), number: '1' }
+  ]),
+  // Nova is too new for major lists, so its rates come from online play.
+  'reports/Online - Last 14 Days/archetypes/Nova/cards.json': {
+    items: [
+      { name: 'Nova ex', set: 'NEW', number: '001', pct: 100, dist: [{ copies: 2, players: 10 }] },
+      { name: 'X', set: 'OLD', number: '001', pct: 50, dist: [{ copies: 1, players: 5 }] }
+    ]
+  }
+};
+const reader = {
+  read: <T>(key: string): Promise<T | null> => Promise.resolve((BUCKET[key] ?? null) as T | null)
+};
+
+test('a book tracks the predicted top decks, with rates from the majors before picks open and online for new decks', async () => {
+  const book = await buildDraftBook(reader, { eventDate: '2026-11-21', picksOpen: '2026-11-20', sets: [] });
+  assert.deepEqual(book.decks, ['Alpha', 'Beta', 'Nova']);
+  // Online scales by 0.5 / 0.7 to alpha 0.286 and nova 0.214; the majors average alpha 0.45 and beta 0.35.
+  const raw = [0.4 * (0.4 / 0.7) * 0.5 + 0.6 * 0.45, 0.6 * 0.35, 0.4 * (0.3 / 0.7) * 0.5];
+  book.shares.forEach((share, i) => near(share, (raw[i] * 0.8) / (raw[0] + raw[1] + raw[2])));
+  const [x, y, z] = ['X', 'Y', 'Z'].map(name => book.cards.find(row => row.name === name)!);
+  assert.deepEqual(x, {
+    name: 'X',
+    set: 'NEW',
+    number: '001',
+    copies: [0.333, 0.667, 0, 0],
+    decks: [1, 0, 0.5],
+    other: 1
+  });
+  assert.deepEqual([y.decks, y.other, y.copies], [[0, 1, 0], 0, [0, 0, 0, 1]]);
+  assert.deepEqual([z.decks, z.other], [[0, 0, 0], 1]);
+  assert.deepEqual(book.cards.find(row => row.name === 'Nova ex')?.decks, [0, 0, 1]);
+  assert.equal(book.cards[0].name, 'X');
+  assert.match(
+    book.source,
+    /2026-11-06 to 2026-11-19 .*Regional A and Regional B.*2 majors, 2026-10-31 to 2026-11-14; Nova/
+  );
+});
+
+test("a book's other rate counts only lists outside the tracked decks, so it is always a share", async () => {
+  const book = await buildDraftBook(reader, {
+    eventDate: '2026-11-21',
+    picksOpen: '2026-11-20',
+    decks: ['Alpha'],
+    sets: []
+  });
+  // Outside Alpha, X is in Gamma's 10 lists and none of Beta's 25.
+  near(book.cards.find(row => row.name === 'X')!.other, 10 / 35);
+  assert.ok(book.cards.every(row => row.other >= 0 && row.other <= 1));
+});
+
+test('a tracked deck with few major lists that online play does not name keeps the lists it has', async () => {
+  const book = await buildDraftBook(reader, {
+    eventDate: '2026-11-21',
+    picksOpen: '2026-11-20',
+    decks: ['Alpha', 'Gamma'],
+    sets: []
+  });
+  const x = book.cards.find(row => row.name === 'X')!;
+  assert.deepEqual([x.decks, x.other], [[1, 1], 0]);
+  assert.doesNotMatch(book.source, /online lists/);
+});
+
+test('a book needs two major weekends before picks open', async () => {
+  await assert.rejects(
+    buildDraftBook(reader, { eventDate: '2026-11-14', picksOpen: '2026-11-14', sets: [] }),
+    /Not enough history/
+  );
+});
+
+test("an event's book is rebuilt daily from six days before picks open, then left alone", () => {
+  assert.equal(draftCardsKey('las-vegas-2027'), 'live/v1/las-vegas-2027/draft-cards.json');
+  assert.equal(bookDue('2026-12-04', '2026-11-27'), false);
+  assert.equal(bookDue('2026-12-04', '2026-11-28'), true);
+  assert.equal(bookDue('2026-12-04', '2026-12-04'), true);
+  assert.equal(bookDue('2026-12-04', '2026-12-05'), false);
+});

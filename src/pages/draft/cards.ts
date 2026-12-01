@@ -1,14 +1,14 @@
 /**
  * Card picks: does a card turn up where it counts, and how surprising is it
- * when it does. Every card played in at least about one list in two thousand
- * at São Paulo can be picked. A card expected in at least 1% of lists is a top
- * cut pick; anything rarer is a day 2 pick, since a top cut appearance would be
- * too unlikely to price.
+ * when it does. Every card expected in at least about one list in two thousand
+ * can be picked. A card expected in at least 1% of lists is a top cut pick;
+ * anything rarer is a day 2 pick, since a top cut appearance would be too
+ * unlikely to price.
  *
  * Odds are set when picks open, from what was known then. A card's chance of
  * being in a list is each deck's predicted share of the field, times how often
- * that deck runs it (its pooled rate from the six majors before, less what the
- * prototype's decks account for, for the rest). The predicted field is 0.6 of a
+ * that deck runs it (its rate at the six majors before, and its rate among
+ * every other deck's lists there for the rest). The predicted field is 0.6 of a
  * deck's average share at the last two majors plus 0.4 of its online share in
  * the two weeks before, since majors play the settled decks more than online
  * does. A deck new since those majors counts at 0.4 of its online share and one
@@ -36,11 +36,11 @@ interface CardRow {
   name: string;
   set: string;
   number: string;
-  /** Share of lists outside the prototype's decks running it: what's left of its six-major rate. */
+  /** Share of lists outside the tracked decks running it, at the six majors before picks open. */
   other: number;
   /** Share of lists running 1, 2, 3 or 4 copies, among lists that run it. */
   copies: number[];
-  /** Share of each prototype deck (DECKS order) that runs it, at São Paulo. */
+  /** Share of each tracked deck (DECKS order) that runs it, at the six majors before picks open. */
   decks: number[];
 }
 
@@ -56,8 +56,6 @@ const BASIC_ENERGY = /^(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Met
 
 export const CARD_LIST: readonly CardInfo[] = data.cards
   .filter((card: CardRow) => !BASIC_ENERGY.test(card.name))
-  // The residual can land a hair outside a share's range, so it is held to 0..1.
-  .map((card: CardRow) => ({ ...card, other: Math.min(1, Math.max(0, card.other)) }))
   .map(card => ({
     ...card,
     rate: DECK_SHARES.reduce((sum, share, deck) => sum + share * (card.decks[deck] ?? 0), otherShare * card.other)
@@ -245,7 +243,7 @@ function roll(seed: number, player: number, card: number, salt: number): number 
 /**
  * Copies of a card in a made-up player's list (0 if they don't run it). The
  * prototype's players have no real lists, so each card is dealt from its rate
- * in the player's deck at São Paulo (its other-deck rate for "other" decks).
+ * in the player's deck (its other-deck rate for "other" decks).
  */
 export function copiesIn(seed: number, player: { id: number; deck: number }, cardIndex: number): number {
   const card = CARD_LIST[cardIndex];
