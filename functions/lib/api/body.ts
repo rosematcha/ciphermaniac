@@ -28,3 +28,11 @@ export async function readJsonBody(request: Request, maxBytes: number): Promise<
     return { ok: false, reason: 'unparseable' };
   }
 }
+
+/** A request's JSON body as an object to read fields from; null when it is too large, not JSON or not an object. */
+export async function readJsonObject(request: Request, maxBytes: number): Promise<Record<string, unknown> | null> {
+  const body = await readJsonBody(request, maxBytes);
+  return body.ok && typeof body.value === 'object' && body.value !== null
+    ? (body.value as Record<string, unknown>)
+    : null;
+}

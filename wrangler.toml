@@ -22,6 +22,13 @@ binding = "LIVE_DB"
 database_name = "ciphermaniac-live"
 database_id = "ad51e340-8a8f-418e-98aa-f074c0bf28e4"
 
+# D1 binding for accounts, shared with Ciphermaniac Events, whose repo owns its
+# migrations (config/d1/migrations/tournaments there). This site never migrates it.
+[[d1_databases]]
+binding = "TOURNAMENT_DB"
+database_name = "ciphermaniac-tournaments"
+database_id = "a384bf93-4d0c-4560-b311-615cfb9bf334"
+
 # Production environment configuration
 [env.production]
 
@@ -41,62 +48,47 @@ binding = "LIVE_DB"
 database_name = "ciphermaniac-live"
 database_id = "ad51e340-8a8f-418e-98aa-f074c0bf28e4"
 
-# Environment variables (set these in Cloudflare dashboard)
+[[env.production.d1_databases]]
+binding = "TOURNAMENT_DB"
+database_name = "ciphermaniac-tournaments"
+database_id = "a384bf93-4d0c-4560-b311-615cfb9bf334"
+
+# Plain variables live here: a deploy replaces the dashboard's with these.
+# Secrets (Google, Discord and Clerk's secret and JWT keys) stay in the dashboard.
 [env.production.vars]
 ENVIRONMENT = "production"
+# Public by design: it ships in the sign-in page. Its instance is clerk.ciphermaniac.com.
+CLERK_PUBLISHABLE_KEY = "pk_live_Y2xlcmsuY2lwaGVybWFuaWFjLmNvbSQ"
 
 # =============================================================================
 # Preview Environment Configuration
 # =============================================================================
 # Keep this preview environment active: omitting it exposes top-level storage.
-# Explicit empty overrides deny storage access until isolated resources exist.
-# Preview bindings must never point to production databases or buckets.
-[env.preview]
-kv_namespaces = []
-r2_buckets = []
-d1_databases = []
+# Preview bindings must never point to production databases or buckets: each
+# one below is its own preview resource.
+[[env.preview.kv_namespaces]]
+binding = "PRICE_DATA"
+id = "0455bee40a7d479e882573c4bb8563ee"
+
+[[env.preview.r2_buckets]]
+bucket_name = "ciphermaniac-preview-reports"
+binding = "REPORTS"
+
+# Schema: config/d1/live.sql.
+[[env.preview.d1_databases]]
+binding = "LIVE_DB"
+database_name = "ciphermaniac-preview-live"
+database_id = "9399e5a2-78fb-4263-a2db-2077d5acbc94"
+
+# Accounts for previews, with the events site's schema (config/d1/tournaments.sql
+# there), applied by hand.
+[[env.preview.d1_databases]]
+binding = "TOURNAMENT_DB"
+database_name = "ciphermaniac-preview-tournaments"
+database_id = "b7c98c9d-457a-4ab1-b2c5-0f6a21fcfa9d"
 
 [env.preview.vars]
 ENVIRONMENT = "preview"
-
-# Enable the binding template below only after every preview resource exists
-# and the preview database has its current schema.
-#
-# Prerequisites (run in the intended Cloudflare account):
-#   npx wrangler kv namespace create ciphermaniac-preview-prices
-#   npx wrangler r2 bucket create ciphermaniac-preview-reports
-#   npx wrangler d1 create ciphermaniac-preview-live
-# Replace every <REPLACE_...> marker below with the ID returned by creation.
-# Keep the template commented until IDs are real and verified for this account.
-#
-# Copy the verified preview D1 binding blocks into a temporary provisioning
-# config at .scratch/preview-provisioning.toml (uncommented, with actual IDs),
-# keeping this deployment template disabled during initialization.
-# Initialize new preview databases with the current schemas:
-#   npx wrangler d1 execute ciphermaniac-preview-live --config=.scratch/preview-provisioning.toml --remote --file=config/d1/live.sql
-# For existing preview databases, execute each unapplied migration in numeric
-# order from config/d1/migrations/live-*.sql against its
-# matching preview database with `wrangler d1 execute <preview-name>
-# --config=.scratch/preview-provisioning.toml --remote
-# --file=<migration-file>`. The current schemas already include those changes;
-# do not replay column-adding migrations on freshly initialized databases.
-#
-# After provisioning and schema/migration execution, remove the three empty
-# storage arrays above and uncomment the matching binding blocks below.
-# Keep [env.preview] and its vars active throughout. Configure preview secrets
-# in Cloudflare Pages. Verify binding resolution before deploying a preview.
-#
-# # KV namespace: ciphermaniac-preview-prices
-# [[env.preview.kv_namespaces]]
-# binding = "PRICE_DATA"
-# id = "<REPLACE_WITH_PREVIEW_KV_ID>"
-#
-# [[env.preview.r2_buckets]]
-# bucket_name = "ciphermaniac-preview-reports"
-# binding = "REPORTS"
-#
-# [[env.preview.d1_databases]]
-# binding = "LIVE_DB"
-# database_name = "ciphermaniac-preview-live"
-# database_id = "<REPLACE_WITH_PREVIEW_LIVE_D1_ID>"
-#
+# Google, Discord and Clerk only work on ciphermaniac.com, so previews sign in
+# with /api/auth/login/dev?name=<name> instead. Production ignores it.
+DEV_LOGIN = "true"

@@ -37,10 +37,11 @@ function statement(db: DatabaseSync, sql: string, args: unknown[] = []): D1State
   };
 }
 
-/** A fresh in-memory database with `schema` (a file under config/d1) applied. */
-export function sqliteD1(schema: string): D1Like & { raw: DatabaseSync } {
+/** A fresh in-memory database with `schema` (a file under config/d1, or any file's URL) applied. */
+export function sqliteD1(schema: string | URL): D1Like & { raw: DatabaseSync } {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL(`../../config/d1/${schema}`, import.meta.url), 'utf8'));
+  const file = schema instanceof URL ? schema : new URL(`../../config/d1/${schema}`, import.meta.url);
+  db.exec(readFileSync(file, 'utf8'));
   return {
     raw: db,
     prepare: sql => statement(db, sql),
