@@ -33,6 +33,13 @@ interface SheetProps {
  */
 export function Sheet(props: SheetProps) {
   let root: HTMLDivElement | undefined;
+  let scrim: HTMLDivElement | undefined;
+  // Firefox for Android leaves what the keyboard covered unpainted once it closes; a layer of their own for a frame redraws them.
+  const repaint = () => {
+    const layers = [root, scrim].filter(el => el !== undefined);
+    layers.forEach(el => (el.style.willChange = 'transform'));
+    requestAnimationFrame(() => layers.forEach(el => (el.style.willChange = '')));
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       props.onClose();
@@ -44,18 +51,20 @@ export function Sheet(props: SheetProps) {
     document.documentElement.classList.add('dr-sheet-open');
     document.getElementById('root')?.setAttribute('inert', '');
     document.addEventListener('keydown', onKey);
+    window.visualViewport?.addEventListener('resize', repaint);
     queueMicrotask(() => (window.matchMedia(PHONE_QUERY).matches ? root : (props.field?.() ?? root))?.focus());
   });
   onCleanup(() => {
     document.documentElement.classList.remove('dr-sheet-open');
     document.getElementById('root')?.removeAttribute('inert');
     document.removeEventListener('keydown', onKey);
+    window.visualViewport?.removeEventListener('resize', repaint);
     props.back();
   });
 
   return (
     <Portal>
-      <div class='dr-scrim' aria-hidden='true' onClick={() => props.onClose()} />
+      <div ref={scrim} class='dr-scrim' aria-hidden='true' onClick={() => props.onClose()} />
       <div
         ref={root}
         tabindex='-1'
