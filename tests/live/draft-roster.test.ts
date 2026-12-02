@@ -69,9 +69,10 @@ test('a zone without daylight saving, and one far east, keep their own clocks', 
   assert.equal(lookAt(utc('2026-12-11T00:30'), opens, Infinity, sydney.timeZone), utc('2026-12-10T22:00'));
 });
 
-test('a look is due once per mark, and none once the post-close look is done or round 1 is a day past', () => {
+test('a look is due once per mark from six days before picks open, and none once the post-close look is done or round 1 is a day past', () => {
   const opens = opensAt(LAS_VEGAS);
-  assert.equal(lookDue(LAS_VEGAS, opens - 1, null), false);
+  assert.equal(lookDue(LAS_VEGAS, opens - 144 * HOUR - 1, null), false);
+  assert.equal(lookDue(LAS_VEGAS, opens - 72 * HOUR, null), true, 'lists come in days before picks open');
   assert.equal(lookDue(LAS_VEGAS, opens + 5_000, null), true);
   const last = { at: opens + 5_000, closes: null };
   assert.equal(lookDue(LAS_VEGAS, opens + 3 * HOUR - 1, last), false);

@@ -1,9 +1,10 @@
 /**
  * Draft's featured players before round 1, from RK9's live roster
  * (`https://rk9.gg/roster/{rk9Id}`), which lists a player once their deck list
- * is in. From the day before round 1, when picks open (shared/live/draftDay),
- * the live poller looks at it every three hours on the venue's clock (00:00,
- * 03:00, ...) until deck lists close, then once more 30 minutes after. Each
+ * is in. From when the event's players file is published, six days before
+ * picks open (lib/draftCards `bookDue`), the live poller looks at it every
+ * three hours on the venue's clock (00:00, 03:00, ...) as lists come in, until
+ * deck lists close, then once more 30 minutes after. Each
  * look chooses featured players from the listed Masters as round 1 would
  * (shared/draft/sync `chooseFeatured`, at 0-0) and adds them to
  * `draft-featured.json`; nobody featured is ever removed. Stuttgart's full
@@ -33,6 +34,8 @@ const LOOK_EVERY_MS = 3 * HOUR;
 const AFTER_CLOSE_MS = 30 * 60_000;
 /** Deck lists close on round 1's day, so no look is due once it's over at the venue. */
 const WINDOW_MS = 48 * HOUR;
+/** The roster fills as lists come in, days before picks open; the players file a look needs is out this early. */
+const AHEAD_MS = 6 * 24 * HOUR;
 const MONTHS = [
   'january',
   'february',
@@ -83,27 +86,29 @@ function markAt(ms: number, zone: string | undefined): number {
 
 /**
  * When the look due at `now` was scheduled: the latest three-hour mark on the
- * venue's clock since picks opened, until deck lists close at `closes`, then
- * 30 minutes after they close. Null before picks open.
+ * venue's clock since the roster is followed (`from`), until deck lists close
+ * at `closes`, then 30 minutes after they close. Null before `from`.
  */
-export function lookAt(now: number, opens: number, closes: number, zone?: string): number | null {
-  if (now < opens) {
+export function lookAt(now: number, from: number, closes: number, zone?: string): number | null {
+  if (now < from) {
     return null;
   }
   return now >= closes + AFTER_CLOSE_MS
     ? closes + AFTER_CLOSE_MS
-    : Math.max(opens, markAt(Math.min(now, closes - 1), zone));
+    : Math.max(from, markAt(Math.min(now, closes - 1), zone));
 }
 
-/** Whether the roster is followed at `now`: from picks opening until round 1's day is over at the venue. */
+/** When the roster is first followed: six days before picks open. */
+const followedFrom = (event: LiveEvent) => opensAt(event) - AHEAD_MS;
+
+/** Whether the roster is followed at `now`: from `followedFrom` until round 1's day is over at the venue. */
 export function rosterFollowed(event: LiveEvent, now: number): boolean {
-  const opens = opensAt(event);
-  return now >= opens && now < opens + WINDOW_MS;
+  return now >= followedFrom(event) && now < opensAt(event) + WINDOW_MS;
 }
 
 /** Whether a look is due: one is scheduled since the last (`lookAt`), and the roster is still followed. */
 export function lookDue(event: LiveEvent, now: number, last: Look | null): boolean {
-  const at = lookAt(now, opensAt(event), last?.closes ?? Infinity, event.timeZone);
+  const at = lookAt(now, followedFrom(event), last?.closes ?? Infinity, event.timeZone);
   return at !== null && rosterFollowed(event, now) && at > (last?.at ?? -Infinity);
 }
 
