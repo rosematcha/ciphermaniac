@@ -13,8 +13,9 @@
  * majors the card rates use (`conversions`), times its change in online play
  * (`onlineTrend`). A conversion is the deck's share of the finish's lists over
  * its share of the field, with CONVERSION_PRIOR lists added to both sides at
- * the field's rate, so a deck with no history there converts at the field's
- * average and a handful of lists can't swing it far. The online change is the
+ * the rate its online record predicts (lib/draftPerformance), so a deck with
+ * little history at majors converts as it wins online, and a deck the field
+ * plays a lot but that wins little expects few lists however many play it. The online change is the
  * square root of its share in the week before picks open over the week
  * before that, kept within TREND_RANGE: a deck players are picking up has
  * usually been refined. Every other deck converts as one, and the finish's
@@ -38,6 +39,7 @@ import {
 } from '../../../shared/data/cardIdentity';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { type JsonReader, loadProductionRelease } from './build/productionRelease';
+import { onlineConversions, onlineRecords } from './draftPerformance';
 
 const DAY_MS = 86_400_000;
 const ONLINE_WEIGHT = 0.4;
@@ -229,12 +231,13 @@ export function predictField(inputs: FieldInputs): Record<string, number> {
 /**
  * Each tracked deck's conversion into each finish at the pool's majors, and
  * last every other deck's as one: its share of the finish's lists over its
- * share of every list, with CONVERSION_PRIOR lists at the field's rate added
- * to both.
+ * share of every list, with CONVERSION_PRIOR lists added to both at the rate
+ * `online` gives it (in the same order; the field's rate without one).
  */
 export function conversions(
   keys: readonly string[],
-  lists: readonly (MajorList & Finish)[]
+  lists: readonly (MajorList & Finish)[],
+  online?: Record<ListTier, number[]>
 ): Record<ListTier, number[]> {
   const tracked = new Set(keys);
   const count = (from: readonly MajorList[]) => {
@@ -249,9 +252,10 @@ export function conversions(
   const into = (tier: ListTier) => {
     const listed = lists.filter(list => IN_TIER[tier](list) && list.cards.length > 0);
     const made = count(listed);
-    return [...keys, ''].map(key => {
+    return [...keys, ''].map((key, i) => {
       const expected = ((field.get(key) ?? 0) / lists.length) * listed.length;
-      return ((made.get(key) ?? 0) + CONVERSION_PRIOR) / (expected + CONVERSION_PRIOR);
+      const prior = CONVERSION_PRIOR * (online?.[tier][i] ?? 1);
+      return ((made.get(key) ?? 0) + prior) / (expected + CONVERSION_PRIOR);
     });
   };
   return Object.fromEntries(LIST_TIERS.map(tier => [tier, into(tier)])) as Record<ListTier, number[]>;
@@ -507,7 +511,8 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
   const keys = request.decks?.map(archetypeKey) ?? trackedDecks(field, played);
   const decks = keys.map(key => labels[key] ?? key);
   const shares = keys.map(key => round(field[key] ?? 0, 4));
-  const converts = conversions(keys, pooled);
+  const records = onlineRecords(await reader.read<unknown>(`${ONLINE_PREFIX}archetypes/index.json`), archetypeKey);
+  const converts = conversions(keys, pooled, onlineConversions(keys, records));
   const trend = onlineTrend(days, request.picksOpen, keys);
   const tierShare = (tier: ListTier) => finishShares(shares, converts[tier], trend);
   const iconMap = new Map(

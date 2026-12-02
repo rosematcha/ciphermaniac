@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { onlineConversions, reachRatio } from '../../.github/scripts/lib/draftPerformance.ts';
 import {
   bookDue,
   buildDraftBook,
@@ -298,4 +299,24 @@ test('the players file keeps everyone with a top cut or two day 2s, by seat key'
   };
   const players = await draftPlayers({ read: <T>() => Promise.resolve(index as T) });
   assert.deepEqual(players, { players: { 'lea smith|FR': [6, 4, 1] } });
+});
+
+test('a deck that wins less online converts less, more so the deeper the finish, and its few major lists lean on that', () => {
+  const field = { win: 0.46, tie: 0.01 };
+  const losing = { win: 0.38, tie: 0.01 };
+  assert.ok(Math.abs(reachRatio(field, field, 'day2') - 1) < 1e-9);
+  const [day2, cut] = [reachRatio(losing, field, 'day2'), reachRatio(losing, field, 'cut')];
+  assert.ok(day2 < 1 && cut < day2, `${day2} ${cut}`);
+  const played = [
+    { key: 'alpha', wins: 380, losses: 610, ties: 10 },
+    { key: 'beta', wins: 540, losses: 450, ties: 10 }
+  ];
+  const online = onlineConversions(['alpha', 'beta', 'nova'], played);
+  assert.ok(online.day2[0] < 1 && online.day2[1] > 1);
+  assert.deepEqual([online.day2[2], online.day2[3]], [1, 1]);
+  const major = (archetype: string, n: number) =>
+    Array.from({ length: n }, () => ({ archetype, cards: [card('X', 'NEW', 1)], madeTopCut: false }));
+  // No cut lists at all: each deck's prior lists come in at the rate it wins online.
+  const converts = conversions(['alpha', 'beta'], [...major('Alpha', 10), ...major('Beta', 10)], online);
+  assert.ok(converts.cut[0] < converts.cut[1]);
 });
