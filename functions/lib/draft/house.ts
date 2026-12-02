@@ -160,9 +160,13 @@ function initialState(event: LiveEvent): EventState {
   };
 }
 
+/** Whether the poller has featured anyone from the event's roster, which opens its picks early. */
+const rosterIn = async (bucket: DraftBucket, slug: string) =>
+  (readFeatured(await readJson(bucket, draftFeaturedKey(slug)))?.players.length ?? 0) > 0;
+
 /**
  * The event with its markets, brought up to date; null while its picks aren't
- * open or, for a board's first event, until every event's card book is in.
+ * open (from the day before round 1, or once its roster features players) or, for a board's first event, until every event's card book is in.
  * `board` is the event's board, first event first; the first carries the
  * board's deck and card picks.
  */
@@ -171,7 +175,7 @@ async function followEvent(ready: Ready, event: LiveEvent, now: number, board: L
   if (stored) {
     return step(ready, stored, now);
   }
-  if (now < opensAt(event)) {
+  if (now < opensAt(event) && !(await rosterIn(ready.bucket, event.slug))) {
     return null;
   }
   const first = board[0].slug === event.slug;

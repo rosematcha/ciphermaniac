@@ -176,6 +176,15 @@ test('an event days away is upcoming, with no markets; with nothing scheduled th
   assert.deepEqual(await published(), { season: '', event: null, upcoming: null, markets: [], more: [] });
 });
 
+test("an event days away opens once RK9's roster features its players", async () => {
+  schedule(today(3), today(4));
+  assert.equal((await published()).event, null);
+  put(draftFeaturedKey(SLUG), FEATURED);
+  const opened = await published();
+  assert.equal(opened.event?.slug, SLUG);
+  assert.ok(opened.markets.some(m => m.kind === 'cut' && m.status === 'open'));
+});
+
 test("a weekend's events are one board: the first carries the deck and card picks, each keeps its own", async () => {
   const sydney = {
     slug: 'sydney-2027',

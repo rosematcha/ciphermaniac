@@ -9,7 +9,8 @@
  * Writes:  live/v1/{slug}/draft-cards.json and draft-players.json for every
  *          scheduled event whose picks open within the next few days. Picks
  *          open at midnight at the venue on the day before round 1
- *          (shared/live/draftDay); a build that would land after that writes
+ *          (shared/live/draftDay), or sooner once the event's roster features
+ *          players (functions/lib/draft/house); a build that would land after that writes
  *          nothing, so each book is final before its picks open. The book
  *          carries a revision that every card pick names. And
  *          live/v1/draft/lists/{rk9Id}.json for every major in the production
@@ -24,11 +25,18 @@
 import { writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
-import { draftCardsKey, draftListsKey, draftPlayersKey, LISTS_DAYS } from '../../shared/draft/files';
+import {
+  draftCardsKey,
+  draftFeaturedKey,
+  draftListsKey,
+  draftPlayersKey,
+  LISTS_DAYS,
+  readFeatured
+} from '../../shared/draft/files';
 import { draftNoticeDay, opensAt } from '../../shared/live/draftDay';
 import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule';
 import { LIVE_CACHE_CONTROL } from '../../shared/live/tick';
-import type { LiveSchedule } from '../../shared/live/types';
+import type { LiveEvent, LiveSchedule } from '../../shared/live/types';
 import catalog from './data/set-catalog.json';
 import { type JsonReader, loadProductionRelease } from './lib/build/productionRelease';
 import { bookDue, buildDraftBook, withRevision } from './lib/draftCards';
@@ -72,13 +80,26 @@ async function buildOne(values: Record<string, string | undefined>): Promise<voi
   console.log(`[draft-cards] ${book.cards.length} cards, ${book.decks.length} decks -> ${values.out}`);
 }
 
+/** Whether the event's book is still rebuilt: picks open the day before round 1, or once its roster features players. */
+async function stillDue(reader: JsonReader, event: LiveEvent): Promise<boolean> {
+  return (
+    bookDue(opensAt(event), Date.now()) &&
+    !readFeatured(await reader.read<unknown>(draftFeaturedKey(event.slug)))?.players.length
+  );
+}
+
 async function buildScheduled(): Promise<void> {
   const { config, client, reader } = bucket();
   const put = (key: string, value: unknown) =>
     putJsonIfChanged(client, config.bucket, key, { value, cacheControl: LIVE_CACHE_CONTROL });
   const schedule = await reader.read<LiveSchedule>(LIVE_SCHEDULE_KEY);
   const today = new Date().toISOString().slice(0, 10);
-  const due = (schedule?.events ?? []).filter(entry => bookDue(opensAt(entry), Date.now()));
+  const due: LiveEvent[] = [];
+  for (const entry of schedule?.events ?? []) {
+    if (await stillDue(reader, entry)) {
+      due.push(entry);
+    }
+  }
   const players = due.length > 0 ? await draftPlayers(reader) : null;
   for (const event of due) {
     const book = await buildDraftBook(reader, {
@@ -87,7 +108,7 @@ async function buildScheduled(): Promise<void> {
       sets: catalog.sets
     });
     // Checked again at the write, so a slow run never changes a book once its picks are open.
-    if (!bookDue(opensAt(event), Date.now())) {
+    if (!(await stillDue(reader, event))) {
       console.log(`[draft-cards] ${event.slug}: picks opened during the build, book left as it was`);
       continue;
     }
