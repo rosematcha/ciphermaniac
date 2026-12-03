@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  aboutOf,
   cardGate,
   cardSizes,
+  changeCardPick,
+  changeDeckPick,
+  changeMarketPick,
   deckGate,
   type DeckInfo,
+  type DeckPick,
   finishBonus,
   gate,
   HOUSE_AT_MOST,
@@ -14,8 +19,11 @@ import {
   type Market,
   newWallet,
   NO_LISTS,
+  openCardPick,
   openMarket,
+  openMarketPick,
   parOf,
+  type Pick,
   pickPaid,
   quoteCard,
   quoteDeck,
@@ -32,8 +40,8 @@ import {
 import { exactMultiplier, isSafe, tierOf } from '../../shared/draft/cards.ts';
 import { chancesOf } from '../../shared/draft/chances.ts';
 import { PAIRED_MS, structureFor } from '../../shared/draft/event.ts';
-import { prices } from '../../shared/draft/lmsr.ts';
-import { cardOpeningStake, decksShown, fractionalOdds, openingStake, quickStakes } from '../../src/pages/draft/view.ts';
+import { prices, quote } from '../../shared/draft/lmsr.ts';
+import { decksShown, fractionalOdds } from '../../src/pages/draft/view.ts';
 import { newEvent, step } from '../__utils__/draft/event.ts';
 import { makeSeasons } from '../__utils__/draft/season.ts';
 import { CARD_LIST, day2Field, makePlayers, records, standings, STRUCTURE } from '../__utils__/draft/sim.ts';
@@ -264,24 +272,151 @@ test('a player pick pays more the deeper inside its finish they place, the bonus
   assert.ok(Math.abs(parOf('t128', chances, day2) - average) < 1e-9);
 });
 
-test('quick stakes are 5%, 10% and 25% of the wallet, rounded to 5 under 100 and 10 from there', () => {
-  assert.deepEqual(quickStakes(1000), [50, 100, 250]);
-  assert.deepEqual(quickStakes(40), [5, 10]);
-  assert.deepEqual(quickStakes(0), []);
-  assert.deepEqual(quickStakes(1000, 60), [50, 60]);
+/** A market pick from a change, as a season keeps it. */
+const kept = (market: Market, filled: Omit<Pick, 'id' | 'slug' | 'market' | 'about' | 'at'>): Pick => ({
+  id: 1,
+  slug: OPEN_AT.event.slug,
+  market: market.id,
+  about: aboutOf(market),
+  ...filled,
+  at: T
 });
 
-test('a new pick opens at the 10% quick stake, never the whole wallet', () => {
-  assert.equal(openingStake(1000), 100);
-  assert.equal(openingStake(30), 5);
-  assert.equal(openingStake(1000, 40), 40);
+/** A first pick of 100 on a player, and the market after it. */
+function pickedPlayer() {
+  const market = player();
+  const first = changeMarketPick(
+    OPEN_AT,
+    market,
+    { outcome: 0, version: 0, stake: 100 },
+    { balance: 1000, picks: null }
+  );
+  assert.ok(first.ok && first.filled);
+  return { open: kept(market, first.filled), next: first.next };
+}
+
+test('a second pick on an outcome merges into the open one: both charges and both payouts in one pick', () => {
+  const { open, next } = pickedPlayer();
+  const added = quote(next.q, next.b, 0, 50)!;
+  const second = changeMarketPick(
+    OPEN_AT,
+    next,
+    { outcome: 0, version: 1, stake: 50 },
+    { balance: 900, picks: null, open }
+  );
+  assert.ok(second.ok && second.filled);
+  assert.equal(second.delta, added.charge);
+  assert.equal(second.filled.charge, open.charge + added.charge);
+  assert.equal(second.filled.payout, open.payout + added.payout);
+  assert.equal(second.next.version, 2);
 });
 
-test('a card pick opens on a stake a hit gains on, where the wallet allows it', () => {
-  // A ×1.02 hit gains only from 50 points.
-  assert.equal(cardOpeningStake(200, 1.02), 50);
-  assert.equal(cardOpeningStake(1000, 1.02), 100);
-  assert.equal(cardOpeningStake(40, 1.02), 5);
+test('cancelling a market pick gives back its cost while its price holds or rises, less once it falls, never more', () => {
+  const { open, next } = pickedPlayer();
+  const cancel = (market: Market) =>
+    changeMarketPick(
+      OPEN_AT,
+      market,
+      { outcome: 0, version: market.version, stake: 0, total: true },
+      { balance: 900, picks: null, open }
+    );
+  const held = cancel(next);
+  assert.ok(held.ok);
+  assert.equal(held.filled, null);
+  assert.equal(held.delta, -open.charge);
+  assert.ok(Math.abs(held.next.q[0] - player().q[0]) < 1e-9);
+  const rose = cancel({ ...next, q: [next.q[0] + 20, next.q[1]] });
+  assert.ok(rose.ok && rose.delta === -open.charge);
+  const fell = cancel({ ...next, q: [next.q[0] - 20, next.q[1]] });
+  assert.ok(fell.ok && -fell.delta < open.charge && -fell.delta > 0);
+  // At a version it didn't see, it's refused, so it never sells at a price the player wasn't shown.
+  const stale = { outcome: 0, version: 0, stake: 0, total: true };
+  assert.deepEqual(changeMarketPick(OPEN_AT, next, stale, { balance: 900, picks: null, open }), {
+    ok: false,
+    reason: 'moved'
+  });
+});
+
+test('a market pick from before the house last priced it, or any match pick, takes no merge or change', () => {
+  const { open, next } = pickedPlayer();
+  const wallet: Wallet = { ...newWallet('2027'), picks: [open] };
+  assert.equal(openMarketPick(wallet, open.slug, next, 0), open);
+  // Its shares left the price when the house repriced, so it can't sell them back.
+  const repriced = { ...next, pricedAt: T + 1 };
+  assert.equal(openMarketPick(wallet, open.slug, repriced, 0), undefined);
+  assert.equal(openMarketPick(wallet, open.slug, { ...next, kind: 'match' }, 0), undefined);
+  const cancel = { outcome: 0, version: 1, stake: 0, total: true };
+  assert.deepEqual(changeMarketPick(OPEN_AT, repriced, cancel, { balance: 900, picks: null }), {
+    ok: false,
+    reason: 'closed'
+  });
+  // A total names a pick to change, so with none it's refused rather than opening one.
+  assert.deepEqual(changeMarketPick(OPEN_AT, repriced, { ...cancel, stake: 50 }, { balance: 900, picks: null }), {
+    ok: false,
+    reason: 'closed'
+  });
+});
+
+test('a market pick changed to a new total sells the open one back and buys the total', () => {
+  const { open, next } = pickedPlayer();
+  const changed = changeMarketPick(
+    OPEN_AT,
+    next,
+    { outcome: 0, version: 1, stake: 60, total: true },
+    { balance: 900, picks: null, open }
+  );
+  assert.ok(changed.ok && changed.filled);
+  assert.deepEqual(changed.filled.shares, quote(player().q, player().b, 0, 60)!.shares);
+  assert.equal(changed.delta, changed.filled.charge - open.charge);
+});
+
+test('a deck pick merges, changes and cancels at the stake given, and only while deck picks are open', () => {
+  const on = { event: eventState(), now: T };
+  const rare = deckInfo('Rare', 0.5);
+  const placed = quoteDeck(on, rare, { tier: 'cut', stake: 100 }, newWallet('2027'));
+  assert.ok(placed.ok);
+  const open: DeckPick = { ...placed.pick, id: 1 };
+  const wallet = { balance: 900, open };
+  const merged = changeDeckPick(on, rare, { tier: 'cut', stake: 50 }, wallet);
+  assert.ok(merged.ok && merged.pick?.stake === 150 && merged.delta === 50);
+  const lowered = changeDeckPick(on, rare, { tier: 'cut', stake: 30, total: true }, wallet);
+  assert.ok(lowered.ok && lowered.pick?.stake === 30 && lowered.delta === -70);
+  // The whole wallet, the open pick's stake back in it, fits a new total.
+  const all = changeDeckPick(on, rare, { tier: 'cut', stake: 1000, total: true }, wallet);
+  assert.ok(all.ok && all.delta === 900);
+  assert.deepEqual(changeDeckPick(on, rare, { tier: 'cut', stake: 0, total: true }, wallet), {
+    ok: true,
+    pick: null,
+    delta: -100
+  });
+  // Only a total takes the stake down: an addition is whole points, at least 1.
+  assert.deepEqual(changeDeckPick(on, rare, { tier: 'cut', stake: -100 }, wallet), { ok: false, reason: 'stake' });
+  assert.deepEqual(changeDeckPick(on, rare, { tier: 'cut', stake: 0, total: true }, { balance: 900 }), {
+    ok: false,
+    reason: 'closed'
+  });
+  const paired = { event: at(1, false), now: T };
+  assert.deepEqual(changeDeckPick(paired, rare, { tier: 'cut', stake: 0, total: true }, wallet), {
+    ok: false,
+    reason: 'closed'
+  });
+});
+
+test('a card pick on its own count is its own outcome, and cancels only until round 1 starts', () => {
+  const card = CARD_LIST.find(
+    c => tierOf(c) === 'cut' && !isSafe(c, cardSizes(REPLAY_EVENT)) && exactMultiplier(c, 2) > 1
+  )!;
+  const on = { event: REPLAY_EVENT, now: 0 };
+  const placed = quoteCard(on, card, { stake: 100, exact: 2 }, newWallet('2027'));
+  assert.ok(placed.ok);
+  const wallet: Wallet = { ...newWallet('2027'), cardPicks: [{ ...placed.pick, id: 1 }] };
+  assert.equal(openCardPick(wallet, REPLAY_EVENT.slug, card.uid), undefined);
+  const open = openCardPick(wallet, REPLAY_EVENT.slug, card.uid, 2);
+  assert.ok(open);
+  const cancel = { exact: 2, stake: 0, total: true };
+  assert.deepEqual(changeCardPick(on, card, cancel, { balance: 900, open }), { ok: true, pick: null, delta: -100 });
+  const started = { event: at(1, false), now: T + PAIRED_MS };
+  assert.deepEqual(changeCardPick(started, card, cancel, { balance: 900, open }), { ok: false, reason: 'closed' });
 });
 
 test('a season record moves the price: steady day 2s pay less than a thin or a long losing record', () => {
@@ -324,11 +459,10 @@ test('over many events, player pick openers match how often featured players mak
   assert.ok(Math.abs(opened.cut - made.cut) / made.cut < 0.35, `cut ${opened.cut} against ${made.cut}`);
 });
 
-test('a day 2 pick ignores the exact-count parlay, which only top cut picks take', () => {
+test('a day 2 pick refuses an exact count, which only top cut picks take', () => {
   const rare = CARD_LIST.find(c => tierOf(c) === 'day2');
   const quoted = quoteCard({ event: REPLAY_EVENT, now: T }, rare, { stake: 20, exact: 2 }, newWallet('2027'));
-  assert.ok(quoted.ok);
-  assert.equal(quoted.pick.exact, undefined);
+  assert.deepEqual(quoted, { ok: false, reason: 'stake' });
 });
 
 test("an exact-count parlay isn't a safe pick", () => {

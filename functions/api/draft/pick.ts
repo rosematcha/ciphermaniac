@@ -11,6 +11,9 @@
  *   odds it was quoted on, the card book and the sizes they count over
  *   (book `cardRevision`), refused as `moved` on any other;
  * - `{ kind: 'house' }`: the house offer.
+ * A pick merges into the account's open pick on the same outcome. With
+ * `total: true`, a market, deck or card body's stake is that open pick's new
+ * total instead, and 0 cancels it, which names no card book (book `Restake`).
  *
  * The house step runs first, so a pick is checked against the newest state;
  * the write then lands only if nothing changed under it (see lib/draft/db).
@@ -26,24 +29,31 @@ import { sameOrigin } from '../../lib/auth/env.js';
 import {
   aboutOf,
   boardNames,
+  type CardPick,
   cardRevision,
+  changeCardPick,
+  changeDeckPick,
+  changeMarketPick,
   deckList,
+  type DeckPick,
+  type FixedChanged,
   HOUSE_AT_MOST,
   HOUSE_CARD,
   houseOffered,
   type Market,
-  type PickRefusal,
-  quoteCard,
-  quoteDeck,
-  quotePick
+  mergesSince,
+  openCardPick,
+  openDeckPick,
+  openMarketPick,
+  type PickRefusal
 } from '../../../shared/draft/book.js';
 import { cardList } from '../../../shared/draft/cards.js';
 import { carries, type EventState, LIST_TIERS, type ListTier } from '../../../shared/draft/event.js';
 import { isRecord } from '../../../shared/data/validate.js';
 import {
+  changePick,
   claimHouse,
-  placeFixedPick,
-  placeMarketPick,
+  type Outcome,
   type Placing,
   readEvent,
   readWallet,
@@ -92,29 +102,64 @@ async function boardCards(ready: Ready, state: EventState) {
   return { decks: deckList(book), cards: cardList(book), revision: book.revision ?? '' };
 }
 
+/** What the body asks of the open pick on its outcome: an addition, or with `total` its new total (book `Restake`). */
+const restake = (body: Record<string, unknown>) => ({ stake: num(body.stake), total: body.total === true });
+
+/** A cancel is priced on nothing that can move but a market, so it names no card book. */
+const cancels = (body: Record<string, unknown>) => body.total === true && body.stake === 0;
+
 async function marketPick({ ready, stored, at, body, now }: Asked): Promise<Response> {
   const wallet = await readWallet(ready.db, at.season, at.account);
   const market = stored.markets.find(m => m.id === body.market);
-  const order = { outcome: num(body.outcome), stake: num(body.stake), version: num(body.version) };
+  const order = { outcome: num(body.outcome), version: num(body.version), ...restake(body) };
   const { state } = stored.row;
-  const quoted = quotePick({ event: state, now }, market, order, wallet);
-  if (!quoted.ok || !market) {
-    return refused(quoted.ok ? 'closed' : quoted.reason, market);
+  const open = market && openMarketPick(wallet, at.slug, market, order.outcome);
+  const changed = changeMarketPick({ event: state, now }, market, order, { ...wallet, open });
+  if (!changed.ok || !market) {
+    return refused(changed.ok ? 'closed' : changed.reason, market);
   }
-  const pick = {
+  const { filled } = changed;
+  const pick = filled && {
     slug: at.slug,
     ...boardNames(state),
     market: market.id,
     about: aboutOf(market),
-    ...quoted.filled,
+    ...filled,
     at: now
   };
-  if ((await placeMarketPick(ready.db, at, { pick, next: quoted.next, quoted: order.version })) === null) {
+  const landed = await changePick(ready.db, at, {
+    outcome: { kind: 'market', key: market.id, path: '$.outcome', value: order.outcome, since: mergesSince(market) },
+    open: open ? { id: open.id, stake: open.charge } : null,
+    pick: pick && { body: pick, stake: pick.charge, at: now },
+    delta: changed.delta,
+    market: { next: changed.next, quoted: order.version }
+  });
+  if (!landed) {
     // Something moved under it: the market, the event, or the wallet from another tab.
     const current = (await readEvent(ready.db, at.slug))?.markets.find(m => m.id === market.id);
     return refused(current?.version !== order.version ? 'moved' : 'funds', current);
   }
-  return answer(ready, at, quoted.next);
+  return answer(ready, at, changed.next);
+}
+
+/** Lands a deck or card pick's change; refused as `funds` if the wallet or the open pick moved under it. */
+async function landFixed(
+  ready: Ready,
+  at: Placing,
+  { outcome, open }: { outcome: Outcome; open?: { id: number; stake: number } },
+  changed: FixedChanged<DeckPick | CardPick>
+) {
+  if (!changed.ok) {
+    return refused(changed.reason);
+  }
+  const { pick } = changed;
+  const landed = await changePick(ready.db, at, {
+    outcome,
+    open: open ? { id: open.id, stake: open.stake } : null,
+    pick: pick && { body: pick, stake: pick.stake, safe: 'safe' in pick && pick.safe === true, at: pick.at },
+    delta: changed.delta
+  });
+  return landed ? answer(ready, at) : refused('funds');
 }
 
 async function deckPick({ ready, stored, at, body, now }: Asked): Promise<Response> {
@@ -128,17 +173,15 @@ async function deckPick({ ready, stored, at, body, now }: Asked): Promise<Respon
     readWallet(ready.db, at.season, at.account),
     boardCards(ready, state)
   ]);
-  if ((body.revision ?? '') !== revision) {
+  if (!cancels(body) && (body.revision ?? '') !== revision) {
     return refused('moved');
   }
-  const deck = decks.find(d => d.label === body.deck);
-  const quoted = quoteDeck({ event: state, now, board }, deck, { tier, stake: num(body.stake) }, wallet);
-  if (!quoted.ok) {
-    return refused(quoted.reason);
-  }
-  return (await placeFixedPick(ready.db, at, { kind: 'deck', pick: quoted.pick })) === null
-    ? refused('funds')
-    : answer(ready, at);
+  const label = String(body.deck);
+  const open = openDeckPick(wallet, at.slug, label, tier);
+  const deck = decks.find(d => d.label === label);
+  const changed = changeDeckPick({ event: state, now, board }, deck, { tier, ...restake(body) }, { ...wallet, open });
+  const outcome = { kind: 'deck', key: `${tier}:${label}`, path: '$.tier', value: tier, since: 0 } as const;
+  return landFixed(ready, at, { outcome, open }, changed);
 }
 
 async function cardPick({ ready, stored, at, body, now }: Asked): Promise<Response> {
@@ -152,22 +195,16 @@ async function cardPick({ ready, stored, at, body, now }: Asked): Promise<Respon
     readWallet(ready.db, at.season, at.account),
     boardCards(ready, state)
   ]);
-  if ((body.revision ?? '') !== cardRevision(revision, state)) {
+  if (!cancels(body) && (body.revision ?? '') !== cardRevision(revision, state)) {
     return refused('moved');
   }
+  const uid = String(body.card);
   const exact = typeof body.exact === 'number' ? body.exact : undefined;
-  const quoted = quoteCard(
-    { event: state, now, board },
-    cards.find(c => c.uid === body.card),
-    { stake: num(body.stake), exact },
-    wallet
-  );
-  if (!quoted.ok) {
-    return refused(quoted.reason);
-  }
-  return (await placeFixedPick(ready.db, at, { kind: 'card', pick: quoted.pick })) === null
-    ? refused('funds')
-    : answer(ready, at);
+  const open = openCardPick(wallet, at.slug, uid, exact);
+  const card = cards.find(c => c.uid === uid);
+  const changed = changeCardPick({ event: state, now, board }, card, { exact, ...restake(body) }, { ...wallet, open });
+  const outcome = { kind: 'card', key: uid, path: '$.exact.copies', value: exact ?? null, since: 0 } as const;
+  return landFixed(ready, at, { outcome, open }, changed);
 }
 
 async function housePick({ ready, stored, at, now }: Asked): Promise<Response> {

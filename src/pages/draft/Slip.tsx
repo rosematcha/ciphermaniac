@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show, untrack } from 'solid-js';
 import {
   type About,
   aboutOf,
@@ -13,7 +13,7 @@ import {
 import { quote, type Quote } from '../../../shared/draft/lmsr';
 import { PHONE_QUERY, returnFocus } from './Sheet';
 import type { EventStore } from './store';
-import { gateOf, openingStake, pickKey, points, quickStakes, unsavedText } from './view';
+import { gateOf, pickKey, points, unsavedText } from './view';
 
 export interface Selection {
   market: string;
@@ -121,7 +121,7 @@ interface FormProps {
 }
 
 /** What a quote pays if right: for a player's finish, from the last place inside it to 1st (book `paysAt`). */
-function paysText(payout: number, par: number | undefined): string {
+export function paysText(payout: number, par: number | undefined): string {
   return par ? `${points(paysAt({ payout, par }))}–${points(paysAt({ payout, par }, 2))}` : points(payout);
 }
 
@@ -165,13 +165,7 @@ function SlipForm(props: FormProps) {
     >
       {props.children}
       <div class='dr-strip-stake'>
-        <StakeField
-          stake={props.stake}
-          balance={props.balance}
-          cap={props.room}
-          setStake={props.setStake}
-          ref={props.ref}
-        />
+        <StakeField stake={props.stake} setStake={props.setStake} ref={props.ref} />
       </div>
       <div class='dr-strip-figs'>
         <Row label='Average price' value={props.quoted ? props.quoted.average.toFixed(1) : '–'} />
@@ -245,39 +239,25 @@ export function SlipDone(props: {
   );
 }
 
-/** The stake field and its quick stakes, shared by every pick. */
+/** The stake field, shared by every pick: always typed, never filled in for the player. */
 export function StakeField(props: {
   stake: number;
-  balance: number;
-  /** The most a quick stake offers, where a limit is lower than the wallet. */
-  cap?: number;
   setStake: (n: number) => void;
   ref: (el: HTMLInputElement) => void;
 }) {
   return (
-    <>
-      <label class='dr-slip-stake'>
-        <span>Stake</span>
-        <input
-          ref={props.ref}
-          type='number'
-          inputmode='numeric'
-          min='1'
-          step='1'
-          value={props.stake || ''}
-          onInput={e => props.setStake(Math.max(0, Math.floor(Number(e.currentTarget.value) || 0)))}
-        />
-      </label>
-      <div class='dr-slip-quick' role='group' aria-label='Quick stakes'>
-        <For each={quickStakes(props.balance, props.cap)}>
-          {n => (
-            <button type='button' class='chip' onClick={() => props.setStake(n)}>
-              {points(n)}
-            </button>
-          )}
-        </For>
-      </div>
-    </>
+    <label class='dr-slip-stake'>
+      <span>Stake</span>
+      <input
+        ref={props.ref}
+        type='number'
+        inputmode='numeric'
+        min='1'
+        step='1'
+        value={props.stake || ''}
+        onInput={e => props.setStake(Math.max(0, Math.floor(Number(e.currentTarget.value) || 0)))}
+      />
+    </label>
   );
 }
 
@@ -304,7 +284,7 @@ export function Slip(props: {
     const picks = props.store.signedIn() ? wallet.picks : null;
     return m ? moveRoom(m, props.selection.outcome, picks, event?.slug ?? '') : 0;
   };
-  const [stake, setStake] = createSignal(untrack(() => openingStake(props.store.book().wallet.balance, room())));
+  const [stake, setStake] = createSignal(0);
   const [seenVersion, setSeenVersion] = createSignal(untrack(() => market()?.version ?? 0));
   const [problem, setProblem] = createSignal('');
   const [placed, setPlaced] = createSignal<{ label: string; payout: number; most: number } | null>(null);
@@ -395,11 +375,13 @@ export function Slip(props: {
     const result = await props.store.place({ ...props.selection, stake: stake(), version: seenVersion() });
     if (result.ok) {
       const { pick } = result;
-      setPlaced({
-        label: pickLabel(props.store, props.selection),
-        payout: paysAt(pick),
-        most: paysAt(pick, pick.par ? 2 : 1)
-      });
+      setPlaced(
+        pick && {
+          label: pickLabel(props.store, props.selection),
+          payout: paysAt(pick),
+          most: paysAt(pick, pick.par ? 2 : 1)
+        }
+      );
       return;
     }
     const problems: Partial<Record<typeof result.reason, string>> = {

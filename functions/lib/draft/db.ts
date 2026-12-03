@@ -261,61 +261,113 @@ export interface Placing {
 const inserted = (results: { results?: unknown[] }[]): number | null =>
   ((results.at(-1)?.results?.[0] ?? null) as { id: number } | null)?.id ?? null;
 
-/** Records a market pick and moves its market, or nothing if the market, the event or the wallet changed. */
-export async function placeMarketPick(
-  db: D1Like,
-  at: Placing,
-  { pick, next, quoted }: { pick: Omit<Pick, 'id'>; next: Market; quoted: number }
-): Promise<number | null> {
-  const token = newToken();
-  const results = await db.batch([
-    ensureWallet(db, at.season, at.account),
-    db
-      .prepare(
-        "UPDATE draft_markets SET body = ?6, version = version + 1, token = ?7 WHERE slug = ?4 AND id = ?8 AND version = ?9 AND status = 'open' " +
-          `AND ${eventIs} AND EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND balance >= ?3)`
-      )
-      .bind(at.season, at.account, pick.charge, at.slug, at.seen, JSON.stringify(next), token, next.id, quoted),
-    db
-      .prepare(
-        `UPDATE draft_wallets SET balance = balance - ?3, riding = riding + ?3, token = ?4, ${onWeekend(7)} ` +
-          'WHERE season = ?1 AND account = ?2 AND EXISTS (SELECT 1 FROM draft_markets WHERE slug = ?5 AND id = ?6 AND token = ?4)'
-      )
-      .bind(at.season, at.account, pick.charge, token, at.slug, next.id, at.weekend),
-    db
-      .prepare(
-        "INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, at) SELECT ?1, ?2, ?3, 'market', ?4, ?5, ?6, ?7 " +
-          'WHERE EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND token = ?8) RETURNING id'
-      )
-      .bind(at.season, at.account, at.slug, next.id, JSON.stringify(pick), pick.charge, pick.at, token)
-  ]);
-  return inserted(results);
+/** Which of the account's open picks on the event a change is to: its kind and key, and its outcome or count in the body. */
+export interface Outcome {
+  kind: 'market' | 'deck' | 'card';
+  /** The row's `market`: a market pick's market, `tier:deck`, or a card's set and number. */
+  key: string;
+  /** Where the body keeps the outcome (`$.outcome`, `$.tier`, `$.exact.copies`), and its value. */
+  path: string;
+  value: string | number | null;
+  /** Open picks on it from before this time (ms) stay apart: a market's from before the house last priced it. */
+  since: number;
 }
 
-/** A house-priced pick as its row keeps it: a deck pick by tier and deck, a card pick by card. */
-export type Fixed = { kind: 'deck'; pick: Omit<DeckPick, 'id'> } | { kind: 'card'; pick: Omit<CardPick, 'id'> };
+/** A pick placed, merged into the open one on its outcome, changed or cancelled (shared/draft/book `Restake`). */
+export interface Change {
+  outcome: Outcome;
+  /** The open pick it replaces: its row and the stake that row holds. Null for a new pick. */
+  open: { id: number; stake: number } | null;
+  /** The pick after it; null cancels the open one. */
+  pick: { body: object; stake: number; safe?: boolean; at: number } | null;
+  /** Points it takes from the wallet; negative for what it gives back. */
+  delta: number;
+  /** A market pick: the market after it, and the version the change was quoted at. */
+  market?: { next: Market; quoted: number };
+}
 
-/** Records a deck or card pick, or nothing if the event changed or the wallet is short. */
-export async function placeFixedPick(db: D1Like, at: Placing, { kind, pick }: Fixed): Promise<number | null> {
-  const token = newToken();
-  const safe = kind === 'card' && pick.safe;
-  const key = kind === 'card' ? pick.card : `${pick.tier}:${pick.deck}`;
+/**
+ * Binds the parameters a statement uses from the list every statement in a
+ * change shares, up to the highest it numbers, since D1 takes no more.
+ */
+function prepared(db: D1Like, sql: string, params: unknown[]) {
+  const last = Math.max(...[...sql.matchAll(/\?(\d+)/g)].map(m => Number(m[1])));
+  return db.prepare(sql).bind(...params.slice(0, last));
+}
+
+/** The account's open picks on the change's outcome. */
+const onOutcome =
+  'account = ?2 AND result IS NULL AND slug = ?4 AND kind = ?12 AND market = ?13 AND json_extract(body, ?14) IS ?15';
+
+/**
+ * The open pick a change replaces is still open, on its outcome, at the stake
+ * it read; with none, no other change opened one since `since`.
+ */
+const stillOpen =
+  `(EXISTS (SELECT 1 FROM draft_picks WHERE id = ?10 AND stake = ?11 AND ${onOutcome}) OR ` +
+  `(?10 IS NULL AND NOT EXISTS (SELECT 1 FROM draft_picks WHERE season = ?1 AND at >= ?23 AND ${onOutcome})))`;
+
+const walletMoved = 'EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND token = ?6)';
+
+const ROW = {
+  insert:
+    'INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, safe, at) ' +
+    `SELECT ?1, ?2, ?4, ?12, ?13, ?16, ?17, ?18, ?19 WHERE ${walletMoved} RETURNING id`,
+  update: `UPDATE draft_picks SET body = ?16, stake = ?17, safe = ?18, at = ?19 WHERE id = ?10 AND ${walletMoved} RETURNING id`,
+  remove: `DELETE FROM draft_picks WHERE id = ?10 AND ${walletMoved} RETURNING id`
+};
+
+/**
+ * Lands a change to the account's picks on one outcome, or nothing if the
+ * event, the market (at the version quoted), the open pick, or the wallet
+ * changed under it, or the wallet is short. The wallet's riding moves by the
+ * stake's change, and what a cancelled market pick sold back below its cost
+ * counts in the weekend's net.
+ */
+const pickParams = (pick: Change['pick']) =>
+  pick ? [JSON.stringify(pick.body), pick.stake, pick.safe ? 1 : 0, pick.at] : [null, null, 0, null];
+
+const marketParams = (market: Change['market']) =>
+  market ? [JSON.stringify(market.next), market.next.id, market.quoted] : [null, null, null];
+
+/** The statements that move the wallet: with a market, the market first, at the version quoted. */
+function movesOf(market: boolean): string[] {
+  const wallet = `UPDATE draft_wallets SET balance = balance - ?3, riding = riding + ?8, token = ?6, ${onWeekend(7, '?9')} WHERE season = ?1 AND account = ?2`;
+  return market
+    ? [
+        "UPDATE draft_markets SET body = ?20, version = version + 1, token = ?6 WHERE slug = ?4 AND id = ?21 AND version = ?22 AND status = 'open' " +
+          `AND ${eventIs} AND EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND balance >= ?3) AND ${stillOpen}`,
+        `${wallet} AND EXISTS (SELECT 1 FROM draft_markets WHERE slug = ?4 AND id = ?21 AND token = ?6)`
+      ]
+    : [`${wallet} AND balance >= ?3 AND ${eventIs} AND ${stillOpen}`];
+}
+
+/**
+ * Lands a change to the account's picks on one outcome, or nothing if the
+ * event, the market (at the version quoted), the open pick, or the wallet
+ * changed under it, or the wallet is short. The wallet's riding moves by the
+ * stake's change, and what a cancelled market pick sold back below its cost
+ * counts in the weekend's net.
+ */
+export async function changePick(db: D1Like, at: Placing, change: Change): Promise<boolean> {
+  const { outcome, open, pick, delta, market } = change;
+  const rides = (pick?.stake ?? 0) - (open?.stake ?? 0);
+  const placing = [at.season, at.account, delta, at.slug, at.seen, newToken(), at.weekend, rides, rides - delta];
+  const replacing = open ? [open.id, open.stake] : [null, null];
+  const params = [
+    ...placing,
+    ...replacing,
+    ...[outcome.kind, outcome.key, outcome.path, outcome.value],
+    ...pickParams(pick),
+    ...marketParams(market),
+    outcome.since
+  ];
+  const row = pick ? (open ? ROW.update : ROW.insert) : ROW.remove;
   const results = await db.batch([
     ensureWallet(db, at.season, at.account),
-    db
-      .prepare(
-        `UPDATE draft_wallets SET balance = balance - ?3, riding = riding + ?3, token = ?6, ${onWeekend(7)} ` +
-          `WHERE season = ?1 AND account = ?2 AND balance >= ?3 AND ${eventIs}`
-      )
-      .bind(at.season, at.account, pick.stake, at.slug, at.seen, token, at.weekend),
-    db
-      .prepare(
-        'INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, safe, at) SELECT ?1, ?2, ?3, ?10, ?4, ?5, ?6, ?7, ?8 ' +
-          'WHERE EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND token = ?9) RETURNING id'
-      )
-      .bind(at.season, at.account, at.slug, key, JSON.stringify(pick), pick.stake, safe ? 1 : 0, pick.at, token, kind)
+    ...[...movesOf(Boolean(market)), row].map(sql => prepared(db, sql, params))
   ]);
-  return inserted(results);
+  return inserted(results) !== null;
 }
 
 /** Takes the house offer once an event, while the wallet is nearly out; null if it isn't. */

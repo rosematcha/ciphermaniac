@@ -1,4 +1,4 @@
-import { createSignal, For, Show, untrack } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import { CardImage } from '../../components/CardImage';
 import { cardLeast, cardMost, type CardPick, cardSizes, CLOSED } from '../../../shared/draft/book';
 import {
@@ -15,7 +15,7 @@ import {
 import { returnFocus, Sheet } from './Sheet';
 import { OneEvent, SlipDone, StakeField } from './Slip';
 import type { EventStore } from './store';
-import { boardEvents, cardGateOf, cardOpeningStake, gains, leastGaining, points, unsavedText } from './view';
+import { boardEvents, cardGateOf, gains, leastGaining, points, unsavedText } from './view';
 
 /** A multiplier as the slip shows it: two decimals under 2, one under 10, whole above. */
 export function times(x: number): string {
@@ -87,7 +87,7 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
   const posted = () => cardOdds(card(), sizes());
   const least = () =>
     Math.min(MULTIPLIER_CAP, posted().hit * (exact() === undefined ? 1 : exactMultiplier(card(), exact() ?? 0)));
-  const [stake, setStake] = createSignal(untrack(() => cardOpeningStake(wallet().balance, least())));
+  const [stake, setStake] = createSignal(0);
   const open = () => cardGateOf(props.store);
   const most = () => maxMultiplier(card(), sizes(), exact());
   // What a hit pays at the least and the most, at every event on a board; null without a stake.
@@ -123,7 +123,8 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
       .finally(() => setPlacing(false));
     if (result.ok) {
       // From the saved pick, not the form, which can change while the save waits.
-      setPlaced({ label: pickedCard(result.pick), payout: cardLeast(result.pick), most: cardMost(result.pick) });
+      const { pick } = result;
+      setPlaced(pick && { label: pickedCard(pick), payout: cardLeast(pick), most: cardMost(pick) });
       return;
     }
     const problems: Partial<Record<typeof result.reason, string>> = {
@@ -164,7 +165,6 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
             <p class='dr-slip-what'>{cardLabel({ ...card(), tier: tier() })}</p>
             <StakeField
               stake={stake()}
-              balance={wallet().balance}
               setStake={n => {
                 setStake(n);
                 setProblem('');

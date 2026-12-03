@@ -217,6 +217,7 @@ test('a card pick opens in a dialog, places, and shows in My picks led by its ar
 
   const dialog = page.getByRole('dialog', { name: 'Your pick' });
   await expect(dialog).toContainText(PICK);
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('button', { name: 'Place pick' }).click();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toBeHidden();
@@ -224,7 +225,7 @@ test('a card pick opens in a dialog, places, and shows in My picks led by its ar
 
   await page.getByRole('tab', { name: 'My picks' }).click();
   // Screen readers hear the dialog's one sentence; the row shows the card's art, its name, then the ask.
-  const cell = page.getByRole('cell', { name: PICK });
+  const cell = page.getByRole('cell', { name: PICK, exact: true });
   await expect(cell).toBeVisible();
   await expect(cell.locator('.dr-art .card-crop-art img')).toHaveAttribute('alt', '');
   await expect(cell.locator('b')).toHaveText("Boss's Orders MEG 114");
@@ -295,6 +296,7 @@ test('a settled pick stays on its row with how it ended, and a seat links to its
     '/live/testcup-2027/player/ines-varga--de'
   );
   await page.getByRole('button', { name: /: Ines Varga wins table 301$/ }).click();
+  await page.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await page.getByRole('button', { name: 'Place pick' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   const held = page.locator('.dr-seat', { hasText: 'Ines Varga' }).locator('.dr-held');
@@ -331,6 +333,7 @@ test('a card receipt shows the pick that was saved, even if the form changes whi
         );
       })
   );
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('button', { name: 'Place pick' }).click();
   await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('10');
   await page.evaluate(() => (window as unknown as { releaseDraft: () => void }).releaseDraft());
@@ -377,6 +380,7 @@ test('a pick in another browser tab leaves focus on the Draft tab and the match 
   const cards = page.getByRole('tab', { name: 'Cards' });
   await cards.click();
   await other.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  await other.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await other.getByRole('button', { name: 'Place pick' }).click();
   await expect(other.getByRole('button', { name: 'Done' })).toBeVisible();
   await expect(cards).toBeFocused();
@@ -396,6 +400,7 @@ test('a pick in another browser tab leaves focus on the Draft tab and the match 
     .getByRole('button', { name: /wins table/ })
     .first()
     .click();
+  await other.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await other.getByRole('button', { name: 'Place pick' }).click();
   await expect(other.getByRole('button', { name: 'Done' })).toBeVisible();
   await expect(seat).toBeFocused();
@@ -407,6 +412,7 @@ test('when the price moves and then the round starts, focus follows the strip ac
   await open(page, server);
   await page.getByRole('tab', { name: 'Matches' }).click();
   await page.getByRole('button', { name: /: Ines Varga wins table 301$/ }).click();
+  await page.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await page.getByRole('button', { name: 'Place pick' }).focus();
 
   // A signed-in pick elsewhere moves the market.
@@ -462,13 +468,61 @@ test('a signed-in pick goes to the server, and My picks shows the season it answ
   await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Your pick' });
   await expect(dialog).toContainText('Dragapult makes day 2');
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('button', { name: 'Place pick' }).click();
   await expect(dialog.getByText('Pays about 7.2 a copy.')).toBeVisible();
   const revision = BOOK.revision ?? '';
   expect(asked).toEqual({ event: SLUG, kind: 'deck', deck: 'Dragapult', tier: 'day2', stake: 100, revision });
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('tab', { name: 'My picks' }).click();
-  await expect(page.getByRole('cell', { name: 'Dragapult makes day 2' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Dragapult makes day 2', exact: true })).toBeVisible();
+});
+
+test("an open pick's menu in My picks changes its stake to a new total, or cancels it", async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  const asked: unknown[] = [];
+  const pick = {
+    id: 7,
+    slug: SLUG,
+    deck: 'Dragapult',
+    tier: 'day2',
+    stake: 100,
+    predicted: 0.15,
+    copies: [13.8],
+    at: NOW
+  };
+  const wallet = { season: '2027', balance: 900, picks: [], deckPicks: [pick], cardPicks: [], house: [] };
+  await page.route('**/api/draft/me', route => route.fulfill({ json: { wallet } }));
+  await page.route('**/api/draft/pick', async route => {
+    const body = route.request().postDataJSON() as { stake: number };
+    asked.push(body);
+    const deckPicks = body.stake > 0 ? [{ ...pick, stake: body.stake }] : [];
+    await route.fulfill({ json: { wallet: { ...wallet, balance: 1000 - body.stake, deckPicks } } });
+  });
+  await page.goto('/tools/draft');
+  await page.getByRole('tab', { name: 'My picks' }).click();
+  const more = page.getByRole('button', { name: 'Change or cancel: Dragapult makes day 2' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Change stake' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await expect(dialog.getByRole('spinbutton', { name: 'Stake' })).toHaveValue('100');
+  await expect(dialog.getByRole('button', { name: 'Cancel pick' })).toHaveCount(0);
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('40');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  const revision = BOOK.revision ?? '';
+  const order = { event: SLUG, kind: 'deck', deck: 'Dragapult', tier: 'day2', total: true, revision };
+  expect(asked).toEqual([{ ...order, stake: 40 }]);
+  const row = page.locator('tr', { hasText: 'Dragapult makes day 2' });
+  await expect(row.locator('td').nth(1)).toHaveText('40');
+  await expect(more).toBeFocused();
+
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Cancel pick' }).click();
+  await expect(row).toHaveCount(0);
+  expect(asked[1]).toEqual({ ...order, stake: 0 });
+  await expect(page.getByRole('tab', { name: 'My picks' })).toBeFocused();
 });
 
 test('with nothing scheduled, the boards show their closed states', async ({ page }) => {
@@ -817,6 +871,7 @@ test('a pick the server refuses as closed says why in its dialog, and the board 
   await page.goto('/tools/draft');
   await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('button', { name: 'Place pick' }).click();
   await expect(dialog.getByRole('status')).toHaveText('Closed when round 1 paired');
   await expect(dialog.getByRole('button', { name: 'Place pick' })).toBeDisabled();
@@ -824,6 +879,7 @@ test('a pick the server refuses as closed says why in its dialog, and the board 
 
   await page.getByRole('tab', { name: 'Cards' }).click();
   await page.getByRole('button', { name: `Pick: ${PICK}` }).click();
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('button', { name: 'Place pick' }).click();
   await expect(dialog.getByRole('status')).toHaveText('Closed when round 1 started');
   await expect(dialog.getByRole('button', { name: 'Place pick' })).toBeDisabled();
@@ -890,6 +946,7 @@ test('a signed-in pick the server fails says the pick did not go through', async
   await page.route('**/api/draft/pick', route => route.fulfill({ status: 500, body: '' }));
   await page.goto('/tools/draft');
   await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  await page.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await page.getByRole('button', { name: 'Place pick' }).click();
   await expect(page.getByText("The pick didn't go through, so nothing was charged. Try again.")).toBeVisible();
 });
@@ -1011,6 +1068,7 @@ test('the notice leads to open picks: from it, a card pick places at the same in
   await page.getByRole('tab', { name: 'Cards' }).click();
   await page.getByRole('button', { name: `Pick: ${PICK}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('button', { name: 'Place pick' }).click();
   await expect(dialog.getByRole('heading', { name: 'Picked' })).toBeVisible();
 });
@@ -1080,6 +1138,7 @@ test('a player pick is that they make it, and pays more the higher they finish',
   const dialog = page.getByRole('dialog', { name: 'Your pick' });
   await expect(dialog).toContainText('Ines Varga makes day 2');
   await expect(dialog.getByRole('button', { name: /^(Yes|No)\b/ })).toHaveCount(0);
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   // 100 at 50 buys about 190 at the line's price; a par of 1.5 pays two thirds of it at the line, twice that for 1st.
   const pays = dialog.locator('.dr-slip-row', { hasText: 'Pays if right' }).locator('b');
   await expect(pays).toHaveText(/^\d+–\d+$/);
@@ -1096,6 +1155,7 @@ test('Shift+Tab from a tier chosen with the arrows stays in the player dialog', 
   await page.getByRole('tab', { name: 'Players' }).click();
   await page.getByRole('button', { name: 'Pick: Ines Varga' }).click();
   const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('radio', { name: 'Day 2' }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(dialog.getByRole('radio', { name: 'Top 128' })).toBeChecked();
@@ -1150,6 +1210,7 @@ test('on a weekend board, a deck pick counts copies at both events, and a card p
   const each = tenths(100 / (share * 26));
   await deck.getByRole('radio', { name: 'Top cut' }).click();
   await expect(deck).toContainText('Dragapult makes the top cut');
+  await deck.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await deck.getByRole('button', { name: 'Place pick' }).click();
   // A copy at either event is worth half what one at a lone event would be.
   await expect(deck.getByText(`Pays about ${each} a copy at Test Cup, ${each} at Second Cup.`)).toBeVisible();
@@ -1175,7 +1236,7 @@ test('on a weekend board, a deck pick counts copies at both events, and a card p
 
   await page.getByRole('tab', { name: 'My picks' }).click();
   const row = page.locator('tr', { hasText: 'Dragapult makes the top cut' });
-  await expect(row.locator('td').last()).toHaveText(each);
+  await expect(row.locator('td').nth(2)).toHaveText(each);
   // A deck pick leads with its icons on a tile.
   await expect(row.locator('.dr-art.is-tile .arche-icons')).toHaveCount(1);
   await expect(page.locator('td', { hasText: PICK })).toContainText(
@@ -1274,7 +1335,7 @@ for (const signedIn of [false, true]) {
     ).toBeVisible();
     // Match and player picks name their event too, since both events can share a table.
     await expect(page.getByRole('cell', { name: 'Sydney: Ines Varga wins table 301, round 1' })).toBeVisible();
-    await expect(page.locator('tr', { hasText: 'Dragapult makes the top cut' }).locator('td').last()).toHaveText('3.8');
+    await expect(page.locator('tr', { hasText: 'Dragapult makes the top cut' }).locator('td').nth(2)).toHaveText('3.8');
   });
 }
 
@@ -1334,6 +1395,7 @@ test('on a weekend board, an event without player picks yet says when they open'
 test('a tab open across a new season shows its fresh wallet, and saves only to it', async ({ page }) => {
   const server = await open(page);
   await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  await page.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await page.getByRole('button', { name: 'Place pick' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('.dr-balance')).toHaveText('900 points');

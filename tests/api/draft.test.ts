@@ -13,7 +13,7 @@ import * as pick from '../../functions/api/draft/pick.ts';
 import * as picks from '../../functions/api/draft/picks.ts';
 import * as season from '../../functions/api/draft/season.ts';
 import { createSession } from '../../functions/lib/auth/session.ts';
-import { createEvent, duePicks, readEvent, settlePicks, writeStep } from '../../functions/lib/draft/db.ts';
+import { changePick, createEvent, duePicks, readEvent, settlePicks, writeStep } from '../../functions/lib/draft/db.ts';
 import type { DraftEnv } from '../../functions/lib/draft/house.ts';
 import {
   cardRevision,
@@ -261,6 +261,76 @@ test('a card pick takes the stake at the posted odds, and a safe pick takes any 
   assert.equal(wallet.cardPicks[0].safe, true);
   const more = await send(cookie, { kind: 'card', card: 'MEG 114', stake: 300, revision });
   assert.equal(more.status, 200);
+});
+
+/** The account's wallet row: what it holds and what rides on open picks. */
+const walletRow = (account: string) => ({
+  ...(live.raw.prepare('SELECT balance, riding FROM draft_wallets WHERE account = ?').get(account) as object)
+});
+
+test('a second card pick on the same card merges into the open one, which changes to a new total or cancels', async () => {
+  await published();
+  const cookie = await signIn('pat');
+  const revision = await quotedOn();
+  const boss = { kind: 'card', card: 'MEG 114', revision };
+  assert.equal((await send(cookie, { ...boss, stake: 80 })).status, 200);
+  assert.equal((await send(cookie, { ...boss, stake: 300 })).status, 200);
+  const merged = await mine(cookie);
+  assert.deepEqual(
+    merged.cardPicks.map(p => p.stake),
+    [380]
+  );
+  assert.deepEqual(walletRow('id-pat'), { balance: START_BALANCE - 380, riding: 380 });
+
+  assert.equal((await send(cookie, { ...boss, stake: 100, total: true })).status, 200);
+  assert.deepEqual(
+    (await mine(cookie)).cardPicks.map(p => [p.id, p.stake]),
+    [[merged.cardPicks[0].id, 100]]
+  );
+  // A cancel names no card book: it gives back the stake whatever the odds have done since.
+  assert.equal((await send(cookie, { kind: 'card', card: 'MEG 114', stake: 0, total: true })).status, 200);
+  assert.deepEqual((await mine(cookie)).cardPicks, []);
+  assert.deepEqual(walletRow('id-pat'), { balance: START_BALANCE, riding: 0 });
+});
+
+test("a cancelled market pick sells back at the market's version, which it moves", async () => {
+  await withPlayers();
+  const cookie = await signIn('pat');
+  const order = { kind: 'market', market: PLAYER, outcome: 0 };
+  assert.equal((await send(cookie, { ...order, stake: 100, version: 0 })).status, 200);
+  assert.equal((await send(cookie, { ...order, stake: 50, version: 1 })).status, 200);
+  assert.equal((await mine(cookie)).picks.length, 1);
+  const stale = await send(cookie, { ...order, stake: 0, total: true, version: 1 });
+  assert.equal(((await stale.json()) as { reason: string }).reason, 'moved');
+  const cancelled = await send(cookie, { ...order, stake: 0, total: true, version: 2 });
+  assert.equal(cancelled.status, 200);
+  assert.equal(((await cancelled.json()) as { market: Market }).market.version, 3);
+  assert.deepEqual((await mine(cookie)).picks, []);
+  // Nobody else picked, so it gives back all it cost.
+  assert.deepEqual(walletRow('id-pat'), { balance: START_BALANCE, riding: 0 });
+});
+
+test('a change to an open pick another tab already changed lands nothing', async () => {
+  await published();
+  const cookie = await signIn('pat');
+  const revision = await quotedOn();
+  assert.equal((await send(cookie, { kind: 'card', card: 'MEG 114', stake: 80, revision })).status, 200);
+  const [open] = (await mine(cookie)).cardPicks;
+  const { row } = (await readEvent(live, SLUG))!;
+  const at = { season: row.season, account: 'id-pat', slug: SLUG, seen: row.sync, weekend: weekendOf(row.state) };
+  const outcome = { kind: 'card', key: 'MEG 114', path: '$.exact.copies', value: null, since: 0 } as const;
+  const stale = { outcome, open: { id: open.id, stake: 50 }, pick: null, delta: -50 };
+  assert.equal(await changePick(live, at, stale), false);
+  // A row id freed and taken again by another outcome's pick isn't the pick a stale change read.
+  const other = { ...stale, outcome: { ...outcome, key: 'MEG 115' }, open: { id: open.id, stake: 80 }, delta: -80 };
+  assert.equal(await changePick(live, at, other), false);
+  // With no open pick named, a second pick on the outcome can't open beside the first.
+  const beside = { outcome, open: null, pick: { body: open, stake: 10, at: 0 }, delta: 10 };
+  assert.equal(await changePick(live, at, beside), false);
+  assert.deepEqual(
+    (await mine(cookie)).cardPicks.map(p => p.stake),
+    [80]
+  );
 });
 
 test('a whole stake only: a fractional market pick is refused', async () => {

@@ -78,3 +78,19 @@ export function Sheet(props: SheetProps) {
     </Portal>
   );
 }
+
+/** Closes a popover on Escape or a press outside it, while the calling scope lives. */
+export function dismissOn(root: () => HTMLElement | undefined, close: () => void): void {
+  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  const onPointer = (e: PointerEvent) => {
+    if (e.target instanceof Node && !root()?.contains(e.target)) {
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('pointerdown', onPointer);
+  onCleanup(() => {
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('pointerdown', onPointer);
+  });
+}

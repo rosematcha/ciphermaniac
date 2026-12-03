@@ -8,7 +8,7 @@ import { openFinishes } from './PlayersBoard';
 import { returnFocus, Sheet } from './Sheet';
 import { FINISHES, type Selection, Slip, SlipDone, StakeField } from './Slip';
 import type { EventStore } from './store';
-import { deckGateOf, openingStake, perCopyText, pickKey, points, unsavedText } from './view';
+import { deckGateOf, perCopyText, pickKey, points, unsavedText } from './view';
 
 /** Each finish's name on the dialog's switch. */
 const TIER_LABELS: Record<ListTier, string> = { day2: 'Day 2', t128: 'Top 128', cut: 'Top cut' };
@@ -50,7 +50,7 @@ export function DeckSheet(props: { store: EventStore; deck: DeckInfo; onClose: (
   const wallet = () => props.store.book().wallet;
   const tiers = () => LIST_TIERS.filter(tier => tierOffered(events(), tier));
   const [tier, setTier] = createSignal<ListTier>('day2');
-  const [stake, setStake] = createSignal(untrack(() => openingStake(wallet().balance)));
+  const [stake, setStake] = createSignal(0);
   const [problem, setProblem] = createSignal('');
   const [placing, setPlacing] = createSignal(false);
   const [placed, setPlaced] = createSignal<DeckPick | null>(null);
@@ -112,7 +112,6 @@ export function DeckSheet(props: { store: EventStore; deck: DeckInfo; onClose: (
             <Finishes tiers={tiers()} selected={tier()} onSelect={setTier} />
             <StakeField
               stake={stake()}
-              balance={wallet().balance}
               setStake={n => {
                 setStake(n);
                 setProblem('');

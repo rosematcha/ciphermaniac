@@ -728,6 +728,46 @@
 .dr-their-picks .dr-h3:first-child {
   margin-top: 0;
 }
+/* My picks: each open row's more menu, quieter than the row, floating from its button. */
+.dr-table .data td.dr-row-act {
+  width: 1%;
+  padding-inline: 4px 8px;
+  text-align: right;
+}
+.dr-more-btn {
+  min-height: 30px;
+  padding: 4px 6px;
+  color: var(--muted);
+}
+.dr-menu {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  min-width: 160px;
+  padding: 4px;
+  background: var(--surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+}
+.dr-menu button {
+  padding: 8px 10px;
+  font: inherit;
+  font-size: var(--text-base);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+.dr-menu button:hover,
+.dr-menu button:focus-visible {
+  background: var(--row-hover);
+}
+.dr-menu .dr-menu-cancel {
+  color: var(--negative);
+}
 .dr-their-picks .dr-table + .dr-table {
   margin-top: var(--space-2);
 }
@@ -935,6 +975,8 @@ body[data-mode='dark'] .dr-sso-google {
 /* ---------- Phones and narrow tablets ---------- */
 @media (max-width: 900px) {
   .dr-buy,
+  .dr-more-btn,
+  .dr-menu button,
   .dr-slip-quick .chip,
   .dr-replay .btn,
   .dr-offer .btn,

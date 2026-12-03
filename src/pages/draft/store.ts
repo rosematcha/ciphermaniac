@@ -23,8 +23,12 @@ import {
   HOUSE_CARD,
   type Listed,
   type Market,
+  type Pick as MarketPick,
   newWallet,
   NO_LISTS,
+  openCardPick,
+  openDeckPick,
+  type Restake,
   settleWallet,
   type Wallet
 } from '../../../shared/draft/book';
@@ -423,6 +427,19 @@ interface Actions {
   send: (body: Record<string, unknown>) => Promise<Posted>;
 }
 
+/**
+ * A signed-in change's answer: the open pick on its outcome as the server now
+ * holds it, or none once cancelled. A pick the answer doesn't hold wasn't saved.
+ */
+function changed<P>(answer: Posted, order: Restake, find: (wallet: Wallet) => P | undefined) {
+  if (!answer.ok) {
+    return answer;
+  }
+  const pick = find(answer.wallet) ?? null;
+  const cancelled = order.total === true && order.stake === 0;
+  return pick || cancelled ? { ok: true as const, pick } : UNSAVED;
+}
+
 /** Picks and the house offer, signed in through the server or local in this browser. */
 function actions({ book, signedIn, local, send }: Actions) {
   const place = async (order: Order): Promise<PlaceResult> => {
@@ -432,8 +449,9 @@ function actions({ book, signedIn, local, send }: Actions) {
     }
     if (signedIn()) {
       const answer = await send({ event: event.slug, kind: 'market', ...order });
-      const pick = answer.ok ? answer.wallet.picks.at(-1) : undefined;
-      return answer.ok ? (pick ? { ok: true, pick } : UNSAVED) : answer;
+      // The newest open pick there: a pick merges into none on a match market, or from before a reprice.
+      const mine = (p: MarketPick) => p.slug === event.slug && p.market === order.market && p.outcome === order.outcome;
+      return changed(answer, order, w => w.picks.filter(p => !p.result && mine(p)).at(-1));
     }
     const market = markets.find(m => m.id === order.market);
     return local()?.run(w => localPick(w, { event }, market, order), UNSAVED) ?? CLOSED;
@@ -446,8 +464,7 @@ function actions({ book, signedIn, local, send }: Actions) {
     }
     if (signedIn()) {
       const answer = await send({ event: event.slug, kind: 'deck', ...order, revision });
-      const pick = answer.ok ? answer.wallet.deckPicks.at(-1) : undefined;
-      return answer.ok ? (pick ? { ok: true, pick } : UNSAVED) : answer;
+      return changed(answer, order, w => openDeckPick(w, event.slug, order.deck, order.tier));
     }
     const deck = book().decks.find(d => d.label === order.deck);
     return local()?.run(w => localDeck(w, { event, board: events }, deck, order), UNSAVED) ?? CLOSED;
@@ -461,8 +478,7 @@ function actions({ book, signedIn, local, send }: Actions) {
     if (signedIn()) {
       const revision = cardRevision(book().revision, event);
       const answer = await send({ event: event.slug, kind: 'card', ...order, revision });
-      const pick = answer.ok ? answer.wallet.cardPicks.at(-1) : undefined;
-      return answer.ok ? (pick ? { ok: true, pick } : UNSAVED) : answer;
+      return changed(answer, order, w => openCardPick(w, event.slug, order.card, order.exact));
     }
     const card = book().cards.find(c => c.uid === order.card);
     return local()?.run(w => localCard(w, { event, board: events }, card, order), UNSAVED) ?? CLOSED;

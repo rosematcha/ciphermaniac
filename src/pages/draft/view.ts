@@ -157,22 +157,6 @@ export function picksOn(wallet: Wallet, slug: string, market: string, outcome?: 
   );
 }
 
-/** A share of the wallet as a quick stake: rounded to 5 under 100 and to 10 from 100, and no more than `cap`. */
-function shareOf(balance: number, share: number, cap: number): number {
-  const unit = balance * share < 100 ? 5 : 10;
-  return Math.min(cap, Math.round((balance * share) / unit) * unit);
-}
-
-/** Quick stakes: 5%, 10% and 25% of the wallet. */
-export function quickStakes(balance: number, cap = Infinity): number[] {
-  return [...new Set([0.05, 0.1, 0.25].map(share => shareOf(balance, share, cap)))].filter(n => n > 0);
-}
-
-/** A new pick opens at the 10% quick stake, so one press of Place pick never goes all-in. */
-export function openingStake(balance: number, cap = Infinity): number {
-  return shareOf(balance, 0.1, cap);
-}
-
 /** Whether a hit at the least multiplier pays more than the stake; payouts round down, so small stakes may not. */
 export const gains = (stake: number, least: number) => Math.floor(stake * least) > stake;
 
@@ -180,13 +164,6 @@ export const gains = (stake: number, least: number) => Math.floor(stake * least)
 export function leastGaining(least: number): number {
   const n = Math.ceil(1 / (least - 1));
   return gains(n, least) ? n : n + 1;
-}
-
-/** A card pick opens at the 10% stake, or at the least stake that can gain if that is more and fits. */
-export function cardOpeningStake(balance: number, least: number): number {
-  const opening = openingStake(balance);
-  const gaining = Math.max(opening, leastGaining(least));
-  return gaining <= balance ? gaining : opening;
 }
 
 export function signed(n: number): string {

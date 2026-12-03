@@ -10,16 +10,20 @@ import {
   aboutOf,
   boardNames,
   type CardPick,
+  changeCardPick,
+  changeDeckPick,
+  changeMarketPick,
   type DeckInfo,
   type DeckPick,
   houseOffered,
   type Market,
   newWallet,
+  openCardPick,
+  openDeckPick,
+  openMarketPick,
   type Pick,
   type PickRefusal,
-  quoteCard,
-  quoteDeck,
-  quotePick,
+  type Restake,
   type Wallet,
   withFills
 } from '../../../shared/draft/book';
@@ -154,61 +158,74 @@ export function localSeason(season: string, show: (wallet: Wallet) => void) {
   };
 }
 
-export type PlaceResult = { ok: true; pick: Pick } | { ok: false; reason: PickRefusal };
-export type DeckPlaceResult = { ok: true; pick: DeckPick } | { ok: false; reason: PickRefusal };
-export type CardPlaceResult = { ok: true; pick: CardPick } | { ok: false; reason: PickRefusal };
+/** A pick placed, merged or changed; null once cancelled. */
+export type PlaceResult = { ok: true; pick: Pick | null } | { ok: false; reason: PickRefusal };
+export type DeckPlaceResult = { ok: true; pick: DeckPick | null } | { ok: false; reason: PickRefusal };
+export type CardPlaceResult = { ok: true; pick: CardPick | null } | { ok: false; reason: PickRefusal };
 
 const nextId = (items: readonly { id: number }[]) => Math.max(0, ...items.map(item => item.id)) + 1;
 
-export type Order = { market: string; outcome: number; stake: number; version: number };
-export type DeckOrder = { deck: string; tier: ListTier; stake: number };
-export type CardOrder = { card: string; stake: number; exact?: number };
+/** A pick's stake, added to the open pick on its outcome or, with `total`, its new total (book `Restake`). */
+export type Order = { market: string; outcome: number; version: number } & Restake;
+export type DeckOrder = { deck: string; tier: ListTier } & Restake;
+export type CardOrder = { card: string; exact?: number } & Restake;
 type Change<T> = { wallet: Wallet; result: T };
 /** The event a pick is on, and on a board its followed events. */
 export type On = { event: EventState; board?: readonly EventState[] };
+
+/** A changed pick's id: the open pick's it replaces, or the next free one. */
+const idFor = (picks: readonly { id: number }[], open: { id: number } | undefined) => open?.id ?? nextId(picks);
+
+/** The picks with the open one replaced by `pick` in its place, a new one last, or the open one gone. */
+function replaced<P extends { id: number }>(picks: readonly P[], open: P | undefined, pick: P | null): P[] {
+  if (!pick) {
+    return picks.filter(p => p !== open);
+  }
+  return open ? picks.map(p => (p === open ? pick : p)) : [...picks, pick];
+}
 
 /** A local market pick: priced like a signed-in one after the player's own picks on it, without moving the market. */
 export function localPick(w: Wallet, on: On, market: Market | undefined, order: Order): Change<PlaceResult> {
   const at = Date.now();
   const { event } = on;
+  const open = market && openMarketPick(w, event.slug, market, order.outcome);
   // A local pick moves no shared price, so it has no room to fit (book `moveRoom`); it does move its own.
   const priced = market && withFills(market, w.picks, event.slug);
-  const quoted = quotePick({ ...on, now: at }, priced, order, { balance: w.balance, picks: null });
-  if (!quoted.ok || !market) {
-    return { wallet: w, result: { ok: false, reason: quoted.ok ? 'closed' : quoted.reason } };
+  const changed = changeMarketPick({ ...on, now: at }, priced, order, { balance: w.balance, picks: null, open });
+  if (!changed.ok || !market) {
+    return { wallet: w, result: { ok: false, reason: changed.ok ? 'closed' : changed.reason } };
   }
-  const pick: Pick = {
-    id: nextId(w.picks),
-    slug: event.slug,
-    ...boardNames(event),
-    market: market.id,
-    about: aboutOf(market),
-    ...quoted.filled,
-    at
+  const { filled } = changed;
+  const about = { slug: event.slug, ...boardNames(event), market: market.id, about: aboutOf(market) };
+  const pick = filled && { ...about, ...filled, at, id: idFor(w.picks, open) };
+  return {
+    wallet: { ...w, balance: w.balance - changed.delta, picks: replaced(w.picks, open, pick) },
+    result: { ok: true, pick }
   };
-  return { wallet: { ...w, balance: w.balance - pick.charge, picks: [...w.picks, pick] }, result: { ok: true, pick } };
 }
 
 export function localDeck(w: Wallet, on: On, deck: DeckInfo | undefined, order: DeckOrder): Change<DeckPlaceResult> {
-  const quoted = quoteDeck({ ...on, now: Date.now() }, deck, order, w);
-  if (!quoted.ok) {
-    return { wallet: w, result: quoted };
+  const open = openDeckPick(w, on.event.slug, order.deck, order.tier);
+  const changed = changeDeckPick({ ...on, now: Date.now() }, deck, order, { balance: w.balance, open });
+  if (!changed.ok) {
+    return { wallet: w, result: changed };
   }
-  const pick: DeckPick = { ...quoted.pick, id: nextId(w.deckPicks) };
+  const pick = changed.pick && { ...changed.pick, id: idFor(w.deckPicks, open) };
   return {
-    wallet: { ...w, balance: w.balance - pick.stake, deckPicks: [...w.deckPicks, pick] },
+    wallet: { ...w, balance: w.balance - changed.delta, deckPicks: replaced(w.deckPicks, open, pick) },
     result: { ok: true, pick }
   };
 }
 
 export function localCard(w: Wallet, on: On, card: CardInfo | undefined, order: CardOrder): Change<CardPlaceResult> {
-  const quoted = quoteCard({ ...on, now: Date.now() }, card, order, w);
-  if (!quoted.ok) {
-    return { wallet: w, result: quoted };
+  const open = openCardPick(w, on.event.slug, order.card, order.exact);
+  const changed = changeCardPick({ ...on, now: Date.now() }, card, order, { balance: w.balance, open });
+  if (!changed.ok) {
+    return { wallet: w, result: changed };
   }
-  const pick: CardPick = { ...quoted.pick, id: nextId(w.cardPicks) };
+  const pick = changed.pick && { ...changed.pick, id: idFor(w.cardPicks, open) };
   return {
-    wallet: { ...w, balance: w.balance - pick.stake, cardPicks: [...w.cardPicks, pick] },
+    wallet: { ...w, balance: w.balance - changed.delta, cardPicks: replaced(w.cardPicks, open, pick) },
     result: { ok: true, pick }
   };
 }

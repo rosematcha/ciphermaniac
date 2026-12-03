@@ -23,7 +23,8 @@
  *   pays back less than its stake. Open until round 1 pairs.
  * - card picks (./cards): does a card make the top cut, or for rare cards day
  *   2, with bonuses for how many decks run it and how far they go. Open until
- *   round 1 starts. Each keeps the odds it was placed at.
+ *   round 1 starts. Each keeps the odds it was placed at, or last added to
+ *   or changed at, for its whole stake.
  *
  * Events on the same weekend form one board (./board): the deck and card
  * picks and house offer live on its first event, apply to them all and pay
@@ -49,7 +50,7 @@ import {
 } from './cards';
 import type { Chances, Season } from './chances';
 import { carries, type EventState, inCut, LIST_TIERS, type ListTier, phaseAt, structureOf } from './event';
-import { fill, prices, quote, type Quote, seed, SHARE_PAYOUT } from './lmsr';
+import { cost, fill, prices, quote, type Quote, seed, SHARE_PAYOUT } from './lmsr';
 
 export const START_BALANCE = 1000;
 export const HOUSE_STAKE = 200;
@@ -590,12 +591,16 @@ export function cardMost(pick: CardPick): number {
 
 /**
  * The parlay leg for a top cut pick's count, if one was asked for. Null for a
- * count the slip doesn't offer: one that multiplies by ×1 or less, as every
- * count of a card lists run once (an ACE SPEC) does, adds no risk to the pick.
+ * count the slip doesn't offer: any on a day 2 card, and one that multiplies
+ * by ×1 or less, as every count of a card lists run once (an ACE SPEC) does,
+ * adds no risk to the pick.
  */
 function parlayOf(card: CardInfo, tier: CardTier, copies?: number): CardPick['exact'] | null {
-  if (tier !== 'cut' || copies === undefined) {
+  if (copies === undefined) {
     return undefined;
+  }
+  if (tier !== 'cut') {
+    return null;
   }
   const x = exactMultiplier(card, copies);
   return x > 1 ? { copies, x } : null;
@@ -613,7 +618,7 @@ export function quoteCard(
   at: { event: EventState; now: number; board?: readonly EventState[] },
   card: CardInfo | undefined,
   order: { stake: number; exact?: number },
-  wallet: Wallet
+  wallet: { balance: number }
 ): CardQuoted {
   const { event, now } = at;
   if (!card || !boardCardGate(at.board ?? [event], now).open) {
@@ -650,6 +655,194 @@ export function quoteCard(
     return { ok: false, reason: 'stake' };
   }
   return { ok: true, pick };
+}
+
+// ---------------------------------------------------------------- changing a pick
+
+/*
+ * A season holds at most one open pick on an outcome: a new pick on it merges
+ * into the open one, and the open one can be changed or cancelled while its
+ * kind still takes picks. An order's `total` makes its stake the pick's new
+ * total rather than an addition, and a total of 0 cancels the pick. Every
+ * change prices the whole pick as it stands now, as cancelling and picking
+ * again would.
+ */
+
+/** A change: the stake, added to the open pick's or, with `total`, its new total. */
+export interface Restake {
+  stake: number;
+  total?: boolean;
+}
+
+const openOf = <P extends { slug: string; result?: string }>(
+  picks: readonly P[],
+  slug: string,
+  same: (p: P) => boolean
+) => picks.find(p => !p.result && p.slug === slug && same(p));
+
+/**
+ * The open pick on an outcome, which a new one there merges into. A market
+ * pick's is one placed since the house last priced its market, as shares
+ * from before then no longer move its price; a match market's picks never
+ * merge, since a pick after its result first showed is refunded on its own.
+ */
+export const mergesSince = (market: Market): number =>
+  market.kind === 'match' ? Number.MAX_SAFE_INTEGER : (market.pricedAt ?? 0);
+export const openMarketPick = (wallet: Wallet, slug: string, market: Market, outcome: number) =>
+  openOf(wallet.picks, slug, p => p.market === market.id && p.outcome === outcome && p.at >= mergesSince(market));
+export const openDeckPick = (wallet: Wallet, slug: string, deck: string, tier: ListTier) =>
+  openOf(wallet.deckPicks, slug, p => p.deck === deck && p.tier === tier);
+export const openCardPick = (wallet: Wallet, slug: string, card: string, exact?: number) =>
+  openOf(wallet.cardPicks, slug, p => p.card === card && p.exact?.copies === exact);
+
+/**
+ * What an open market pick sells back for at the market as it stands, and the
+ * market's shares after: what it cost if nobody has picked the market since,
+ * less if its price has fallen, and never more, so cancelling is no way to trade.
+ */
+export function sellBack(market: Market, pick: Pick): { refund: number; q: number[] } {
+  const q = market.q.map((x, i) => (i === pick.outcome ? x - pick.shares : x));
+  const value = Math.ceil(cost(market.q, market.b) - cost(q, market.b) - 1e-9);
+  return { refund: Math.min(pick.charge, Math.max(0, value)), q };
+}
+
+type Filled = Quote & { move: number; par?: number };
+
+/** A fill added to the open pick on its outcome, placed since the house last priced the market (`openMarketPick`). */
+function mergeFill(open: Pick, filled: Filled): Filled {
+  const shares = Math.round((open.shares + filled.shares) * 100) / 100;
+  const charge = open.charge + filled.charge;
+  const move = (open.move ?? 0) + filled.move;
+  const average = Math.ceil((charge / shares) * 10) / 10;
+  return { ...filled, shares, charge, payout: open.payout + filled.payout, average, move };
+}
+
+/**
+ * A market pick's change: the pick after it (null once cancelled), the market
+ * after it, and the points it takes from the wallet (`delta`, negative for
+ * what it gives back). A total sells the open pick back first (`sellBack`).
+ */
+export type MarketChanged =
+  { ok: true; filled: Filled | null; next: Market; delta: number } | { ok: false; reason: PickRefusal };
+
+function cancelMarket(
+  at: { event: EventState; now: number },
+  market: Market | undefined,
+  version: number,
+  open: Pick | undefined
+): MarketChanged {
+  if (!market || !open || !gate(at.event, market, at.now).open) {
+    return { ok: false, reason: 'closed' };
+  }
+  if (market.version !== version) {
+    return { ok: false, reason: 'moved' };
+  }
+  const { refund, q } = sellBack(market, open);
+  return { ok: true, filled: null, next: { ...market, q, version: market.version + 1 }, delta: -refund };
+}
+
+/** The wallet a change is quoted from, and the open pick on the outcome it merges into or changes. */
+interface Holding<P> {
+  balance: number;
+  open?: P;
+}
+
+/** A market change's wallet: as `quotePick` takes it, with the open pick. */
+type MarketHolding = Holding<Pick> & { picks: readonly Pick[] | null };
+
+/** With a `total`, the market and the account's picks once the open pick is sold back, and what that gave back. */
+function sellingFirst(market: Market, order: Restake, wallet: MarketHolding) {
+  const { open } = wallet;
+  if (!order.total || !open) {
+    return { market, picks: wallet.picks, refund: 0 };
+  }
+  const { refund, q } = sellBack(market, open);
+  // A sold pick no longer moves the price, so it leaves the account's room.
+  return { market: { ...market, q }, picks: wallet.picks?.filter(p => p !== open) ?? null, refund };
+}
+
+/** A market pick, merged into the open pick on its outcome, or changing it with a `total`. */
+export function changeMarketPick(
+  at: { event: EventState; now: number },
+  market: Market | undefined,
+  order: { outcome: number; version: number } & Restake,
+  wallet: MarketHolding
+): MarketChanged {
+  if (order.total && order.stake === 0) {
+    return cancelMarket(at, market, order.version, wallet.open);
+  }
+  // A total changes a pick, so it needs one to change.
+  if (!market || (order.total && !wallet.open)) {
+    return { ok: false, reason: 'closed' };
+  }
+  const sale = sellingFirst(market, order, wallet);
+  const quoted = quotePick(at, sale.market, order, { balance: wallet.balance + sale.refund, picks: sale.picks });
+  if (!quoted.ok) {
+    return quoted;
+  }
+  const { open } = wallet;
+  const filled = open && !order.total ? mergeFill(open, quoted.filled) : quoted.filled;
+  return { ok: true, filled, next: quoted.next, delta: quoted.filled.charge - sale.refund };
+}
+
+/** A deck or card pick's change: the pick after it (null once cancelled), and the points it takes from the wallet. */
+export type FixedChanged<P> =
+  { ok: true; pick: Omit<P, 'id'> | null; delta: number } | { ok: false; reason: Exclude<PickRefusal, 'moved'> };
+
+/** A fixed pick's whole stake after a change, and the wallet it's quoted from, the open pick's stake back in it. */
+function restaked(order: Restake, open: { stake: number } | undefined, balance: number) {
+  const back = open?.stake ?? 0;
+  return { stake: order.total ? order.stake : order.stake + back, balance: balance + back, back };
+}
+
+/** Why a fixed change can't be made as asked: a total with no pick to change, or a stake that isn't whole points. */
+function refusedChange(order: Restake, open: unknown): FixedChanged<never> | null {
+  if (order.total && !open) {
+    return { ok: false, reason: 'closed' };
+  }
+  const least = order.total ? 0 : 1;
+  return Number.isInteger(order.stake) && order.stake >= least ? null : { ok: false, reason: 'stake' };
+}
+
+/** A deck pick, merged into the open pick on its deck and finish, or changing it with a `total`. */
+export function changeDeckPick(
+  at: { event: EventState; now: number; board?: readonly EventState[] },
+  deck: DeckInfo | undefined,
+  order: { tier: ListTier } & Restake,
+  { balance: had, open }: Holding<DeckPick>
+): FixedChanged<DeckPick> {
+  const refused = refusedChange(order, open);
+  if (refused) {
+    return refused;
+  }
+  const { stake, balance, back } = restaked(order, open, had);
+  if (stake === 0 && open) {
+    return deckGate(at.board ?? [at.event]).open
+      ? { ok: true, pick: null, delta: -back }
+      : { ok: false, reason: 'closed' };
+  }
+  const quoted = quoteDeck(at, deck, { tier: order.tier, stake }, { balance });
+  return quoted.ok ? { ok: true, pick: quoted.pick, delta: stake - back } : quoted;
+}
+
+/** A card pick, merged into the open pick on its card and count, or changing it with a `total`. */
+export function changeCardPick(
+  at: { event: EventState; now: number; board?: readonly EventState[] },
+  card: CardInfo | undefined,
+  order: { exact?: number } & Restake,
+  { balance: had, open }: Holding<CardPick>
+): FixedChanged<CardPick> {
+  const refused = refusedChange(order, open);
+  if (refused) {
+    return refused;
+  }
+  const { stake, balance, back } = restaked(order, open, had);
+  if (stake === 0 && open) {
+    const shut = !boardCardGate(at.board ?? [at.event], at.now).open;
+    return shut ? { ok: false, reason: 'closed' } : { ok: true, pick: null, delta: -back };
+  }
+  const quoted = quoteCard(at, card, { stake, exact: order.exact }, { balance });
+  return quoted.ok ? { ok: true, pick: quoted.pick, delta: stake - back } : quoted;
 }
 
 // ---------------------------------------------------------------- the house offer

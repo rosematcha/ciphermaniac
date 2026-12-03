@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, For, type JSX, onCleanup, Show } from 'solid-js';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { Icon } from '@ciphermaniac/design/components/Icon';
 import {
@@ -23,8 +23,10 @@ import { CardImage } from '../../components/CardImage';
 import { AccountLine, type OpenSignIn } from './Account';
 import { cardAsk, outcomeText } from './CardSlip';
 import { type Art, PickArt } from './PickArt';
+import { cancelHeld, changeGate, ChangeSheet, failedText, type Held, PickMenu, storeFor } from './ChangePick';
+import { dismissOn, returnFocus } from './Sheet';
 import { aboutName, FINISHES } from './Slip';
-import type { EventStore } from './store';
+import type { DraftStore, EventStore } from './store';
 import { shortName } from '../../../shared/live/eventName';
 import { boardEvents, copiesText, eventStatus, perCopyText, playRate, points, signed, tenths } from './view';
 
@@ -79,22 +81,6 @@ export function DraftHeader(props: { store: EventStore; quiet: boolean }) {
       </p>
     </header>
   );
-}
-
-/** Closes the house offer on Escape or a press outside it, while it's open. */
-function dismissOn(root: () => HTMLElement | undefined, close: () => void): void {
-  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-  const onPointer = (e: PointerEvent) => {
-    if (e.target instanceof Node && !root()?.contains(e.target)) {
-      close();
-    }
-  };
-  document.addEventListener('keydown', onKey);
-  document.addEventListener('pointerdown', onPointer);
-  onCleanup(() => {
-    document.removeEventListener('keydown', onKey);
-    document.removeEventListener('pointerdown', onPointer);
-  });
 }
 
 /** Whether the house offer is up for this wallet at this event. */
@@ -216,6 +202,8 @@ interface Row {
   /** Settled rows: the net result, and which way it went. */
   result?: string;
   tone?: 'up' | 'down';
+  /** Open market, deck and card rows: the pick, which its owner can change or cancel while it takes picks. */
+  held?: Held;
 }
 
 const HOUSE_LABEL = "House offer: Boss's Orders in a top cut list";
@@ -289,7 +277,7 @@ function deckRows(picks: DeckPick[], iconsOf: IconsOf, open: Row[], settled: Row
       const counted = p.made ? `${ask}: ${copiesText(p.made, p.board ?? [])}` : ask;
       settled.push({ ...row, ask: counted, ...netText((p.paid ?? 0) - p.stake, p.result === 'refunded') });
     } else {
-      open.push({ ...row, ask, ...deckPays(p) });
+      open.push({ ...row, ask, ...deckPays(p), held: { kind: 'deck', pick: p } });
     }
   }
 }
@@ -309,7 +297,7 @@ function cardRows(picks: CardPick[], open: Row[], settled: Row[]) {
         ...netText((p.paid ?? 0) - p.stake, p.result === 'refunded')
       });
     } else {
-      open.push({ ...row, ask, stake: p.stake, ...cardPays(p) });
+      open.push({ ...row, ask, stake: p.stake, ...cardPays(p), held: { kind: 'card', pick: p } });
     }
   }
 }
@@ -326,7 +314,7 @@ export function rowsOf(wallet: Wallet, iconsOf: IconsOf): { open: Row[]; settled
     } else {
       // A player pick's least, `+` marking the finish bonus that can pay more, as card picks show theirs.
       const pays = `${points(paysAt(p))}${p.par ? '+' : ''}`;
-      open.push({ ...row, pays });
+      open.push({ ...row, pays, held: { kind: 'market', pick: p } });
     }
   }
   deckRows(wallet.deckPicks, iconsOf, open, settled);
@@ -368,7 +356,8 @@ function PickCell(props: { row: Row }) {
   );
 }
 
-export function RowsTable(props: { rows: Row[]; settled: boolean }) {
+/** A pick table; with `action`, open rows end in what it gives each, such as My picks' menu. */
+export function RowsTable(props: { rows: Row[]; settled: boolean; action?: (row: Row) => JSX.Element }) {
   return (
     <div class='table-wrap dr-table'>
       <table class='data'>
@@ -390,6 +379,11 @@ export function RowsTable(props: { rows: Row[]; settled: boolean }) {
                 Result
               </th>
             </Show>
+            <Show when={props.action}>
+              <th scope='col'>
+                <span class='sr-only'>Change</span>
+              </th>
+            </Show>
           </tr>
         </thead>
         <tbody>
@@ -405,6 +399,7 @@ export function RowsTable(props: { rows: Row[]; settled: boolean }) {
                     {r.result}
                   </td>
                 </Show>
+                <Show when={props.action}>{action => <td class='dr-row-act'>{action()(r)}</td>}</Show>
               </tr>
             )}
           </For>
@@ -414,10 +409,42 @@ export function RowsTable(props: { rows: Row[]; settled: boolean }) {
   );
 }
 
+/** A My picks row's menu button, for focus to come back to (Sheet `returnFocus`). */
+const mineKey = (row: Row) => `mine:${row.key}`;
+
+/** Cancels a row's pick from its menu; the row goes with it, so focus falls to the open tab. */
+async function cancel(store: EventStore, held: Held, key: string): Promise<void> {
+  const result = await cancelHeld(store, held);
+  setNotice(result.ok ? 'Pick cancelled.' : `Not cancelled. ${failedText(store, result.reason)}`.trim());
+  returnFocus(key);
+}
+
+/** An open row's menu while its pick can still change; nothing once its kind stops taking picks. */
+function RowMenu(props: { store: DraftStore; row: Row; onChange: (held: Held) => void }) {
+  return (
+    <Show when={props.row.held}>
+      {held => {
+        const store = storeFor(props.store, held());
+        return (
+          <Show when={changeGate(store, held()).open}>
+            <PickMenu
+              label={sentence(props.row)}
+              focusKey={mineKey(props.row)}
+              onChange={() => props.onChange(held())}
+              onCancel={() => void cancel(store, held(), mineKey(props.row))}
+            />
+          </Show>
+        );
+      }}
+    </Show>
+  );
+}
+
 /** Your wallet, open picks and settled picks, and who the season belongs to. */
-export function MyPicks(props: { store: EventStore; onSignIn: OpenSignIn }) {
+export function MyPicks(props: { store: DraftStore; onSignIn: OpenSignIn }) {
   const wallet = () => props.store.book().wallet;
   const rows = () => rowsOf(wallet(), iconsIn(props.store));
+  const [changing, setChanging] = createSignal<{ held: Held; row: Row } | null>(null);
   return (
     <section class='dr-narrow' aria-labelledby='dr-mine-head'>
       <h2 id='dr-mine-head' class='sr-only'>
@@ -444,7 +471,11 @@ export function MyPicks(props: { store: EventStore; onSignIn: OpenSignIn }) {
         >
           <Show when={rows().open.length > 0}>
             <h3 class='dr-h3'>Open</h3>
-            <RowsTable rows={rows().open} settled={false} />
+            <RowsTable
+              rows={rows().open}
+              settled={false}
+              action={row => <RowMenu store={props.store} row={row} onChange={held => setChanging({ held, row })} />}
+            />
           </Show>
           <Show when={rows().settled.length > 0}>
             <h3 class='dr-h3'>Settled</h3>
@@ -453,6 +484,21 @@ export function MyPicks(props: { store: EventStore; onSignIn: OpenSignIn }) {
         </Show>
       </Show>
       <AccountLine store={props.store} onSignIn={props.onSignIn} />
+      <Show when={changing()}>
+        {c => {
+          // Read once: the sheet hands focus back as it closes, when the row it came from has already gone.
+          const { held, row } = c();
+          return (
+            <ChangeSheet
+              store={storeFor(props.store, held)}
+              held={held}
+              label={sentence(row)}
+              back={() => returnFocus(mineKey(row))}
+              onClose={() => setChanging(null)}
+            />
+          );
+        }}
+      </Show>
     </section>
   );
 }
