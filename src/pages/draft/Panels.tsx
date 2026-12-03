@@ -209,8 +209,6 @@ interface Row {
   ask: string;
   art?: Art;
   stake: number;
-  /** Open rows: the average price, or a dash for house-priced picks. */
-  average?: string;
   /** Open rows: what it pays. */
   pays?: string;
   /** Open rows on a weekend board: what it pays at one event and at both. */
@@ -294,7 +292,7 @@ function deckRows(picks: DeckPick[], iconsOf: IconsOf, open: Row[], settled: Row
       const counted = p.made ? `${ask}: ${copiesText(p.made, p.board ?? [])}` : ask;
       settled.push({ ...row, ask: counted, ...netText((p.paid ?? 0) - p.stake, p.result === 'refunded') });
     } else {
-      open.push({ ...row, ask, average: '–', ...deckPays(p) });
+      open.push({ ...row, ask, ...deckPays(p) });
     }
   }
 }
@@ -314,7 +312,7 @@ function cardRows(picks: CardPick[], open: Row[], settled: Row[]) {
         ...netText((p.paid ?? 0) - p.stake, p.result === 'refunded')
       });
     } else {
-      open.push({ ...row, ask, stake: p.stake, average: '–', ...cardPays(p) });
+      open.push({ ...row, ask, stake: p.stake, ...cardPays(p) });
     }
   }
 }
@@ -331,7 +329,7 @@ export function rowsOf(wallet: Wallet, iconsOf: IconsOf): { open: Row[]; settled
     } else {
       // A player pick's least, `+` marking the finish bonus that can pay more, as card picks show theirs.
       const pays = `${points(paysAt(p))}${p.par ? '+' : ''}`;
-      open.push({ ...row, average: p.average.toFixed(1), pays });
+      open.push({ ...row, pays });
     }
   }
   deckRows(wallet.deckPicks, iconsOf, open, settled);
@@ -342,7 +340,7 @@ export function rowsOf(wallet: Wallet, iconsOf: IconsOf): { open: Row[]; settled
       const net = h.result === 'won' ? HOUSE_STAKE : 0;
       settled.push({ ...row, ...netText(net, h.result === 'refunded') });
     } else {
-      open.push({ ...row, average: '–', pays: points(HOUSE_STAKE) });
+      open.push({ ...row, pays: points(HOUSE_STAKE) });
     }
   }
   return { open, settled };
@@ -386,14 +384,9 @@ export function RowsTable(props: { rows: Row[]; settled: boolean }) {
             <Show
               when={props.settled}
               fallback={
-                <>
-                  <th scope='col' class='num col-secondary'>
-                    Average
-                  </th>
-                  <th scope='col' class='num'>
-                    Pays
-                  </th>
-                </>
+                <th scope='col' class='num'>
+                  Pays
+                </th>
               }
             >
               <th scope='col' class='num'>
@@ -410,15 +403,7 @@ export function RowsTable(props: { rows: Row[]; settled: boolean }) {
                   <PickCell row={r} />
                 </td>
                 <td class='num'>{points(r.stake)}</td>
-                <Show
-                  when={props.settled}
-                  fallback={
-                    <>
-                      <td class='num col-secondary'>{r.average}</td>
-                      <td class='num'>{r.pays}</td>
-                    </>
-                  }
-                >
+                <Show when={props.settled} fallback={<td class='num'>{r.pays}</td>}>
                   <td class='num' classList={{ 'is-up': r.tone === 'up', 'is-down': r.tone === 'down' }}>
                     {r.result}
                   </td>
