@@ -868,11 +868,13 @@ test('the age check makes the account and goes where sign-in started', async ({ 
   await new Server().serve(page);
   await page.goto('/welcome');
   await expect(page.getByRole('heading', { name: 'Set up your account' })).toBeVisible();
+  // A username alone: the events site asks for the name and Player ID at its sign-in.
+  await expect(page.getByLabel('First name')).toHaveCount(0);
   await page.getByLabel('Username').fill('quietfern');
   await page.getByLabel('Birth date').fill('1990-04-02');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(/\/tools\/draft$/);
-  expect(sent).toEqual({ handle: 'quietfern', firstName: '', lastName: '', birthDate: '1990-04-02' });
+  expect(sent).toEqual({ handle: 'quietfern', birthDate: '1990-04-02' });
 });
 
 test('the age check refuses someone too young in its own words', async ({ page }) => {

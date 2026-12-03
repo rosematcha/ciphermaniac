@@ -1,8 +1,9 @@
 // Copied from ciphermaniac-events src/pages/tournaments/WelcomePage.tsx at 4daa14fc613b4da5117d1b59a2d4638c743e79bf; the
-// age check alone, since this site lands an older account where its sign-in started instead of offering it a username.
+// age check alone, since this site lands an older account where its sign-in started instead of offering it a username,
+// and a username alone: the events site asks for the name and Player ID at sign-in.
 /**
  * /welcome: the age check a new sign-up waits on before it has an account
- * (functions/api/auth/age.ts), with the username and name it may start with.
+ * (functions/api/auth/age.ts), with the username it may start with.
  * The birth date goes to the server, which keeps the year alone and only for
  * someone 16 or older; anyone younger is told so and nothing about them is
  * kept. Nothing but the birth date is required. Once through, the page goes
@@ -15,12 +16,6 @@ import { isRecord } from '../../shared/data/validate';
 import '../styles/pages/welcome.css';
 
 type Stage = 'asking' | 'sending' | 'refused' | 'expired';
-
-interface Setup {
-  handle: string;
-  firstName: string;
-  lastName: string;
-}
 
 const UNREACHABLE = 'Couldn’t reach the site. Check your connection.';
 
@@ -48,47 +43,6 @@ function Field(props: { id: string; label: string; children: JSX.Element }) {
       </label>
       {props.children}
     </div>
-  );
-}
-
-/** The username and name fields, each optional. */
-function SetupFields(props: { setup: Setup; onSetup: (setup: Setup) => void }) {
-  const set = (key: keyof Setup) => (event: InputEvent & { currentTarget: HTMLInputElement }) =>
-    props.onSetup({ ...props.setup, [key]: event.currentTarget.value });
-  return (
-    <>
-      <Field id='welcome-handle' label='Username'>
-        <input
-          id='welcome-handle'
-          class='wl-input wl-handle'
-          autocomplete='username'
-          autocapitalize='none'
-          spellcheck={false}
-          value={props.setup.handle}
-          onInput={set('handle')}
-        />
-      </Field>
-      <Field id='welcome-first' label='First name'>
-        <input
-          id='welcome-first'
-          class='wl-input wl-name'
-          autocomplete='given-name'
-          autocapitalize='words'
-          value={props.setup.firstName}
-          onInput={set('firstName')}
-        />
-      </Field>
-      <Field id='welcome-last' label='Last name'>
-        <input
-          id='welcome-last'
-          class='wl-input wl-name'
-          autocomplete='family-name'
-          autocapitalize='words'
-          value={props.setup.lastName}
-          onInput={set('lastName')}
-        />
-      </Field>
-    </>
   );
 }
 
@@ -128,7 +82,7 @@ function Answer(props: { stage: Stage; error: string | null }) {
 }
 
 export function WelcomePage() {
-  const [setup, setSetup] = createSignal<Setup>({ handle: '', firstName: '', lastName: '' });
+  const [handle, setHandle] = createSignal('');
   const [birthDate, setBirthDate] = createSignal('');
   const [stage, setStage] = createSignal<Stage>('asking');
   const [error, setError] = createSignal<string | null>(null);
@@ -153,7 +107,7 @@ export function WelcomePage() {
     event.preventDefault();
     setStage('sending');
     setError(null);
-    const answer = await ask({ method: 'POST', body: JSON.stringify({ ...setup(), birthDate: birthDate() }) });
+    const answer = await ask({ method: 'POST', body: JSON.stringify({ handle: handle(), birthDate: birthDate() }) });
     if (answer.status === 200) {
       // A full load, so every part of the page reads the new session.
       window.location.assign(answer.next);
@@ -172,7 +126,17 @@ export function WelcomePage() {
           </Match>
           <Match when={waiting()}>
             <form class='wl-bar wl-form' onSubmit={event => void send(event)}>
-              <SetupFields setup={setup()} onSetup={setSetup} />
+              <Field id='welcome-handle' label='Username'>
+                <input
+                  id='welcome-handle'
+                  class='wl-input wl-handle'
+                  autocomplete='username'
+                  autocapitalize='none'
+                  spellcheck={false}
+                  value={handle()}
+                  onInput={event => setHandle(event.currentTarget.value)}
+                />
+              </Field>
               <Field id='welcome-birth' label='Birth date'>
                 <input
                   id='welcome-birth'
