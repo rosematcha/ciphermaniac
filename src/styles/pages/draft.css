@@ -240,6 +240,10 @@
   flex-basis: 12em;
   min-width: 12em;
 }
+.dr-player-search {
+  width: 100%;
+  margin-bottom: var(--space-3);
+}
 .dr-tile {
   align-content: start;
   padding: 0;
@@ -934,7 +938,8 @@ body[data-mode='dark'] .dr-sso-google {
     min-height: 44px;
   }
   .dr-slip-stake input,
-  .dr-card-search {
+  .dr-card-search,
+  .dr-player-search {
     height: 44px;
     font-size: 16px;
   }

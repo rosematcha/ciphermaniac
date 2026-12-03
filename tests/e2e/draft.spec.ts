@@ -998,6 +998,16 @@ test('the roster says it grows until round 1 pairs, and not after', async ({ pag
   await expect(page.getByText(note)).toHaveCount(0);
 });
 
+test('Players finds a player by name', async ({ page }) => {
+  const server = new Server();
+  server.state = season({ round: 1, markets: featured() });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await page.getByRole('searchbox', { name: 'Find a player' }).fill('varg');
+  await expect(page.getByRole('link', { name: 'Ines Varga' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tobias Wren' })).toHaveCount(0);
+});
+
 test('a player pick is that they make it, and pays more the higher they finish', async ({ page }) => {
   const server = new Server();
   server.state = season({ round: 1, complete: true, markets: featured() });

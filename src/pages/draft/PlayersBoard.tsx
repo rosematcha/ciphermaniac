@@ -1,4 +1,4 @@
-import { createResource, For, Show } from 'solid-js';
+import { createResource, createSignal, For, Show } from 'solid-js';
 import { type Market, marketsOf } from '../../../shared/draft/book';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
@@ -47,6 +47,11 @@ function ended(store: EventStore, key: string): string {
 export function PlayersBoard(props: BoardProps) {
   // One row per player, in the order they were featured, so rows keep their place as prices move.
   const players = () => marketsOf(props.store.book().markets, 'day2');
+  const [query, setQuery] = createSignal('');
+  const found = () => {
+    const q = query().trim().toLowerCase();
+    return players().filter(m => m.names[0]?.toLowerCase().includes(q));
+  };
   // The board shows the first finish any player is still open on, so a paired round doesn't fall back to a settled one.
   const finish = () => LIST_TIERS.find(tier => marketsOf(props.store.book().markets, tier).some(undecided)) ?? 'day2';
   // Decks come from the live page's reports, where viewers have named one; icons from the card book's. Read only once they show.
@@ -74,6 +79,14 @@ export function PlayersBoard(props: BoardProps) {
             favorites aren't here!
           </p>
         </Show>
+        <input
+          class='search dr-player-search'
+          type='search'
+          placeholder='Find a player'
+          aria-label='Find a player'
+          value={query()}
+          onInput={e => setQuery(e.currentTarget.value)}
+        />
         <div class='table-wrap dr-table'>
           <table class='data'>
             <thead>
@@ -96,7 +109,7 @@ export function PlayersBoard(props: BoardProps) {
               </tr>
             </thead>
             <tbody>
-              <For each={players().map(m => m.keys?.[0] ?? '')}>
+              <For each={found().map(m => m.keys?.[0] ?? '')}>
                 {key => {
                   const m = () => marketOf(props.store, finish(), key) ?? marketOf(props.store, 'day2', key);
                   // A settled market keeps the record it settled on, so the record comes from one still open.
