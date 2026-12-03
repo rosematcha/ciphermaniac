@@ -6,7 +6,7 @@
  * was the prototype's event engine; production plays real events.
  */
 
-import { cardList } from '../../../shared/draft/cards';
+import { cardList, reach } from '../../../shared/draft/cards';
 import { SKILL_SPREAD, TIE_RATE } from '../../../shared/draft/chances';
 import { structureFor } from '../../../shared/draft/event';
 import { createRng } from '../../../src/lib/cardWall/scene';
@@ -254,11 +254,12 @@ function roll(seed: number, player: number, card: number, salt: number): number 
 /**
  * Copies of a card in a made-up player's list (0 if they don't run it). The
  * replay's players have no real lists, so each card is dealt from its rate in
- * the player's deck (its other-deck rate for "other" decks).
+ * the player's deck (its other-deck rate for "other" decks), at the share of
+ * it that reaches the cut or day 2, as real majors show.
  */
 export function copiesIn(seed: number, player: { id: number; deck: number }, cardIndex: number): number {
   const card = CARD_LIST[cardIndex];
-  const rate = card.decks[player.deck] ?? card.other;
+  const rate = ((card.decks[player.deck] ?? card.other) * reach(card.rate)) / card.rate;
   if (roll(seed, player.id, cardIndex, 1) >= rate) {
     return 0;
   }

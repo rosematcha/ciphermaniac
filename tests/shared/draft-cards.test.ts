@@ -10,6 +10,7 @@ import {
   maxMultiplier,
   MULTIPLIER_CAP,
   payoutMultiplier,
+  reach,
   SAFE_PAYS,
   tierOf
 } from '../../shared/draft/cards.ts';
@@ -90,8 +91,23 @@ test('Psyduck in five of eight pays ten times a plain hit, and its most is every
 
 test('card odds are fair: the hit pays back its share of the stake on average, with no house cut', () => {
   const psyduck = find('Psyduck', 'ASC');
-  const back = cardOdds(psyduck, sizes).hit * atLeast(sizes.cut, psyduck.rate, 1);
+  const back = cardOdds(psyduck, sizes).hit * atLeast(sizes.cut, reach(psyduck.rate), 1);
   assert.ok(Math.abs(back - 0.85) < 1e-9, `the hit pays back ${back} of its 0.85`);
+});
+
+test('a card in one list in two thousand pays for how often such cards made day 2 at past majors', () => {
+  const rare = {
+    name: 'Treasure Tracker',
+    set: 'PRE',
+    number: '131',
+    uid: 'PRE 131',
+    copies: [1],
+    decks: [],
+    other: 0
+  };
+  // About 6% reach a 450-player day 2, where the field rate alone would say 20%.
+  const { hit } = cardOdds({ ...rare, rate: 0.0005 }, { cut: 8, day2: 450 });
+  assert.ok(hit > 12 && hit < 15, `the hit pays ${hit}`);
 });
 
 test('a rare card turning up in day 2 pays more than a likelier one', () => {

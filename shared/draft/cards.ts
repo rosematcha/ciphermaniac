@@ -1,8 +1,9 @@
 /**
  * Card picks: does a card turn up where it counts, and how surprising is it
  * when it does. Every card expected in at least about one list in two thousand
- * is offered. Any other card played online in the two weeks before can be found
- * by search, priced at its online share and never as rarer than that. A card
+ * is offered. Any other card played online in the two weeks before, or at the
+ * majors, can be found by search, priced at 0.4 of its online share plus 0.6
+ * of its rate there. A card
  * expected in at least 1% of lists is a top cut pick; anything rarer is a day 2
  * pick, since a top cut appearance would be too unlikely to price.
  *
@@ -128,6 +129,18 @@ export function tierOf(card: CardInfo): CardTier {
 }
 
 /**
+ * How often a card turns up among the lists that get far, from its predicted
+ * rate in the field: 1.3 × rate^1.2. Rare cards run in fewer of the lists that
+ * win, so a card in 0.05% of the field reaches them at about 0.014%, a 1% card
+ * at 0.5%, and a 30% staple at its full rate. Fit on nine in-person weekends,
+ * Baltimore to Stuttgart, each card's average rate at the two majors before
+ * against whether it reached the top cut, top 128 or day 2; all three fit the
+ * same curve. Under it, cards in 0.05% to 0.1% of lists made day 2 5% of the
+ * time, where the field rate alone gives 19%.
+ */
+export const reach = (rate: number): number => Math.min(1, 1.3 * rate ** 1.2);
+
+/**
  * How far the best deck running the card went. Top cut picks: win, finals,
  * top4, cut. Day 2 picks: topcut, top16, top32, day2.
  */
@@ -206,8 +219,9 @@ export function cardOdds(card: CardInfo, sizes: { cut: number; day2: number }): 
   }
   const tier = tierOf(card);
   const n = tier === 'cut' ? sizes.cut : sizes.day2;
-  const p = pmf(n, card.rate);
-  const first = Math.max(2, Math.floor(n * card.rate) + 1);
+  const q = reach(card.rate);
+  const p = pmf(n, q);
+  const first = Math.max(2, Math.floor(n * q) + 1);
   const tail = (k: number) => p.reduce((sum, pk, i) => (i >= k ? sum + pk : sum), 0);
   const finishChance = (seats: number) => p.reduce((sum, pk, k) => sum + pk * reaches(n, seats, k), 0);
   const hit = odds(tail(1), HIT_WEIGHT);
@@ -239,7 +253,7 @@ export function maxMultiplier(card: CardInfo, sizes: { cut: number; day2: number
 
 /** Whether the card is a safe pick: a top cut pick at least one cut deck all but surely runs. */
 export function isSafe(card: CardInfo, sizes: { cut: number; day2: number }): boolean {
-  return tierOf(card) === 'cut' && atLeast(sizes.cut, card.rate, 1) >= SAFE_CHANCE;
+  return tierOf(card) === 'cut' && atLeast(sizes.cut, reach(card.rate), 1) >= SAFE_CHANCE;
 }
 
 /** The parlay prices any count seen as at least this common, so it multiplies by ×20 at most. */

@@ -458,8 +458,11 @@ function legalOn(sets: readonly SetWindow[], day: string, synonyms: SynonymDatab
 /**
  * Every card the book lists, LISTED or more, then every other card online play
  * in the last two weeks or the majors' lists ran, legal by the event: those
- * are found by search alone, at their online share and never under LISTED, so
- * a card the book left out can't be priced as rarer than one it kept. Their
+ * are found by search alone, at 0.4 of their online share plus 0.6 of their
+ * rate from the majors, as the field blends a deck's. No floor: Treasure
+ * Tracker, in 3 of 6,641 online lists and 1 of about 25,000 at ten majors,
+ * prices at 0.02%, and cards gone from the last two majors made the next
+ * day 2 1% of the time. Their
  * rate rides on `other` alone (`otherShare` of the field), so a book read by
  * code that doesn't know them still prices them alike.
  */
@@ -470,6 +473,7 @@ function bookCards(
 ): DraftCard[] {
   const listed = rated.filter(({ rate }) => rate >= LISTED).map(({ row }) => row);
   const known = new Set(listed.map(cardId));
+  const majors = new Map(rated.map(({ rate, row }) => [cardId(row), rate]));
   const online = new Map(master.items.map(item => [cardId(item), item.pct / 100]));
   const tally = new CopyTally();
   onlineRates(master, tally);
@@ -481,8 +485,9 @@ function bookCards(
   ];
   for (const row of unlisted.otherShare > 0 ? rows : []) {
     const id = cardId(row);
-    if (!known.has(id) && !rest.has(id) && unlisted.legal(row)) {
-      const rate = Math.max(LISTED, online.get(id) ?? 0);
+    const rate = ONLINE_WEIGHT * (online.get(id) ?? 0) + (1 - ONLINE_WEIGHT) * (majors.get(id) ?? 0);
+    const other = round(rate / unlisted.otherShare, 6);
+    if (other > 0 && !known.has(id) && !rest.has(id) && unlisted.legal(row)) {
       const { name, set, number, copies } = row;
       rest.set(id, {
         name,
@@ -490,7 +495,7 @@ function bookCards(
         number,
         copies,
         decks: [],
-        other: round(rate / unlisted.otherShare, 6),
+        other,
         unlisted: true
       });
     }

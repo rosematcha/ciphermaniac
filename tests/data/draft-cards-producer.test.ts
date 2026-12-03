@@ -203,7 +203,7 @@ test('a tracked deck with few major lists that online play does not name keeps t
   assert.doesNotMatch(book.source, /online lists/);
 });
 
-test('search alone finds every other card played and every other deck in the field, priced no rarer than the book keeps', async () => {
+test('search alone finds every other card played and every other deck in the field, priced as the field blends a deck', async () => {
   const master = {
     items: [
       { name: 'X', set: 'NEW', number: '001', pct: 60 },
@@ -232,8 +232,8 @@ test('search alone finds every other card played and every other deck in the fie
       ]
     }
   );
-  // X is listed already; Seldom is under one list in two thousand online, so it takes that floor. Their rate rides on
-  // other decks alone, so a reader that doesn't know they're unlisted prices them the same.
+  // X is listed already. The rest, which the majors never ran, price at 0.4 of their online share, Seldom's
+  // under one list in two thousand with no floor. Their rate rides on other decks alone, so a reader that doesn't know they're unlisted prices them the same.
   const unlisted = cardList(book).filter(card => card.unlisted);
   assert.deepEqual(
     unlisted.map(card => [card.name, card.copies, card.decks]),
@@ -243,7 +243,7 @@ test('search alone finds every other card played and every other deck in the fie
       ['Seldom', [0, 0, 0, 0], []]
     ]
   );
-  unlisted.forEach((card, i) => near(card.rate, [0.01, 0.005, 0.0005][i]));
+  unlisted.forEach((card, i) => near(card.rate, [0.004, 0.002, 0.00004][i]));
   // Nova isn't tracked: priced as a tracked deck is, never under the least tracked one.
   assert.deepEqual(
     [book.unlisted.decks, book.unlisted.icons, book.unlisted.shares],

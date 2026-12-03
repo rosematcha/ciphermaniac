@@ -738,7 +738,7 @@ test('a hit whose bonus can still grow waits for the full lists, and pays what c
   await published();
   const [pick] = (await mine(cookie)).cardPicks;
   assert.deepEqual([pick.result, pick.paid], ['won', settleCard(pick, [patch.cut!]).paid]);
-  assert.equal(pick.paid, 182);
+  assert.equal(pick.paid, 225);
 });
 
 test("a weekend's parlay waits for each event's champion's list: a partial Sydney list showing another count leaves it open", async () => {
