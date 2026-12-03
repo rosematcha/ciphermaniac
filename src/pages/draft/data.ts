@@ -204,7 +204,7 @@ export async function fetchLeaders(at = ''): Promise<Leaders | null> {
   }
 }
 
-/** A leaderboard player's settled picks in a season, and their events' names, newest first. */
+/** A leaderboard player's picks, open and settled, in a season, and their events' names, newest first. */
 export interface PlayerPicks {
   wallet: Wallet;
   events: { slug: string; name: string }[];
@@ -213,7 +213,7 @@ export interface PlayerPicks {
 const isEventName = (value: unknown) =>
   isRecord(value) && typeof value.slug === 'string' && typeof value.name === 'string';
 
-/** A player's settled picks, as of the settlements this page has seen (`at`); null when they don't load. */
+/** A player's picks, as of the settlements this page has seen (`at`); null when they don't load. */
 export async function fetchPicks(player: string, season: string, at: string): Promise<PlayerPicks | null> {
   try {
     const response = await fetch(`/api/draft/picks?${new URLSearchParams({ player, season, at })}`);

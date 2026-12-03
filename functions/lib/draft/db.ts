@@ -372,19 +372,16 @@ export interface EventName {
 }
 
 /**
- * The account's settled picks in the season, oldest first, and the names of
- * their events, newest first. Never an open pick: those stay private until
- * they settle. The wallet's balance is left at zero.
+ * The account's picks in the season, open and settled, oldest first, and the
+ * names of their events, newest first. The wallet's balance is left at zero.
  */
-export async function readSettled(
+export async function readPicks(
   db: D1Like,
   season: string,
   account: string
 ): Promise<{ wallet: Wallet; events: EventName[] }> {
   const { results } = await db
-    .prepare(
-      'SELECT id, slug, kind, body FROM draft_picks WHERE account = ? AND season = ? AND result IS NOT NULL ORDER BY id'
-    )
+    .prepare('SELECT id, slug, kind, body FROM draft_picks WHERE account = ? AND season = ? ORDER BY id')
     .bind(account, season)
     .all<{ id: number; slug: string; kind: string; body: string }>();
   const slugs = [...new Set(results.map(row => row.slug))];

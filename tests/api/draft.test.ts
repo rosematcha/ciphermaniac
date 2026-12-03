@@ -414,7 +414,7 @@ test('between weekends, the weekend column keeps the board last played until the
   assert.notEqual(between.top[0].week, null);
 });
 
-test("a player's picks answer only the settled ones, with their events' names; an open pick is never sent", async () => {
+test("a player's picks answer open and settled ones alike, with their events' names", async () => {
   await published();
   await signIn('pat');
   pickRow('id-pat', SLUG, { stake: 100, paid: 250 });
@@ -423,10 +423,13 @@ test("a player's picks answer only the settled ones, with their events' names; a
   const answer = async (query: string) => (await call(picks.onRequestGet, `/api/draft/picks?${query}`)).json();
   const { wallet, events } = (await answer('player=pat&season=2027')) as { wallet: Wallet; events: unknown };
   assert.deepEqual(
-    wallet.cardPicks.map(p => [p.stake, p.result]),
-    [[100, 'won']]
+    wallet.cardPicks.map(p => [p.stake, p.result ?? null]),
+    [
+      [100, 'won'],
+      [50, null]
+    ]
   );
-  assert.deepEqual(wallet.picks, []);
+  assert.equal(wallet.picks.length, 1);
   assert.deepEqual(events, [{ slug: SLUG, name: 'Stuttgart Regional Championships' }]);
   assert.equal((await call(picks.onRequestGet, '/api/draft/picks?player=nobody&season=2027')).status, 404);
 });

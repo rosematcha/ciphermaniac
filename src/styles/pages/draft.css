@@ -728,6 +728,9 @@
 .dr-their-picks .dr-h3:first-child {
   margin-top: 0;
 }
+.dr-their-picks .dr-table + .dr-table {
+  margin-top: var(--space-2);
+}
 @media (min-width: 641px) {
   .dr-dialog.dr-signin.dr-their-picks {
     width: min(560px, calc(100vw - 48px));

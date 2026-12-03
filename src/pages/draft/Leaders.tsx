@@ -1,8 +1,8 @@
 /**
  * The season's leaderboard: every signed-in season by points and riding, with
  * each player's net on the weekend's board beside it, sortable by either and
- * paged in twenties. A player's row opens their settled picks: the season's,
- * or the weekend's once it's done.
+ * paged in twenties. A player's row opens their picks, open and settled: the
+ * season's, or the weekend's.
  * @module src/pages/draft/Leaders
  */
 
@@ -48,8 +48,8 @@ function ownOf(board: Leaders, placed: Placed[], by: By): Placed | undefined {
 interface RowProps {
   placed: Placed;
   mine: boolean;
-  /** Opens the player's picks; absent while their rows don't open. */
-  onOpen?: (opener: HTMLElement) => void;
+  /** Opens the player's picks. */
+  onOpen: (opener: HTMLElement) => void;
   selected: boolean;
 }
 
@@ -59,20 +59,19 @@ function LeaderRow(props: RowProps) {
   let opener: HTMLButtonElement | undefined;
   return (
     <tr
-      classList={{ 'dr-me': props.mine, 'is-link': Boolean(props.onOpen), 'is-sel': props.selected }}
+      class='is-link'
+      classList={{ 'dr-me': props.mine, 'is-sel': props.selected }}
       aria-current={props.mine ? 'true' : undefined}
-      onClick={() => opener && props.onOpen?.(opener)}
+      onClick={() => opener && props.onOpen(opener)}
     >
       <td class='dr-rank'>{points(props.placed.rank)}</td>
       <td>
-        <Show when={props.onOpen} fallback={props.placed.row.handle}>
-          <button ref={opener} type='button' class='dr-open' aria-haspopup='dialog'>
-            <span class='row-caret' classList={{ open: props.selected }} aria-hidden='true'>
-              ▸
-            </span>
-            {props.placed.row.handle}
-          </button>
-        </Show>
+        <button ref={opener} type='button' class='dr-open' aria-haspopup='dialog'>
+          <span class='row-caret' classList={{ open: props.selected }} aria-hidden='true'>
+            ▸
+          </span>
+          {props.placed.row.handle}
+        </button>
       </td>
       <td class='num'>{points(props.placed.row.points)}</td>
       <td class='num'>{weekText(props.placed.row.week)}</td>
@@ -80,7 +79,7 @@ function LeaderRow(props: RowProps) {
   );
 }
 
-/** One player's settled picks under each weekend's name; only `slugs`' when given. */
+/** One player's picks under each weekend's name, open then settled; only `slugs`' when given. */
 function groupsOf(answer: PlayerPicks, slugs: readonly string[] | null, iconsOf: IconsOf) {
   const named = new Map<string, string[]>();
   for (const event of answer.events.filter(e => !slugs || slugs.includes(e.slug))) {
@@ -98,8 +97,8 @@ function groupsOf(answer: PlayerPicks, slugs: readonly string[] | null, iconsOf:
         house: wallet.house.filter(on)
       },
       iconsOf
-    ).settled;
-    return rows.length ? [{ name, rows }] : [];
+    );
+    return rows.open.length + rows.settled.length ? [{ name, ...rows }] : [];
   });
 }
 
@@ -110,7 +109,7 @@ interface Opened {
   slugs: string[] | null;
 }
 
-/** A player's settled picks, in the card pick's dialog: the weekend's or the season's. */
+/** A player's picks, in the card pick's dialog: the weekend's or the season's. */
 function PicksDialog(props: { store: EventStore; season: string; opened: Opened; onClose: () => void }) {
   const [picks] = createResource(() => fetchPicks(props.opened.handle, props.season, props.store.decided() ?? ''));
   const groups = () => {
@@ -128,12 +127,17 @@ function PicksDialog(props: { store: EventStore; season: string; opened: Opened;
       <div>
         <Show when={!picks.loading} fallback={<Skeleton height='160px' />}>
           <Show when={picks()} fallback={<p class='dr-empty'>These picks didn't load. Try again later.</p>}>
-            <Show when={groups().length > 0} fallback={<p class='dr-empty'>No settled picks yet.</p>}>
+            <Show when={groups().length > 0} fallback={<p class='dr-empty'>No picks yet.</p>}>
               <For each={groups()}>
                 {group => (
                   <>
                     <h3 class='dr-h3'>{group.name}</h3>
-                    <RowsTable rows={group.rows} settled />
+                    <Show when={group.open.length > 0}>
+                      <RowsTable rows={group.open} settled={false} />
+                    </Show>
+                    <Show when={group.settled.length > 0}>
+                      <RowsTable rows={group.settled} settled />
+                    </Show>
                   </>
                 )}
               </For>
@@ -187,15 +191,13 @@ function LeaderTable(props: { store: EventStore; board: Leaders }) {
     const mine = own();
     return mine && !shown().some(p => p.row.handle === mine.row.handle) ? mine : null;
   };
-  // The season's rows open any time; the weekend's once its events are done, so no open pick shows.
-  const opens = () => sorted() === 'season' || Boolean(props.board.weekend?.done);
   const open = (handle: string) => (opener: HTMLElement) =>
     setOpened({ handle, opener, slugs: sorted() === 'week' ? (props.board.weekend?.slugs ?? []) : null });
   const row = (p: Placed): JSX.Element => (
     <LeaderRow
       placed={p}
       mine={p.row.handle === props.board.mine?.handle}
-      onOpen={opens() ? open(p.row.handle) : undefined}
+      onOpen={open(p.row.handle)}
       selected={opened()?.handle === p.row.handle}
     />
   );
@@ -214,7 +216,7 @@ function LeaderTable(props: { store: EventStore; board: Leaders }) {
               <th scope='col' class='dr-rank'>
                 Rank
               </th>
-              <th scope='col' classList={{ 'dr-player': opens() }}>
+              <th scope='col' class='dr-player'>
                 Player
               </th>
               <SortTh class='num' sort={sorted() === 'season' ? 'descending' : 'none'} onSort={() => sortBy('season')}>

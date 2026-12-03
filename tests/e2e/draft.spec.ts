@@ -653,9 +653,7 @@ test('signed in off the page, your own row follows it after a gap, on the weeken
   await expect(page.getByRole('row', { name: '…' })).toHaveCount(0);
 });
 
-test("a player's row opens their settled picks: the season's any time, the weekend's only once it's done", async ({
-  page
-}) => {
+test("a player's row opens their picks, open and settled: the season's or the weekend's", async ({ page }) => {
   await new Server().serve(page);
   let weekend = { slugs: [SLUG], done: false };
   await page.route('**/api/draft/leaderboard**', route => route.fulfill({ json: field(weekend) }));
@@ -672,6 +670,7 @@ test("a player's row opens their settled picks: the season's any time, the weeke
     result: 'won',
     paid: 55
   };
+  const pending = { ...won, id: 4, stake: 20, result: undefined, paid: undefined };
   const earlier = { ...won, id: 2, slug: 'earlier-2027', stake: 80, result: 'lost', paid: 0 };
   const earlierDeck = {
     id: 3,
@@ -696,7 +695,7 @@ test("a player's row opens their settled picks: the season's any time, the weeke
           balance: 0,
           picks: [],
           deckPicks: [earlierDeck],
-          cardPicks: [won, earlier],
+          cardPicks: [won, earlier, pending],
           house: []
         },
         events: [
@@ -717,11 +716,13 @@ test("a player's row opens their settled picks: the season's any time, the weeke
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'player2', exact: true })).toBeFocused();
 
-  // Mid-weekend, its ranking's rows don't open.
+  // Mid-weekend, its ranking's rows open too, open picks and all.
   await page.getByRole('button', { name: 'This weekend' }).click();
-  await expect(page.getByRole('button', { name: 'player19', exact: true })).toHaveCount(0);
-  await page.getByRole('row').nth(1).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'player19', exact: true }).click();
+  const mid = page.getByRole('dialog', { name: "player19's picks" });
+  await expect(mid.getByRole('columnheader', { name: 'Pays' })).toBeVisible();
+  await expect(mid.getByRole('row', { name: /^Boss's Orders.* 20 / })).toBeVisible();
+  await mid.getByRole('button', { name: 'Close' }).click();
 
   weekend = { slugs: [SLUG], done: true };
   await page.reload();
@@ -733,7 +734,7 @@ test("a player's row opens their settled picks: the season's any time, the weeke
   await expect(last.getByRole('heading', { name: 'Earlier Regional Championships' })).toHaveCount(0);
   // An earlier weekend's deck pick stays under its own weekend.
   await expect(last.getByRole('row', { name: /Dragapult/ })).toHaveCount(0);
-  expect(asked).toEqual(['player2', 'player18']);
+  expect(asked).toEqual(['player2', 'player19', 'player18']);
 });
 
 test('a sign-in comes back to the tab it started from, and the address drops it', async ({ page }) => {
