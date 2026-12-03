@@ -211,7 +211,8 @@ test('a card pick opens in a dialog, places, and shows in My picks led by its ar
   await open(page);
   await page.getByRole('tab', { name: 'Cards' }).click();
   const tile = page.getByRole('button', { name: `Pick: ${PICK}` });
-  await expect(tile).toHaveAccessibleName(/In \d+% of lists, pays ×1\.10 on a hit$/);
+  await expect(tile).toHaveAccessibleName(/In \d+% of lists, odds 1 to 10 on a hit$/);
+  await expect(tile).toContainText('1/10');
   await tile.click();
 
   const dialog = page.getByRole('dialog', { name: 'Your pick' });

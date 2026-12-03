@@ -4,8 +4,8 @@ import { CardImage } from '../../components/CardImage';
 import { cardSizes } from '../../../shared/draft/book';
 import { type CardInfo, cardOdds, type CardTier, HIT_FLOOR, tierOf } from '../../../shared/draft/cards';
 import { Bar, type BoardProps } from './Boards';
-import { cardLabel, times } from './CardSlip';
-import { cardGateOf, playRate, points } from './view';
+import { cardLabel } from './CardSlip';
+import { cardGateOf, fractionalOdds, playRate, points } from './view';
 
 const PAGE = 30;
 
@@ -19,16 +19,18 @@ interface TileProps {
 
 /**
  * A card as /cards draws it: its expected play rate on the usage bar and what
- * a hit pays at the least beside it, the name and set number under the art.
+ * a hit pays at the least beside it as fractional odds, the name and set
+ * number under the art.
  */
 function CardPickTile(props: TileProps) {
   const rate = () => playRate(props.card.rate);
+  const odds = () => fractionalOdds(props.hit);
   return (
     <button
       type='button'
       class='card-tile dr-tile'
       aria-haspopup='dialog'
-      aria-label={`Pick: ${cardLabel({ ...props.card, tier: tierOf(props.card) })}. In ${rate()} of lists, pays ${times(props.hit)} on a hit`}
+      aria-label={`Pick: ${cardLabel({ ...props.card, tier: tierOf(props.card) })}. In ${rate()} of lists, odds ${odds()[0]} to ${odds()[1]} on a hit`}
       data-pick={`card:${props.card.uid}:0`}
       // Not `disabled`: a closed tile still takes focus from Show more, though Tab passes it by.
       aria-disabled={props.open ? undefined : 'true'}
@@ -50,7 +52,7 @@ function CardPickTile(props: TileProps) {
             <span class='card-tile-usage-pct'>{rate()}</span>
           </span>
           <span class='dr-tile-x' title={tierOf(props.card) === 'cut' ? 'One deck in the cut' : 'One deck in day 2'}>
-            {times(props.hit)}
+            {odds()[0]}/{odds()[1]}
           </span>
         </span>
       </span>

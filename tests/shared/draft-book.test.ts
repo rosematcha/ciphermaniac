@@ -33,7 +33,7 @@ import { exactMultiplier, isSafe, tierOf } from '../../shared/draft/cards.ts';
 import { chancesOf } from '../../shared/draft/chances.ts';
 import { PAIRED_MS, structureFor } from '../../shared/draft/event.ts';
 import { prices } from '../../shared/draft/lmsr.ts';
-import { cardOpeningStake, decksShown, openingStake, quickStakes } from '../../src/pages/draft/view.ts';
+import { cardOpeningStake, decksShown, fractionalOdds, openingStake, quickStakes } from '../../src/pages/draft/view.ts';
 import { newEvent, step } from '../__utils__/draft/event.ts';
 import { makeSeasons } from '../__utils__/draft/season.ts';
 import { CARD_LIST, day2Field, makePlayers, records, standings, STRUCTURE } from '../__utils__/draft/sim.ts';
@@ -358,4 +358,15 @@ test("players' decks show from day 2's second round pairing, never before", () =
   assert.equal(decksShown({ round: 0, field: 0 }), false);
   assert.equal(decksShown({ round: 9, field: 2500 }), false);
   assert.equal(decksShown({ round: 10, field: 2500 }), true);
+});
+
+test("a payout shows as the bookmakers' fractional odds it pays at least, profit to stake", () => {
+  assert.deepEqual([4.2, 1.1, 1.02, 1.43, 2, 250].map(fractionalOdds), [
+    [3, 1],
+    [1, 10],
+    [1, 50],
+    [2, 5],
+    [1, 1],
+    [200, 1]
+  ]);
 });
