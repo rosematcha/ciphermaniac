@@ -136,8 +136,8 @@ function useCardWall() {
   const [rows, setRows] = createSignal(4);
   const [cardsPerRow, setCardsPerRow] = createSignal(8);
   const [loopSeconds, setLoopSeconds] = createSignal(10);
-  const [gap, setGap] = createSignal(0.1);
-  const [cardScale, setCardScale] = createSignal(0.84);
+  const [gap, setGap] = createSignal(0);
+  const [cardScale, setCardScale] = createSignal(1);
   const [seed, setSeed] = createSignal(7);
   const [rowSettings, setRowSettings] = createSignal<RowSetting[]>(defaultRowSettings());
   // Kept across visits: curating 48 cards is work, and losing it to a refresh
