@@ -7,7 +7,7 @@ import { type BoardProps, Holding, isSelected, MarketBar, PickButton, regionOf, 
 import { fetchReportedDecks } from './data';
 import { FINISHES } from './Slip';
 import type { EventStore } from './store';
-import { gateOf, shownPrices } from './view';
+import { decksShown, gateOf, shownPrices } from './view';
 
 /** How each finish reads once a player's pick on it settles. */
 const ENDED: Record<ListTier, { made: string; missed: string }> = {
@@ -15,6 +15,9 @@ const ENDED: Record<ListTier, { made: string; missed: string }> = {
   t128: { made: 'Made top 128', missed: 'Missed top 128' },
   cut: { made: 'Made top cut', missed: 'Missed top cut' }
 };
+
+/** The Chance column's head, for the finish the board shows. */
+const CHANCE_OF: Record<ListTier, string> = { day2: 'Day 2 chance', t128: 'Top 128 chance', cut: 'Top cut chance' };
 
 const marketOf = (store: EventStore, tier: ListTier, key: string): Market | undefined =>
   store.book().markets.find(m => m.id === `${tier}:${key}`);
@@ -46,8 +49,9 @@ export function PlayersBoard(props: BoardProps) {
   const players = () => marketsOf(props.store.book().markets, 'day2');
   // The board shows the first finish any player is still open on, so a paired round doesn't fall back to a settled one.
   const finish = () => LIST_TIERS.find(tier => marketsOf(props.store.book().markets, tier).some(undecided)) ?? 'day2';
-  // Decks come from the live page's reports, where viewers have named one; icons from the card book's.
-  const [reports] = createResource(() => props.store.book().event?.slug, fetchReportedDecks);
+  // Decks come from the live page's reports, where viewers have named one; icons from the card book's. Read only once they show.
+  const showDecks = () => decksShown(props.store.book().event);
+  const [reports] = createResource(() => showDecks() && props.store.book().event?.slug, fetchReportedDecks);
   // Read without suspending, so the page stays up and the deck cells fill in when the reports come.
   const deckOf = (key: string) => latestValue(reports)?.[key] ?? '';
   const iconsOf = (label: string) => props.store.book().decks.find(d => d.label === label)?.icons ?? [];
@@ -75,11 +79,13 @@ export function PlayersBoard(props: BoardProps) {
                 <th scope='col' class='num'>
                   Record
                 </th>
-                <th scope='col' class='col-secondary'>
-                  Deck
-                </th>
+                <Show when={showDecks()}>
+                  <th scope='col' class='col-secondary'>
+                    Deck
+                  </th>
+                </Show>
                 <th scope='col' class='num col-secondary'>
-                  Chance
+                  {CHANCE_OF[finish()]}
                 </th>
                 <th scope='col'>
                   <span class='sr-only'>Pick</span>
@@ -115,16 +121,18 @@ export function PlayersBoard(props: BoardProps) {
                         </For>
                       </td>
                       <td class='num'>{record()}</td>
-                      <td class='col-secondary'>
-                        <Show when={deckOf(key)}>
-                          {deck => (
-                            <span class='dr-deck'>
-                              <ArchetypeIcons slugs={iconsOf(deck())} size={20} />
-                              {deck()}
-                            </span>
-                          )}
-                        </Show>
-                      </td>
+                      <Show when={showDecks()}>
+                        <td class='col-secondary'>
+                          <Show when={deckOf(key)}>
+                            {deck => (
+                              <span class='dr-deck'>
+                                <ArchetypeIcons slugs={iconsOf(deck())} size={20} />
+                                {deck()}
+                              </span>
+                            )}
+                          </Show>
+                        </td>
+                      </Show>
                       <td class='num col-secondary'>{chance()}</td>
                       <td class='dr-picks'>
                         <Show

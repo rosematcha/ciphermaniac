@@ -34,7 +34,7 @@ import { exactMultiplier, isSafe, SAFE_STAKE, tierOf } from '../../shared/draft/
 import { chancesOf } from '../../shared/draft/chances.ts';
 import { PAIRED_MS, structureFor } from '../../shared/draft/event.ts';
 import { prices } from '../../shared/draft/lmsr.ts';
-import { cardOpeningStake, openingStake, quickStakes } from '../../src/pages/draft/view.ts';
+import { cardOpeningStake, decksShown, openingStake, quickStakes } from '../../src/pages/draft/view.ts';
 import { newEvent, step } from '../__utils__/draft/event.ts';
 import { makeSeasons } from '../__utils__/draft/season.ts';
 import { CARD_LIST, day2Field, makePlayers, records, standings, STRUCTURE } from '../__utils__/draft/sim.ts';
@@ -354,4 +354,12 @@ test("a count the slip doesn't offer is refused, so a ×1 parlay can't get aroun
   // A count the slip does offer still fills.
   const mostlyOne = { ...safe, copies: [0.95, 0.05, 0, 0] };
   assert.ok(quoteCard(at, mostlyOne, { stake: 40, exact: 2 }, newWallet('2027')).ok);
+});
+
+test("players' decks show from day 2's second round pairing, never before", () => {
+  // 2,500 Masters play eight rounds on day 1, so day 2's second round is round 10.
+  assert.equal(decksShown(null), false);
+  assert.equal(decksShown({ round: 0, field: 0 }), false);
+  assert.equal(decksShown({ round: 9, field: 2500 }), false);
+  assert.equal(decksShown({ round: 10, field: 2500 }), true);
 });

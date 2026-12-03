@@ -172,3 +172,7 @@ export function cardOpeningStake(balance: number, room: number, least: number): 
 export function signed(n: number): string {
   return n > 0 ? `+${points(n)}` : n < 0 ? `−${points(-n)}` : '0';
 }
+
+/** Whether players' decks show: from day 2's second round pairing, so they can't steer picks before then. */
+export const decksShown = (event: { round: number; field: number } | null): boolean =>
+  event !== null && event.round >= structureOf(event).day1 + 2;

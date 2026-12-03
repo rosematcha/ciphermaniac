@@ -707,7 +707,8 @@ test('opening the Leaderboard or Players, and every other tab, never takes the h
   page
 }) => {
   const server = new Server();
-  server.state = season({ round: 1, complete: true, markets: [...featured(), table] });
+  // Day 2's second round (512 play eight on day 1), when the Players board shows decks.
+  server.state = season({ round: 10, complete: true, markets: [...featured(), table] });
   await open(page, server);
   let release = () => {};
   const asked = { leaders: false, reports: false };
