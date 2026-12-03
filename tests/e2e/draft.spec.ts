@@ -492,12 +492,11 @@ test('signed out, the leaderboard says the season is local, and Sign in opens a 
   await page.goto('/tools/draft');
   await page.getByRole('tab', { name: 'Leaderboard' }).click();
   await expect(
-    page.getByText("You're not signed in. Signing in starts a new, ranked season; this browser's season stays here.")
+    page.getByText('to sync your picks across multiple devices and appear on the leaderboard.')
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: '2027 season' })).toBeVisible();
   await expect(page.getByText('412 players')).toBeVisible();
-  // Ranked on points plus what's riding, so it says so rather than reading as the header's points.
-  await expect(page.getByRole('columnheader', { name: 'Points and riding' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Total points' })).toBeVisible();
   await expect(page.getByRole('row', { name: '1 ashgrove 2,840' })).toBeVisible();
 
   const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
@@ -808,7 +807,7 @@ test('My picks ends with the way to sign in, signed out', async ({ page }) => {
   await open(page);
   await page.getByRole('tab', { name: 'My picks' }).click();
   await expect(
-    page.getByText("Signing in starts a new season on the leaderboard. This browser's season stays here.")
+    page.getByText('to sync your picks across multiple devices and appear on the leaderboard.')
   ).toBeVisible();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
@@ -984,6 +983,21 @@ test('before round 1 pairs, Players is locked as Matches is', async ({ page }) =
   await expect(page.getByRole('tab', { name: 'Players' })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
+test('the roster says it grows until round 1 pairs, and not after', async ({ page }) => {
+  const note =
+    "Players appear on the roster as they submit their decklist. Check back later to see more players if your favorites aren't here!";
+  const server = new Server();
+  server.state = season({ round: 0, markets: featured() });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await expect(page.getByText(note)).toBeVisible();
+  server.state = season({ round: 1, markets: featured() });
+  await page.reload();
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await expect(page.getByRole('link', { name: 'Ines Varga' })).toBeVisible();
+  await expect(page.getByText(note)).toHaveCount(0);
+});
+
 test('a player pick is that they make it, and pays more the higher they finish', async ({ page }) => {
   const server = new Server();
   server.state = season({ round: 1, complete: true, markets: featured() });
@@ -1063,16 +1077,8 @@ test('on a weekend board, a deck pick counts copies at both events, and a card p
   const each = tenths(100 / (share * 26));
   await deck.getByRole('radio', { name: 'Top cut' }).click();
   await expect(deck).toContainText('Dragapult makes the top cut');
-  // Each event's figures, by name: a copy at either is worth half what one at a lone event would be.
-  for (const name of ['Test Cup', 'Second Cup']) {
-    await expect(deck.locator('.dr-slip-row', { hasText: `Expected copies at ${name}` }).locator('b')).toHaveText(
-      tenths(share * 13)
-    );
-    await expect(
-      deck.locator('.dr-slip-row', { hasText: `Pays per copy at ${name}, estimated` }).locator('b')
-    ).toHaveText(each);
-  }
   await deck.getByRole('button', { name: 'Place pick' }).click();
+  // A copy at either event is worth half what one at a lone event would be.
   await expect(deck.getByText(`Pays about ${each} a copy at Test Cup, ${each} at Second Cup.`)).toBeVisible();
   await deck.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('.dr-row', { hasText: 'Dragapult' }).locator('.dr-held')).toHaveText(

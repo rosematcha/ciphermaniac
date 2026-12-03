@@ -66,11 +66,14 @@ export function PlayersBoard(props: BoardProps) {
         Players
       </h2>
       <Show when={players().length > 0} fallback={<p class='dr-empty'>Player picks open when round 1 pairs.</p>}>
-        <MarketBar
-          store={props.store}
-          market={bar()}
-          settles='Makes day 2, the top 128 or the top cut of 13 · each settles as soon as a player is in or out'
-        />
+        <MarketBar store={props.store} market={bar()} />
+        {/* RK9 lists a player once their decklist is in, so the roster grows until round 1 pairs. */}
+        <Show when={props.store.book().event?.round === 0}>
+          <p class='dr-foot dr-top'>
+            Players appear on the roster as they submit their decklist. Check back later to see more players if your
+            favorites aren't here!
+          </p>
+        </Show>
         <div class='table-wrap dr-table'>
           <table class='data'>
             <thead>

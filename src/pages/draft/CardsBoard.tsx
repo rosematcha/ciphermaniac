@@ -1,13 +1,11 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
-import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
-import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { CardImage } from '../../components/CardImage';
 import { cardSizes } from '../../../shared/draft/book';
 import { type CardInfo, cardOdds, type CardTier, HIT_FLOOR, tierOf } from '../../../shared/draft/cards';
-import type { BoardProps } from './Boards';
+import { Bar, type BoardProps } from './Boards';
 import { cardLabel, times } from './CardSlip';
-import { cardGateOf, playRate, points, seasonIn } from './view';
+import { cardGateOf, playRate, points } from './view';
 
 const PAGE = 30;
 
@@ -119,18 +117,7 @@ export function CardsBoard(props: BoardProps) {
         Cards
       </h2>
       <div class='dr-narrow'>
-        <div class='dr-bar'>
-          <Show when={seasonIn(props.store)} fallback={<Skeleton inline width='7em' height='1em' />}>
-            <b>{open().open ? 'Picks open' : open().note}</b>
-            <Show when={open().open}>
-              <InfoTip label='About these picks'>
-                {tier() === 'cut'
-                  ? 'Does it make the top cut? More pays for more decks and a better finish'
-                  : 'Rare cards: does it make day 2? More pays for more decks and a better finish'}
-              </InfoTip>
-            </Show>
-          </Show>
-        </div>
+        <Bar store={props.store} gate={open()} />
         <div class='dr-card-tools'>
           <Segmented
             options={[

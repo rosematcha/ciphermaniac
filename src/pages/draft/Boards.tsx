@@ -1,6 +1,5 @@
 import { A } from '@solidjs/router';
 import { For, Show } from 'solid-js';
-import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import {
@@ -119,30 +118,20 @@ export function PickButton(
   );
 }
 
-/** Whether a board takes picks, and with `tip` what it settles on. */
-export function Bar(props: { store: EventStore; gate: Gate; tip: boolean; settles: string }) {
+/** Why a board doesn't take picks, while it doesn't. */
+export function Bar(props: { store: EventStore; gate: Gate }) {
   return (
-    <div class='dr-bar'>
-      <Show when={seasonIn(props.store)} fallback={<Skeleton inline width='7em' height='1em' />}>
-        <b>{props.gate.open ? 'Picks open' : props.gate.note}</b>
-        <Show when={props.tip}>
-          <InfoTip label='About these picks'>{props.settles}</InfoTip>
-        </Show>
-      </Show>
-    </div>
+    <Show when={seasonIn(props.store) && !props.gate.open}>
+      <div class='dr-bar'>
+        <b>{props.gate.note}</b>
+      </div>
+    </Show>
   );
 }
 
-/** Whether a market's board takes picks, and while it's open what it settles on. */
-export function MarketBar(props: { store: EventStore; market: Market | undefined; settles: string }) {
-  return (
-    <Bar
-      store={props.store}
-      gate={gateOf(props.store, props.market)}
-      tip={props.market?.status === 'open'}
-      settles={props.settles}
-    />
-  );
+/** Why a market's board doesn't take picks, while it doesn't. */
+export function MarketBar(props: { store: EventStore; market: Market | undefined }) {
+  return <Bar store={props.store} gate={gateOf(props.store, props.market)} />;
 }
 
 /** The pick strip under a row, while one of that row's picks is selected; `cols` makes it a table row. */
@@ -216,12 +205,7 @@ export function DecksBoard(props: BoardProps) {
       <h2 id='dr-decks-head' class='sr-only'>
         Decks
       </h2>
-      <Bar
-        store={props.store}
-        gate={gate()}
-        tip={gate().open}
-        settles='How many copies make day 2, the top 128 or the top cut · settles when the lists post'
-      />
+      <Bar store={props.store} gate={gate()} />
       <Show when={seasonIn(props.store)} fallback={<Skeleton height='240px' />}>
         <ul class='dr-list' classList={{ 'is-closed': !gate().open }}>
           <For each={props.store.book().decks}>

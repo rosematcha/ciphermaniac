@@ -3,11 +3,6 @@ import { latestMatches, type Market } from '../../../shared/draft/book';
 import { type BoardProps, Holding, isSelected, MarketBar, PickButton, PickStrip, regionOf, SeatLink } from './Boards';
 import { gateOf, shownPrices } from './view';
 
-/** What a round's match picks settle on: a top cut round by its name, a Swiss one with its tie rule. */
-function settlesOn(market: Market | undefined): string {
-  return market?.stage ?? `Round ${market?.round ?? ''} · a tie refunds`;
-}
-
 function seatResult(market: Market, seat: number): string {
   if (market.status === 'void') {
     return 'Tie, refunded';
@@ -25,7 +20,7 @@ export function MatchesBoard(props: BoardProps) {
         Matches
       </h2>
       <Show when={markets().length > 0} fallback={<p class='dr-empty'>Match picks open when a round pairs.</p>}>
-        <MarketBar store={props.store} market={markets()[0]} settles={settlesOn(markets()[0])} />
+        <MarketBar store={props.store} market={markets()[0]} />
         <ul class='dr-list'>
           {/* Keyed by market, so a row and its open strip outlast the price moves that redraw the rest. */}
           <For each={markets().map(m => m.id)}>

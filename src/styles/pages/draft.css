@@ -89,7 +89,7 @@
   }
 }
 
-/* A board's state, with what it settles on in a tooltip. */
+/* Why a board doesn't take picks. */
 .dr-bar {
   display: flex;
   align-items: center;
@@ -664,24 +664,6 @@
   font-weight: 600;
   color: color-mix(in srgb, var(--negative) 82%, var(--fg));
 }
-.dr-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-4);
-  padding: 12px 14px;
-  border: var(--border-width) solid var(--rule);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-.dr-note p {
-  margin: 0;
-  font-size: var(--text-base);
-}
-.dr-note .btn {
-  flex: none;
-}
 .dr-leaders-head {
   display: flex;
   align-items: baseline;
@@ -751,9 +733,12 @@
   font-size: var(--text-base);
   color: var(--muted);
 }
+.dr-foot.dr-top {
+  margin: 0 0 var(--space-4);
+}
 .dr-link {
   min-height: 24px;
-  padding: 0 0 0 4px;
+  padding: 0;
   border: 0;
   background: none;
   font: inherit;
@@ -954,7 +939,6 @@ body[data-mode='dark'] .dr-sso-google {
     font-size: 16px;
   }
   /* The rules marker keeps its size; its tap target grows over the space around it. */
-  .dr-bar .info-tip,
   .dr-replay .info-tip {
     min-width: 44px;
     min-height: 44px;
@@ -1092,14 +1076,6 @@ body[data-mode='dark'] .dr-sso-google {
   }
   .dr-table-no {
     grid-column: 1 / -1;
-  }
-  .dr-note {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .dr-note .btn {
-    justify-content: center;
-    min-height: 44px;
   }
   /* A full tap target that leaves the sentence's line height alone. */
   .dr-foot .dr-link {

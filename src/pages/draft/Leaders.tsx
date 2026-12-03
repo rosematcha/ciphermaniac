@@ -218,7 +218,7 @@ function LeaderTable(props: { store: EventStore; board: Leaders }) {
                 Player
               </th>
               <SortTh class='num' sort={sorted() === 'season' ? 'descending' : 'none'} onSort={() => sortBy('season')}>
-                Points and riding
+                Total points
               </SortTh>
               <WeekHead board={props.board} by={sorted()} onSort={() => sortBy('week')} />
             </tr>
@@ -255,12 +255,12 @@ export function Leaderboard(props: { store: EventStore; onSignIn: OpenSignIn }) 
   return (
     <section class='dr-narrow' aria-labelledby='dr-leaders-head'>
       <Show when={props.store.me() && !props.store.signedIn()}>
-        <div class='dr-note'>
-          <p>You're not signed in. Signing in starts a new, ranked season; this browser's season stays here.</p>
-          <button type='button' class='btn btn-secondary' onClick={e => props.onSignIn(e.currentTarget)}>
+        <p class='dr-foot dr-top'>
+          <button type='button' class='dr-link' onClick={e => props.onSignIn(e.currentTarget)}>
             Sign in
-          </button>
-        </div>
+          </button>{' '}
+          to sync your picks across multiple devices and appear on the leaderboard.
+        </p>
       </Show>
       <Show when={leaders() !== undefined} fallback={<Skeleton height='320px' />}>
         <Show when={leaders()} fallback={<p class='dr-empty'>The leaderboard didn't load. Try again later.</p>}>

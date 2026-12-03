@@ -186,10 +186,10 @@ export function AccountLine(props: { store: EventStore; onSignIn: OpenSignIn }) 
           when={me().handle}
           fallback={
             <p class='dr-foot'>
-              Signing in starts a new season on the leaderboard. This browser's season stays here.{' '}
               <button type='button' class='dr-link' onClick={e => props.onSignIn(e.currentTarget)}>
                 Sign in
-              </button>
+              </button>{' '}
+              to sync your picks across multiple devices and appear on the leaderboard.
             </p>
           }
         >

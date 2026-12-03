@@ -1,22 +1,14 @@
-import { createSignal, For, type JSX, Show, untrack } from 'solid-js';
+import { createSignal, type JSX, Show, untrack } from 'solid-js';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
-import {
-  CLOSED,
-  type DeckInfo,
-  type DeckPick,
-  perCopy,
-  predictedCopies,
-  tierOffered
-} from '../../../shared/draft/book';
+import { CLOSED, type DeckInfo, type DeckPick, perCopy, tierOffered } from '../../../shared/draft/book';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { PickArt } from './PickArt';
 import { openFinishes } from './PlayersBoard';
 import { returnFocus, Sheet } from './Sheet';
-import { FINISHES, Row, type Selection, Slip, SlipDone, StakeField } from './Slip';
+import { FINISHES, type Selection, Slip, SlipDone, StakeField } from './Slip';
 import type { EventStore } from './store';
-import { shortName } from '../../../shared/live/eventName';
-import { deckGateOf, openingStake, perCopyText, pickKey, points, tenths, unsavedText } from './view';
+import { deckGateOf, openingStake, perCopyText, pickKey, points, unsavedText } from './view';
 
 /** Each finish's name on the dialog's switch. */
 const TIER_LABELS: Record<ListTier, string> = { day2: 'Day 2', t128: 'Top 128', cut: 'Top cut' };
@@ -48,9 +40,9 @@ function Heading(props: { children: JSX.Element }) {
 export const deckLabel = (pick: Pick<DeckPick, 'deck' | 'tier'>): string => `${pick.deck} makes ${FINISHES[pick.tier]}`;
 
 /**
- * A deck pick, in the card dialog: which finish, the stake, the copies the
- * book expects there and what each one pays. It pays the stake times the
- * copies that make it over those expected, so it has no fixed payout.
+ * A deck pick, in the card dialog: which finish and the stake. It pays the
+ * stake times the copies that make it over those expected, so it has no fixed
+ * payout.
  */
 export function DeckSheet(props: { store: EventStore; deck: DeckInfo; onClose: () => void }) {
   const deck = () => props.store.book().decks.find(d => d.label === props.deck.label) ?? props.deck;
@@ -64,10 +56,6 @@ export function DeckSheet(props: { store: EventStore; deck: DeckInfo; onClose: (
   const [placed, setPlaced] = createSignal<DeckPick | null>(null);
   let input: HTMLInputElement | undefined;
   const gate = () => deckGateOf(props.store);
-  const copies = () => predictedCopies(events(), tier(), deck().tiers[tier()]);
-  const rates = () => perCopy({ stake: stake(), copies: copies() });
-  // On a board, each event's figures by name: a copy is worth more at the smaller event.
-  const at = (i: number) => (events().length > 1 ? ` at ${shortName(events()[i]?.name ?? '')}` : '');
   const note = () => {
     if (!gate().open) {
       return gate().note;
@@ -131,17 +119,6 @@ export function DeckSheet(props: { store: EventStore; deck: DeckInfo; onClose: (
               }}
               ref={el => (input = el)}
             />
-            <For each={copies()}>
-              {(n, i) => (
-                <>
-                  <Row label={`Expected copies${at(i())}`} value={tenths(n)} />
-                  <Row
-                    label={`Pays per copy${at(i())}, estimated`}
-                    value={stake() > 0 && n > 0 ? tenths(rates()[i()]) : '–'}
-                  />
-                </>
-              )}
-            </For>
             <p class='dr-slip-note' role='status'>
               {note()}
             </p>
