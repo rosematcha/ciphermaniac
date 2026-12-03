@@ -3,7 +3,7 @@ import { type Market, marketsOf } from '../../../shared/draft/book';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import { latestValue } from '../../lib/resource';
-import { type BoardProps, Holding, isSelected, MarketBar, PickButton, regionOf, SeatLink } from './Boards';
+import { type BoardProps, Holding, isSelected, MarketBar, PickButton, regionOf, SeatLink, useProfiles } from './Boards';
 import { fetchReportedDecks } from './data';
 import { FINISHES } from './Slip';
 import type { EventStore } from './store';
@@ -61,6 +61,7 @@ export function PlayersBoard(props: BoardProps) {
   const deckOf = (key: string) => latestValue(reports)?.[key] ?? '';
   const iconsOf = (label: string) => props.store.book().decks.find(d => d.label === label)?.icons ?? [];
   const region = regionOf(props, 'players');
+  const profileOf = useProfiles();
   const bar = () => {
     const shown = marketsOf(props.store.book().markets, finish());
     return shown.find(undecided) ?? shown[0];
@@ -126,7 +127,7 @@ export function PlayersBoard(props: BoardProps) {
                         <Show when={m()}>
                           {shown => (
                             <b>
-                              <SeatLink store={props.store} market={shown()} seat={0} />
+                              <SeatLink store={props.store} market={shown()} seat={0} profileOf={profileOf()} />
                             </b>
                           )}
                         </Show>

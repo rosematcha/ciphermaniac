@@ -16,6 +16,7 @@ import { type CardBook, cardList, cardOdds, maxMultiplier, tierOf } from '../../
 import { PAIRED_MS } from '../../shared/draft/event';
 import { draftCardsKey } from '../../shared/draft/files';
 import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule';
+import { encodeSlimIndex } from '../../shared/playerTypes';
 import { sqliteD1 } from '../__utils__/sqliteD1';
 
 const PICK = "Boss's Orders (MEG 114) makes the top cut";
@@ -996,6 +997,28 @@ test('the roster says it grows until round 1 pairs, and not after', async ({ pag
   await page.getByRole('tab', { name: 'Players' }).click();
   await expect(page.getByRole('link', { name: 'Ines Varga' })).toBeVisible();
   await expect(page.getByText(note)).toHaveCount(0);
+});
+
+test("a player's name links to their career, or to the live page without one", async ({ page }) => {
+  const career = {
+    name: 'Ines Varga',
+    country: 'DE',
+    eventCount: 4,
+    wins: 20,
+    losses: 9,
+    day2s: 2,
+    topCuts: 1,
+    tournamentWins: 0
+  };
+  await page.route('**/index-slim.json', route =>
+    route.fulfill({ json: encodeSlimIndex([{ playerId: '474', ...career }]) })
+  );
+  const server = new Server();
+  server.state = season({ round: 1, markets: featured() });
+  await open(page, server);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await expect(page.getByRole('link', { name: 'Ines Varga' })).toHaveAttribute('href', '/players/474');
+  await expect(page.getByRole('link', { name: 'Tobias Wren' })).toHaveAttribute('href', /^\/live\//);
 });
 
 test('Players finds a player by name', async ({ page }) => {

@@ -1,6 +1,16 @@
 import { For, Show } from 'solid-js';
 import { latestMatches, type Market } from '../../../shared/draft/book';
-import { type BoardProps, Holding, isSelected, MarketBar, PickButton, PickStrip, regionOf, SeatLink } from './Boards';
+import {
+  type BoardProps,
+  Holding,
+  isSelected,
+  MarketBar,
+  PickButton,
+  PickStrip,
+  regionOf,
+  SeatLink,
+  useProfiles
+} from './Boards';
 import { gateOf, shownPrices } from './view';
 
 function seatResult(market: Market, seat: number): string {
@@ -14,6 +24,7 @@ function seatResult(market: Market, seat: number): string {
 export function MatchesBoard(props: BoardProps) {
   const markets = () => latestMatches(props.store.book().markets);
   const region = regionOf(props, 'matches');
+  const profileOf = useProfiles();
   return (
     <section class='dr-narrow' aria-labelledby={region.labelledby}>
       <h2 id={region.id} class='sr-only'>
@@ -39,7 +50,7 @@ export function MatchesBoard(props: BoardProps) {
                           <div class='dr-seat' classList={{ 'is-won': m().status === 'settled' && m().result === i }}>
                             <span class='dr-seat-who'>
                               <b>
-                                <SeatLink store={props.store} market={m()} seat={i} />
+                                <SeatLink store={props.store} market={m()} seat={i} profileOf={profileOf()} />
                               </b>
                               <span class='dr-sub'>{who().record}</span>
                               <Holding store={props.store} market={m().id} outcome={i} />

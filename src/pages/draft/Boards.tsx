@@ -1,5 +1,5 @@
 import { A } from '@solidjs/router';
-import { For, Show } from 'solid-js';
+import { type Accessor, createMemo, createResource, For, Show } from 'solid-js';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import {
@@ -13,6 +13,10 @@ import {
 } from '../../../shared/draft/book';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { seatHref } from '../live/links';
+import { aliasedPlayerId } from '../../../shared/live/seatAliases';
+import { createProfileLookup, type SeatProfile, type SeatRef } from '../../../shared/live/view';
+import { fetchPlayerIndexSlim } from '../../lib/data';
+import { resolved } from '../../lib/resource';
 import { FINISHES, type Selection, Slip } from './Slip';
 import type { EventStore } from './store';
 import { copiesText, deckGateOf, gateOf, perCopyText, pickKey, picksOn, playRate, points, seasonIn } from './view';
@@ -81,12 +85,23 @@ export function Holding(props: { store: EventStore; market: string; outcome: num
 }
 
 /** A featured player's name, linked to their seat at the event from the `name|country` key the market keeps. */
-export function SeatLink(props: { store: EventStore; market: Market; seat: number }) {
+/** Each seat's career from the player index, as the live pages find it; none while the index loads. */
+export function useProfiles(): Accessor<(seat: SeatRef) => SeatProfile | null> {
+  const [players] = createResource(fetchPlayerIndexSlim);
+  return createMemo(() => createProfileLookup(resolved(players) ?? [], aliasedPlayerId));
+}
+
+export function SeatLink(props: {
+  store: EventStore;
+  market: Market;
+  seat: number;
+  profileOf: (seat: SeatRef) => SeatProfile | null;
+}) {
   const name = () => props.market.names[props.seat];
   const href = () => {
     const key = props.market.keys?.[props.seat] ?? '';
-    const country = key.slice(key.lastIndexOf('|') + 1);
-    return seatHref(props.store.book().event?.slug ?? '', { name: name(), country }, null);
+    const seat = { name: name(), country: key.slice(key.lastIndexOf('|') + 1) };
+    return seatHref(props.store.book().event?.slug ?? '', seat, props.profileOf(seat));
   };
   return (
     <A class='dr-seat-link' href={href()}>
