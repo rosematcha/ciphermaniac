@@ -10,6 +10,7 @@ import {
   tierOffered
 } from '../../../shared/draft/book';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
+import { PickArt } from './PickArt';
 import { openFinishes } from './PlayersBoard';
 import { returnFocus, Sheet } from './Sheet';
 import { FINISHES, Row, type Selection, Slip, SlipDone, StakeField } from './Slip';
@@ -158,6 +159,7 @@ export function DeckSheet(props: { store: EventStore; deck: DeckInfo; onClose: (
         {done => (
           <SlipDone
             label={deckLabel(done())}
+            art={<PickArt art={{ icons: deck().icons }} />}
             payout={done().stake}
             events={1}
             pays={`Pays ${perCopyText(perCopy(done()), done().board ?? [])}.`}

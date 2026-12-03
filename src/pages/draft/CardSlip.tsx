@@ -27,14 +27,19 @@ export function times(x: number): string {
   return `×${x.toFixed(x < 2 ? 2 : 1)}`;
 }
 
-/** The card pick's ask, as a sentence: the card's name, set and number, and its tier. */
-export function cardLabel(card: { name: string; uid: string; tier: CardTier }, exact?: number): string {
-  const ask = `${card.name} (${card.uid}) ${card.tier === 'cut' ? 'makes the top cut' : 'makes day 2'}`;
+/** What a card pick asks of its card: its tier, and the exact count if one was picked. */
+export function cardAsk(tier: CardTier, exact?: number): string {
+  const ask = tier === 'cut' ? 'makes the top cut' : 'makes day 2';
   return exact === undefined ? ask : `${ask} with exactly ${exact} ${exact === 1 ? 'copy' : 'copies'}`;
 }
 
+/** The card pick's ask, as a sentence: the card's name, set and number, and its tier. */
+export function cardLabel(card: { name: string; uid: string; tier: CardTier }, exact?: number): string {
+  return `${card.name} (${card.uid}) ${cardAsk(card.tier, exact)}`;
+}
+
 /** A card pick's ask, from what the pick kept. */
-export const pickedCard = (pick: CardPick) =>
+const pickedCard = (pick: CardPick) =>
   cardLabel({ name: pick.name, uid: pick.card, tier: pick.tier }, pick.exact?.copies);
 
 const REACHED: Record<Placement, string> = {

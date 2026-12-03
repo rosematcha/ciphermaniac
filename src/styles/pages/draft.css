@@ -378,6 +378,54 @@
 }
 
 /* ---------- My picks ---------- */
+/* A pick leads with its art in a fixed slot, so names line up down the table; its deck receipt too. */
+.dr-pick-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.dr-art {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 42px;
+  border-radius: var(--radius-sm);
+}
+.dr-art.is-tile {
+  background: var(--surface-2);
+}
+/* CardCropTile's Pokémon frames (archetype-tiers.css), copied so the page loads no stylesheet of
+   theirs: a pick keeps only its card's name, so it takes one of these two (cropFrame). */
+.dr-art .card-crop-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.dr-art .card-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  height: auto;
+  width: 140.1%;
+  transform: translate(-14.31%, -10%);
+}
+.dr-art .is-pokemon-ex .card-img {
+  width: 149.83%;
+  transform: translate(-16.63%, -16%);
+}
+.dr-uid {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
 .dr-stat-band {
   margin: 0 0 var(--space-2);
 }
@@ -988,6 +1036,13 @@ body[data-mode='dark'] .dr-sso-google {
   }
   .dr-dialog .dr-slip-form > :not(.dr-slip-head, .dr-slip-what) {
     grid-column: 1 / -1;
+  }
+  /* A receipt keeps its own single column, its sentence under its head. */
+  .dr-dialog .dr-slip-done > * {
+    grid-column: auto;
+  }
+  .dr-pick-line {
+    gap: 8px;
   }
   /* Draft's tables fit a phone with their secondary columns gone, so they wrap rather than scroll,
      and keep the site's sticky heads (as /players does). */

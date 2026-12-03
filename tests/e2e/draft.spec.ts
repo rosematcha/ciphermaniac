@@ -206,7 +206,7 @@ test('the head keeps its height when the season arrives, from the schedule the b
   expect((await tabs.boundingBox())?.y).toBe(before);
 });
 
-test('a card pick opens in a dialog, places, and shows in My picks', async ({ page }) => {
+test('a card pick opens in a dialog, places, and shows in My picks led by its art', async ({ page }) => {
   await open(page);
   await page.getByRole('tab', { name: 'Cards' }).click();
   const tile = page.getByRole('button', { name: `Pick: ${PICK}` });
@@ -221,7 +221,11 @@ test('a card pick opens in a dialog, places, and shows in My picks', async ({ pa
   await expect(tile).toBeFocused();
 
   await page.getByRole('tab', { name: 'My picks' }).click();
-  await expect(page.getByRole('cell', { name: PICK })).toBeVisible();
+  // Screen readers hear the dialog's one sentence; the row shows the card's art, its name, then the ask.
+  const cell = page.getByRole('cell', { name: PICK });
+  await expect(cell).toBeVisible();
+  await expect(cell.locator('.dr-art .card-crop-art img')).toHaveAttribute('alt', '');
+  await expect(cell.locator('b')).toHaveText("Boss's Orders MEG 114");
 });
 
 test('the Cards board leaves off a card whose hit can only pay the floor', async ({ page }) => {
@@ -1091,9 +1095,10 @@ test('on a weekend board, a deck pick counts copies at both events, and a card p
   await dialog.getByRole('button', { name: 'Done' }).click();
 
   await page.getByRole('tab', { name: 'My picks' }).click();
-  await expect(page.locator('tr', { hasText: 'Dragapult makes the top cut' }).locator('td').last()).toHaveText(
-    `about ${each} a copy`
-  );
+  const row = page.locator('tr', { hasText: 'Dragapult makes the top cut' });
+  await expect(row.locator('td').last()).toHaveText(`about ${each} a copy`);
+  // A deck pick leads with its icons on a tile.
+  await expect(row.locator('.dr-art.is-tile .arche-icons')).toHaveCount(1);
   await expect(page.locator('td', { hasText: PICK })).toContainText(
     'If right at one event: 49. If right at both events: 99.'
   );

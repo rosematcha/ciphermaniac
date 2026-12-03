@@ -21,9 +21,9 @@ import { nextBoard } from '../../../shared/draft/board';
 import { type Part, storedSchedule } from './data';
 import { CardImage } from '../../components/CardImage';
 import { AccountLine, type OpenSignIn } from './Account';
-import { outcomeText, pickedCard } from './CardSlip';
-import { deckLabel } from './PickSheets';
-import { aboutLabel } from './Slip';
+import { cardAsk, outcomeText } from './CardSlip';
+import { type Art, PickArt } from './PickArt';
+import { aboutName, FINISHES } from './Slip';
 import type { EventStore } from './store';
 import { shortName } from '../../../shared/live/eventName';
 import { boardEvents, copiesText, eventStatus, perCopyText, playRate, points, signed, tenths } from './view';
@@ -202,7 +202,12 @@ function HouseOffer(props: { store: EventStore; quiet: boolean }) {
 
 interface Row {
   key: string;
-  label: string;
+  /** Who or what the pick is on; a card's set and number go in `uid`. */
+  name: string;
+  uid?: string;
+  /** What the pick asks of it, and once settled, what it found. */
+  ask: string;
+  art?: Art;
   stake: number;
   /** Open rows: the average price, or a dash for house-priced picks. */
   average?: string;
@@ -216,6 +221,12 @@ interface Row {
 }
 
 const HOUSE_LABEL = "House offer: Boss's Orders in a top cut list";
+
+/** A row's pick as one sentence, as its dialog wrote it, for screen readers. */
+const sentence = (r: Row): string => [r.name, r.uid && `(${r.uid})`, r.ask].filter(Boolean).join(' ');
+
+/** A deck's icons, from the card book's decks. */
+export type IconsOf = (deck: string) => string[];
 
 function netText(net: number, refunded: boolean): { result: string; tone?: Row['tone'] } {
   if (refunded) {
@@ -231,6 +242,12 @@ function cardFound(p: CardPick): string {
   const named = each.length > 1 && names.length === each.length;
   return (named ? each.map((text, i) => `${shortName(names[i])}: ${text}`) : each).join('; ');
 }
+
+/** A deck's icons in this store's card book; none for a deck it doesn't track. */
+export const iconsIn =
+  (store: EventStore): IconsOf =>
+  deck =>
+    store.book().decks.find(d => d.label === deck)?.icons ?? [];
 
 /** On a weekend board, the event a match or player pick is on, named as card outcomes name it. */
 const eventOf = (p: MarketPick): string => (p.board ? `${shortName(p.board[0])}: ` : '');
@@ -269,61 +286,91 @@ function deckPays(p: DeckPick): Pick<Row, 'pays' | 'detail'> {
 }
 
 /** Deck picks as rows: open ones pay about so much a copy, as their dialog says; settled ones show the copies they counted. */
-function deckRows(picks: DeckPick[], open: Row[], settled: Row[]) {
+function deckRows(picks: DeckPick[], iconsOf: IconsOf, open: Row[], settled: Row[]) {
   for (const p of picks) {
-    const label = deckLabel(p);
-    const key = `d${p.id}`;
+    const ask = `makes ${FINISHES[p.tier]}`;
+    const row = { key: `d${p.id}`, name: p.deck, art: { icons: iconsOf(p.deck) }, stake: p.stake };
     if (p.result) {
-      const counted = p.made ? `${label}: ${copiesText(p.made, p.board ?? [])}` : label;
+      const counted = p.made ? `${ask}: ${copiesText(p.made, p.board ?? [])}` : ask;
+      settled.push({ ...row, ask: counted, ...netText((p.paid ?? 0) - p.stake, p.result === 'refunded') });
+    } else {
+      open.push({ ...row, ask, average: '–', ...deckPays(p) });
+    }
+  }
+}
+
+/** Card picks as rows, led by the card's art; settled ones say what the lists found. */
+function cardRows(picks: CardPick[], open: Row[], settled: Row[]) {
+  for (const p of picks) {
+    const [set = '', number = ''] = p.card.split(' ');
+    const ask = cardAsk(p.tier, p.exact?.copies);
+    const row = { key: `c${p.id}`, name: p.name, uid: p.card, art: { card: { name: p.name, set, number } } };
+    if (p.result) {
+      const found = p.outcome ? `${ask}: ${cardFound(p)}` : ask;
       settled.push({
-        key,
-        label: counted,
+        ...row,
+        ask: found,
         stake: p.stake,
         ...netText((p.paid ?? 0) - p.stake, p.result === 'refunded')
       });
     } else {
-      open.push({ key, label, stake: p.stake, average: '–', ...deckPays(p) });
+      open.push({ ...row, ask, stake: p.stake, average: '–', ...cardPays(p) });
     }
   }
 }
 
 /** Every pick as a row, market picks, deck picks, card picks and the house offer alike, split into open and settled. */
-export function rowsOf(wallet: Wallet): { open: Row[]; settled: Row[] } {
+export function rowsOf(wallet: Wallet, iconsOf: IconsOf): { open: Row[]; settled: Row[] } {
   const open: Row[] = [];
   const settled: Row[] = [];
   for (const p of wallet.picks) {
-    const label = eventOf(p) + aboutLabel(p.about, p.outcome);
-    const key = `m${p.id}`;
+    const { name, ask } = aboutName(p.about, p.outcome);
+    const row = { key: `m${p.id}`, name: eventOf(p) + name, ask, stake: p.charge };
     if (p.result) {
-      const net = pickPaid(p) - p.charge;
-      settled.push({ key, label, stake: p.charge, ...netText(net, p.result === 'refunded') });
+      settled.push({ ...row, ...netText(pickPaid(p) - p.charge, p.result === 'refunded') });
     } else {
       // A player pick's least, `+` marking the finish bonus that can pay more, as card picks show theirs.
       const pays = `${points(paysAt(p))}${p.par ? '+' : ''}`;
-      open.push({ key, label, stake: p.charge, average: p.average.toFixed(1), pays });
+      open.push({ ...row, average: p.average.toFixed(1), pays });
     }
   }
-  deckRows(wallet.deckPicks, open, settled);
-  for (const p of wallet.cardPicks) {
-    const label = pickedCard(p);
-    const key = `c${p.id}`;
-    if (p.result) {
-      const found = p.outcome ? `${label}: ${cardFound(p)}` : label;
-      settled.push({ key, label: found, stake: p.stake, ...netText((p.paid ?? 0) - p.stake, p.result === 'refunded') });
-    } else {
-      open.push({ key, label, stake: p.stake, average: '–', ...cardPays(p) });
-    }
-  }
+  deckRows(wallet.deckPicks, iconsOf, open, settled);
+  cardRows(wallet.cardPicks, open, settled);
   for (const h of wallet.house) {
-    const key = `h${h.slug}`;
+    const row = { key: `h${h.slug}`, name: HOUSE_LABEL, ask: '', stake: 0 };
     if (h.result) {
       const net = h.result === 'won' ? HOUSE_STAKE : 0;
-      settled.push({ key, label: HOUSE_LABEL, stake: 0, ...netText(net, h.result === 'refunded') });
+      settled.push({ ...row, ...netText(net, h.result === 'refunded') });
     } else {
-      open.push({ key, label: HOUSE_LABEL, stake: 0, average: '–', pays: points(HOUSE_STAKE) });
+      open.push({ ...row, average: '–', pays: points(HOUSE_STAKE) });
     }
   }
   return { open, settled };
+}
+
+/**
+ * A row's pick: its art, then its name over its ask. Screen readers hear the
+ * one sentence its dialog wrote instead of the two lines.
+ */
+function PickCell(props: { row: Row }) {
+  return (
+    <span class='dr-pick-line'>
+      <PickArt art={props.row.art} />
+      <span>
+        <span class='sr-only'>{sentence(props.row)}</span>
+        <span aria-hidden='true'>
+          <b>
+            {props.row.name}
+            <Show when={props.row.uid}>{uid => <span class='dr-uid'> {uid()}</span>}</Show>
+          </b>
+          {props.row.ask}
+        </span>
+        <Show when={props.row.detail}>
+          <span class='dr-held'>{props.row.detail}</span>
+        </Show>
+      </span>
+    </span>
+  );
 }
 
 export function RowsTable(props: { rows: Row[]; settled: boolean }) {
@@ -360,10 +407,7 @@ export function RowsTable(props: { rows: Row[]; settled: boolean }) {
             {r => (
               <tr>
                 <td>
-                  {r.label}
-                  <Show when={r.detail}>
-                    <span class='dr-held'>{r.detail}</span>
-                  </Show>
+                  <PickCell row={r} />
                 </td>
                 <td class='num'>{points(r.stake)}</td>
                 <Show
@@ -391,7 +435,7 @@ export function RowsTable(props: { rows: Row[]; settled: boolean }) {
 /** Your wallet, open picks and settled picks, and who the season belongs to. */
 export function MyPicks(props: { store: EventStore; onSignIn: OpenSignIn }) {
   const wallet = () => props.store.book().wallet;
-  const rows = () => rowsOf(wallet());
+  const rows = () => rowsOf(wallet(), iconsIn(props.store));
   return (
     <section class='dr-narrow' aria-labelledby='dr-mine-head'>
       <h2 id='dr-mine-head' class='sr-only'>

@@ -30,19 +30,36 @@ function roundLabel(about: About): string {
 /** What each finish a player or deck can be picked for is called in a pick's sentence. */
 export const FINISHES = { day2: 'day 2', t128: 'the top 128', cut: 'the top cut' } as const;
 
-const player = (finish: string) => (about: About, outcome: number) =>
-  `${about.names[0]} ${outcome === 0 ? 'makes' : 'misses'} ${finish}`;
+/** A pick's sentence in two parts: who or what it's on, and what it asks of them. */
+interface PickName {
+  name: string;
+  ask: string;
+}
 
-const LABELS: Record<MarketKind, (about: About, outcome: number) => string> = {
+const player =
+  (finish: string) =>
+  (about: About, outcome: number): PickName => ({
+    name: about.names[0],
+    ask: `${outcome === 0 ? 'makes' : 'misses'} ${finish}`
+  });
+
+const LABELS: Record<MarketKind, (about: About, outcome: number) => PickName> = {
   day2: player(FINISHES.day2),
   t128: player(FINISHES.t128),
   cut: player(FINISHES.cut),
-  match: (about, outcome) => `${about.names[outcome]} wins table ${about.table ?? ''}, ${roundLabel(about)}`
+  match: (about, outcome) => ({
+    name: about.names[outcome],
+    ask: `wins table ${about.table ?? ''}, ${roundLabel(about)}`
+  })
 };
+
+/** Who or what a pick is on, and its ask. */
+export const aboutName = (about: About, outcome: number): PickName => LABELS[about.kind](about, outcome);
 
 /** What a pick is on, as a sentence. */
 export function aboutLabel(about: About, outcome: number): string {
-  return LABELS[about.kind](about, outcome);
+  const { name, ask } = aboutName(about, outcome);
+  return `${name} ${ask}`;
 }
 
 /** What a selected pick is on, from its market on the board. */
@@ -193,6 +210,8 @@ export function SlipDone(props: {
   events: number;
   /** What it pays in words, for a pick paid other than all or nothing. */
   pays?: string;
+  /** Art beside what it's on, for a pick whose dialog has none of its own. */
+  art?: JSX.Element;
   onClose: () => void;
 }) {
   let done: HTMLButtonElement | undefined;
@@ -201,7 +220,10 @@ export function SlipDone(props: {
   return (
     <div class='dr-slip-done' role='status'>
       <h2 class='dr-slip-head'>Picked</h2>
-      <p class='dr-slip-what'>{props.label}</p>
+      <p class='dr-slip-what' classList={{ 'dr-pick-line': Boolean(props.art) }}>
+        {props.art}
+        <span>{props.label}</span>
+      </p>
       <Show
         when={props.events > 1 && !props.pays}
         fallback={

@@ -13,7 +13,7 @@ import { places } from '../../../shared/draft/board';
 import { Pagination } from '../../components/Pagination';
 import type { OpenSignIn } from './Account';
 import { fetchPicks, type Leader, type Leaders, type PlayerPicks } from './data';
-import { rowsOf, RowsTable } from './Panels';
+import { iconsIn, type IconsOf, rowsOf, RowsTable } from './Panels';
 import { Sheet } from './Sheet';
 import type { EventStore } from './store';
 import { points, signed } from './view';
@@ -81,7 +81,7 @@ function LeaderRow(props: RowProps) {
 }
 
 /** One player's settled picks under each weekend's name; only `slugs`' when given. */
-function groupsOf(answer: PlayerPicks, slugs: readonly string[] | null) {
+function groupsOf(answer: PlayerPicks, slugs: readonly string[] | null, iconsOf: IconsOf) {
   const named = new Map<string, string[]>();
   for (const event of answer.events.filter(e => !slugs || slugs.includes(e.slug))) {
     named.set(event.name, [...(named.get(event.name) ?? []), event.slug]);
@@ -89,13 +89,16 @@ function groupsOf(answer: PlayerPicks, slugs: readonly string[] | null) {
   const { wallet } = answer;
   return [...named].flatMap(([name, at]) => {
     const on = (pick: { slug: string }) => at.includes(pick.slug);
-    const rows = rowsOf({
-      ...wallet,
-      picks: wallet.picks.filter(on),
-      deckPicks: wallet.deckPicks.filter(on),
-      cardPicks: wallet.cardPicks.filter(on),
-      house: wallet.house.filter(on)
-    }).settled;
+    const rows = rowsOf(
+      {
+        ...wallet,
+        picks: wallet.picks.filter(on),
+        deckPicks: wallet.deckPicks.filter(on),
+        cardPicks: wallet.cardPicks.filter(on),
+        house: wallet.house.filter(on)
+      },
+      iconsOf
+    ).settled;
     return rows.length ? [{ name, rows }] : [];
   });
 }
@@ -112,7 +115,7 @@ function PicksDialog(props: { store: EventStore; season: string; opened: Opened;
   const [picks] = createResource(() => fetchPicks(props.opened.handle, props.season, props.store.decided() ?? ''));
   const groups = () => {
     const answer = picks();
-    return answer ? groupsOf(answer, props.opened.slugs) : [];
+    return answer ? groupsOf(answer, props.opened.slugs, iconsIn(props.store)) : [];
   };
   return (
     <Sheet
