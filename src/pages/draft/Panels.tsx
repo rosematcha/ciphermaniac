@@ -272,15 +272,12 @@ function cardPays(p: CardPick): Pick<Row, 'pays' | 'detail'> {
   return boardPays(p.board, least, cardMost(p) > least ? '+' : '');
 }
 
-/** What an open deck pick pays a copy, about; on a board, the range here and each event's in its detail. */
+/** What an open deck pick pays a copy; on a board, the range here and each event's in its detail. */
 function deckPays(p: DeckPick): Pick<Row, 'pays' | 'detail'> {
   const rates = perCopy(p);
-  if (rates.length < 2) {
-    return { pays: perCopyText(rates, []) };
-  }
   const [low, high] = [Math.min(...rates), Math.max(...rates)].map(tenths);
-  const range = low === high ? low : `${low}–${high}`;
-  return { pays: `about ${range} a copy`, detail: `Pays ${perCopyText(rates, p.board ?? [])}.` };
+  const pays = low === high ? low : `${low}–${high}`;
+  return rates.length < 2 ? { pays } : { pays, detail: `Pays ${perCopyText(rates, p.board ?? [])}.` };
 }
 
 /** Deck picks as rows: open ones pay about so much a copy, as their dialog says; settled ones show the copies they counted. */

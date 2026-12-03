@@ -1102,7 +1102,7 @@ test('on a weekend board, a deck pick counts copies at both events, and a card p
 
   await page.getByRole('tab', { name: 'My picks' }).click();
   const row = page.locator('tr', { hasText: 'Dragapult makes the top cut' });
-  await expect(row.locator('td').last()).toHaveText(`about ${each} a copy`);
+  await expect(row.locator('td').last()).toHaveText(each);
   // A deck pick leads with its icons on a tile.
   await expect(row.locator('.dr-art.is-tile .arche-icons')).toHaveCount(1);
   await expect(page.locator('td', { hasText: PICK })).toContainText(
@@ -1201,9 +1201,7 @@ for (const signedIn of [false, true]) {
     ).toBeVisible();
     // Match and player picks name their event too, since both events can share a table.
     await expect(page.getByRole('cell', { name: 'Sydney: Ines Varga wins table 301, round 1' })).toBeVisible();
-    await expect(page.locator('tr', { hasText: 'Dragapult makes the top cut' }).locator('td').last()).toHaveText(
-      'about 3.8 a copy'
-    );
+    await expect(page.locator('tr', { hasText: 'Dragapult makes the top cut' }).locator('td').last()).toHaveText('3.8');
   });
 }
 
