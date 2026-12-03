@@ -1,17 +1,15 @@
 import { createSignal, For, Show, untrack } from 'solid-js';
 import { CardImage } from '../../components/CardImage';
-import { cardLeast, cardMost, type CardPick, cardRoom, cardSizes, CLOSED } from '../../../shared/draft/book';
+import { cardLeast, cardMost, type CardPick, cardSizes, CLOSED } from '../../../shared/draft/book';
 import {
   type CardInfo,
   cardOdds,
   type CardOutcome,
   type CardTier,
   exactMultiplier,
-  isSafe,
   maxMultiplier,
   MULTIPLIER_CAP,
   type Placement,
-  SAFE_STAKE,
   tierOf
 } from '../../../shared/draft/cards';
 import { returnFocus, Sheet } from './Sheet';
@@ -77,9 +75,6 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
     return e ? cardSizes(e) : { cut: 16, day2: 450 };
   };
   const [exact, setExact] = createSignal<number | undefined>(undefined);
-  // A wrong count loses a parlay, so it's never safe.
-  const safe = () => exact() === undefined && isSafe(card(), sizes());
-  const room = () => cardRoom(wallet(), event()?.slug ?? '', safe());
   const events = () => boardEvents(event());
   // On a weekend board the full figures need a hit at both events.
   const both = () => (events() > 1 ? ' at both events' : '');
@@ -92,7 +87,7 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
   const posted = () => cardOdds(card(), sizes());
   const least = () =>
     Math.min(MULTIPLIER_CAP, posted().hit * (exact() === undefined ? 1 : exactMultiplier(card(), exact() ?? 0)));
-  const [stake, setStake] = createSignal(untrack(() => cardOpeningStake(wallet().balance, room(), least())));
+  const [stake, setStake] = createSignal(untrack(() => cardOpeningStake(wallet().balance, least())));
   const open = () => cardGateOf(props.store);
   const most = () => maxMultiplier(card(), sizes(), exact());
   // What a hit pays at the least and the most, at every event on a board; null without a stake.
@@ -108,9 +103,6 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
     if (wallet().balance === 0 || stake() > wallet().balance) {
       return `You have ${points(wallet().balance)} points.`;
     }
-    if (room() === 0 || stake() > room()) {
-      return `Safe picks take up to ${SAFE_STAKE} points an event. ${points(room())} left.`;
-    }
     if (stake() === 0) {
       return 'Enter a stake.';
     }
@@ -118,8 +110,7 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
       ? problem()
       : `Under ${points(leastGaining(least()))} points, a hit pays back only the stake.`;
   };
-  const canPlace = () =>
-    open().open && !placing() && gains(stake(), least()) && stake() <= Math.min(wallet().balance, room());
+  const canPlace = () => open().open && !placing() && gains(stake(), least()) && stake() <= wallet().balance;
 
   const submit = async () => {
     // A double-click would otherwise queue a second pick behind the first and charge twice.
@@ -171,16 +162,9 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
           >
             <h2 class='dr-slip-head'>Your pick</h2>
             <p class='dr-slip-what'>{cardLabel({ ...card(), tier: tier() })}</p>
-            <Show when={safe()}>
-              <div class='dr-slip-row'>
-                <span>Safe pick</span>
-                <b>{points(room())} left</b>
-              </div>
-            </Show>
             <StakeField
               stake={stake()}
               balance={wallet().balance}
-              cap={room()}
               setStake={n => {
                 setStake(n);
                 setProblem('');
@@ -207,9 +191,6 @@ export function CardSlip(props: { store: EventStore; card: CardInfo; onClose: ()
                     )}
                   </For>
                 </div>
-                <Show when={exact() !== undefined}>
-                  <span>A wrong count loses the pick.</span>
-                </Show>
               </div>
             </Show>
             <OneEvent events={events()} payout={pays()?.least ?? null} most={pays()?.most} />

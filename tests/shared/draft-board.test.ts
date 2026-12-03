@@ -10,7 +10,6 @@ import test from 'node:test';
 import { boardBook } from '../../shared/draft/board.ts';
 import {
   boardCardGate,
-  cardRoom,
   deckGate,
   deckList,
   type ListOutcomes,
@@ -19,7 +18,7 @@ import {
   settleCard,
   settleWallet
 } from '../../shared/draft/book.ts';
-import { type CardBook, cardList, isSafe } from '../../shared/draft/cards.ts';
+import { type CardBook, cardList } from '../../shared/draft/cards.ts';
 import type { EventState } from '../../shared/draft/event.ts';
 import { weekendOf } from '../../shared/live/draftDay.ts';
 import { cardOutcome, playOut } from '../__utils__/draft/replay.ts';
@@ -91,7 +90,6 @@ test('a card in one top cut and not the other pays half its hit', () => {
 });
 
 test('over many weekends, no tier of board card picks pays back more than was staked', () => {
-  const sizes = { cut: 8, day2: 92 };
   const returned = { cut: 0, day2: 0 };
   const staked = { cut: 0, day2: 0 };
   const cards = cardList(boardBook([BOOK, BOOK], ['regional', 'regional']));
@@ -99,9 +97,8 @@ test('over many weekends, no tier of board card picks pays back more than was st
     const played = [playOut(seed), playOut(seed + 1)];
     let wallet = { ...newWallet('2027'), balance: 10_000_000 };
     for (const [i, card] of cards.entries()) {
-      const stake = Math.min(100, cardRoom(wallet, REPLAY_EVENT.slug, isSafe(card, sizes)));
-      const quoted = stake > 0 ? quoteCard({ event: REPLAY_EVENT, now: 0 }, card, { stake }, wallet) : null;
-      if (!quoted?.ok) {
+      const quoted = quoteCard({ event: REPLAY_EVENT, now: 0 }, card, { stake: 100 }, wallet);
+      if (!quoted.ok) {
         continue;
       }
       const pick = { ...quoted.pick, id: i + 1 };

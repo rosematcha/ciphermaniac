@@ -250,7 +250,7 @@ test('a signed-in pick charges the wallet and moves the shared market; a stale v
   assert.equal((await mine(cookie)).picks.length, 1);
 });
 
-test('a card pick takes the stake at the posted odds, and safe picks share one limit an event', async () => {
+test('a card pick takes the stake at the posted odds, and a safe pick takes any stake the wallet has', async () => {
   await published();
   const cookie = await signIn('pat');
   const revision = await quotedOn();
@@ -259,8 +259,8 @@ test('a card pick takes the stake at the posted odds, and safe picks share one l
   const { wallet } = (await boss.json()) as { wallet: Wallet };
   assert.equal(wallet.balance, START_BALANCE - 80);
   assert.equal(wallet.cardPicks[0].safe, true);
-  const over = await send(cookie, { kind: 'card', card: 'MEG 114', stake: 30, revision });
-  assert.equal(over.status, 409);
+  const more = await send(cookie, { kind: 'card', card: 'MEG 114', stake: 300, revision });
+  assert.equal(more.status, 200);
 });
 
 test('a whole stake only: a fractional market pick is refused', async () => {

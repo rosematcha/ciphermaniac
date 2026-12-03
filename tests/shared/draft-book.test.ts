@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import {
   cardGate,
-  type CardPick,
   cardSizes,
   deckGate,
   type DeckInfo,
@@ -30,7 +29,7 @@ import {
   tierOffered,
   type Wallet
 } from '../../shared/draft/book.ts';
-import { exactMultiplier, isSafe, SAFE_STAKE, tierOf } from '../../shared/draft/cards.ts';
+import { exactMultiplier, isSafe, tierOf } from '../../shared/draft/cards.ts';
 import { chancesOf } from '../../shared/draft/chances.ts';
 import { PAIRED_MS, structureFor } from '../../shared/draft/event.ts';
 import { prices } from '../../shared/draft/lmsr.ts';
@@ -278,12 +277,11 @@ test('a new pick opens at the 10% quick stake, never the whole wallet', () => {
   assert.equal(openingStake(1000, 40), 40);
 });
 
-test('a card pick opens on a stake a hit gains on, where the wallet and the safe room allow it', () => {
+test('a card pick opens on a stake a hit gains on, where the wallet allows it', () => {
   // A ×1.02 hit gains only from 50 points.
-  assert.equal(cardOpeningStake(200, Infinity, 1.02), 50);
-  assert.equal(cardOpeningStake(1000, Infinity, 1.02), 100);
-  assert.equal(cardOpeningStake(40, Infinity, 1.02), 5);
-  assert.equal(cardOpeningStake(1000, 30, 1.02), 30);
+  assert.equal(cardOpeningStake(200, 1.02), 50);
+  assert.equal(cardOpeningStake(1000, 1.02), 100);
+  assert.equal(cardOpeningStake(40, 1.02), 5);
 });
 
 test('a season record moves the price: steady day 2s pay less than a thin or a long losing record', () => {
@@ -333,17 +331,15 @@ test('a day 2 pick ignores the exact-count parlay, which only top cut picks take
   assert.equal(quoted.pick.exact, undefined);
 });
 
-test("an exact-count parlay isn't a safe pick, so it takes nothing from the safe limit", () => {
+test("an exact-count parlay isn't a safe pick", () => {
   const sizes = cardSizes(REPLAY_EVENT);
   const card = CARD_LIST.find(c => tierOf(c) === 'cut' && isSafe(c, sizes) && exactMultiplier(c, 4) > 1);
-  const spent = { slug: REPLAY_EVENT.slug, safe: true, stake: SAFE_STAKE } as CardPick;
-  const wallet = { ...newWallet('2027'), cardPicks: [spent] };
-  const quoted = quoteCard({ event: REPLAY_EVENT, now: T }, card, { stake: 40, exact: 4 }, wallet);
+  const quoted = quoteCard({ event: REPLAY_EVENT, now: T }, card, { stake: 40, exact: 4 }, newWallet('2027'));
   assert.ok(quoted.ok);
   assert.equal(quoted.pick.safe, false);
 });
 
-test("a count the slip doesn't offer is refused, so a ×1 parlay can't get around the safe limit", () => {
+test("a count the slip doesn't offer is refused, since a ×1 parlay adds no risk", () => {
   const sizes = cardSizes(REPLAY_EVENT);
   const safe = CARD_LIST.find(c => tierOf(c) === 'cut' && isSafe(c, sizes))!;
   const at = { event: REPLAY_EVENT, now: T };

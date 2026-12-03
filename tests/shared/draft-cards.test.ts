@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { cardRoom, cardSizes, newWallet, quoteCard, settleCard, type Wallet } from '../../shared/draft/book.ts';
+import { cardSizes, newWallet, quoteCard, settleCard, type Wallet } from '../../shared/draft/book.ts';
 import {
   atLeast,
   cardOdds,
@@ -124,12 +124,7 @@ test('over many events, no tier of card picks pays back more than was staked', (
     const played = playOut(seed);
     let wallet = rich();
     for (const card of CARD_LIST.keys()) {
-      // Safe picks share one limit an event, so only the first gets the full 100.
-      const stake = Math.min(100, cardRoom(wallet, REPLAY_EVENT.slug, isSafe(CARD_LIST[card], sizes)));
-      if (stake === 0) {
-        continue;
-      }
-      const placed = pickCard(wallet, card, stake);
+      const placed = pickCard(wallet, card, 100);
       assert.ok(placed.ok);
       ({ wallet } = placed);
       const settled = settleCard(placed.pick, [cardOutcome(played, card)]);
@@ -141,32 +136,15 @@ test('over many events, no tier of card picks pays back more than was staked', (
   assert.ok(returned.day2 / staked.day2 <= 1, `day 2 returns ${returned.day2 / staked.day2}`);
 });
 
-test('a card nearly sure to make the cut is a safe pick: a small flat profit on a limited stake', () => {
+test('a card nearly sure to make the cut is a safe pick: a small flat profit on any stake', () => {
   const boss = find("Boss's Orders");
   assert.equal(isSafe(boss, sizes), true);
   assert.equal(isSafe(find('Psyduck', 'ASC'), sizes), false);
   assert.equal(payoutMultiplier(boss, sizes, { decks: 8, placement: 'win', copies: 1 }), SAFE_PAYS);
   const card = CARD_LIST.indexOf(boss);
-  const wallet = rich();
-  assert.equal(cardRoom(wallet, REPLAY_EVENT.slug, true), 100);
-  const first = pickCard(wallet, card, 60);
+  const first = pickCard(rich(), card, 500);
   assert.ok(first.ok);
-  assert.equal(cardRoom(first.wallet, REPLAY_EVENT.slug, true), 40);
-  assert.equal(pickCard(first.wallet, card, 41).ok, false);
-  assert.equal(cardRoom(wallet, REPLAY_EVENT.slug, false), Infinity);
-});
-
-test('the safe limit is for the event, shared by every safe pick', () => {
-  const [boss, other] = CARD_LIST.flatMap((card, index) => (isSafe(card, sizes) ? [index] : []));
-  const first = pickCard(rich(), boss, 60);
-  assert.ok(first.ok);
-  assert.equal(cardRoom(first.wallet, REPLAY_EVENT.slug, true), 40);
-  assert.equal(pickCard(first.wallet, other, 41).ok, false);
-  const second = pickCard(first.wallet, other, 40);
-  assert.ok(second.ok);
-  assert.equal(cardRoom(second.wallet, REPLAY_EVENT.slug, true), 0);
-  // Another event's safe picks are its own.
-  assert.equal(cardRoom(second.wallet, 'las-vegas-2027', true), 100);
+  assert.ok(pickCard(first.wallet, card, 500).ok);
 });
 
 test('where the hit floor lifts the hit, the pick has no bonus legs', () => {

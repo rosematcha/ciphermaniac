@@ -163,10 +163,10 @@ export function leastGaining(least: number): number {
 }
 
 /** A card pick opens at the 10% stake, or at the least stake that can gain if that is more and fits. */
-export function cardOpeningStake(balance: number, room: number, least: number): number {
-  const opening = openingStake(balance, room);
+export function cardOpeningStake(balance: number, least: number): number {
+  const opening = openingStake(balance);
   const gaining = Math.max(opening, leastGaining(least));
-  return gaining <= Math.min(balance, room) ? gaining : opening;
+  return gaining <= balance ? gaining : opening;
 }
 
 export function signed(n: number): string {

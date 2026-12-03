@@ -44,7 +44,6 @@ import {
   mostFrom,
   MULTIPLIER_CAP,
   paysFrom,
-  SAFE_STAKE,
   tierOf
 } from './cards';
 import type { Chances, Season } from './chances';
@@ -228,7 +227,7 @@ export interface CardPick {
   odds: CardOdds;
   /** The exact-count parlay leg, if taken: the count and what it multiplies by. */
   exact?: { copies: number; x: number };
-  /** A safe pick, which shares the event's safe limit. */
+  /** A safe pick: a card all but sure to make the cut, at a small flat profit. */
   safe: boolean;
   at: number;
   /** Refunded when its tier's lists are final without deciding it (`settleListed`). */
@@ -581,20 +580,10 @@ export function cardMost(pick: CardPick): number {
   return Math.floor(pick.stake * mostFrom(pick.odds, pick.exact?.x));
 }
 
-/** How much more a card takes at this event: for a safe pick, the event's safe limit less what's on every safe pick. */
-export function cardRoom(wallet: Wallet, slug: string, safe: boolean): number {
-  if (!safe) {
-    return Infinity;
-  }
-  const on = wallet.cardPicks.filter(p => p.slug === slug && p.safe && !p.result).reduce((sum, p) => sum + p.stake, 0);
-  return Math.max(0, SAFE_STAKE - on);
-}
-
 /**
  * The parlay leg for a top cut pick's count, if one was asked for. Null for a
  * count the slip doesn't offer: one that multiplies by ×1 or less, as every
- * count of a card lists run once (an ACE SPEC) does, adds no risk to the pick
- * and so can't take it out of the safe limit.
+ * count of a card lists run once (an ACE SPEC) does, adds no risk to the pick.
  */
 function parlayOf(card: CardInfo, tier: CardTier, copies?: number): CardPick['exact'] | null {
   if (tier !== 'cut' || copies === undefined) {
@@ -649,7 +638,7 @@ export function quoteCard(
     at: now
   };
   // Payouts round down, so a small stake on a short multiplier can't gain on a hit.
-  if (order.stake > cardRoom(wallet, event.slug, safe) || cardLeast(pick as CardPick) <= order.stake) {
+  if (cardLeast(pick as CardPick) <= order.stake) {
     return { ok: false, reason: 'stake' };
   }
   return { ok: true, pick };

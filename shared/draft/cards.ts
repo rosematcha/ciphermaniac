@@ -97,13 +97,10 @@ export const DAY2_SHARE = 0.18;
 export const MULTIPLIER_CAP = 250;
 /**
  * A card nearly sure to be in the cut is a safe pick: priced fairly it could
- * only lose, so the house pays a small flat profit instead, on a limited stake
- * so it stays a freebie and not a way to bank a season. The limit is for the
- * event, shared by every safe pick.
+ * only lose, so the house pays a small flat profit instead.
  */
 const SAFE_CHANCE = 0.95;
 export const SAFE_PAYS = 1.1;
-export const SAFE_STAKE = 100;
 
 export function tierOf(card: CardInfo): CardTier {
   return card.rate >= CUT_TIER_PLAY ? 'cut' : 'day2';

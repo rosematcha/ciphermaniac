@@ -23,7 +23,6 @@ import {
 } from '../../../shared/draft/book.js';
 import type { EventState, ListTier } from '../../../shared/draft/event.js';
 import { boardOf, weekendOf } from '../../../shared/live/draftDay.js';
-import { SAFE_STAKE } from '../../../shared/draft/cards.js';
 import type { D1Like } from '../types.js';
 
 export interface EventRow {
@@ -296,22 +295,19 @@ export async function placeMarketPick(
 /** A house-priced pick as its row keeps it: a deck pick by tier and deck, a card pick by card. */
 export type Fixed = { kind: 'deck'; pick: Omit<DeckPick, 'id'> } | { kind: 'card'; pick: Omit<CardPick, 'id'> };
 
-/** Records a deck or card pick, or nothing if the event changed, the wallet is short or the safe limit is spent. */
+/** Records a deck or card pick, or nothing if the event changed or the wallet is short. */
 export async function placeFixedPick(db: D1Like, at: Placing, { kind, pick }: Fixed): Promise<number | null> {
   const token = newToken();
   const safe = kind === 'card' && pick.safe;
   const key = kind === 'card' ? pick.card : `${pick.tier}:${pick.deck}`;
-  const room =
-    "(?7 = 0 OR ?3 + (SELECT COALESCE(SUM(stake), 0) FROM draft_picks WHERE account = ?2 AND slug = ?4 AND kind = 'card' " +
-    `AND safe = 1 AND result IS NULL) <= ${SAFE_STAKE})`;
   const results = await db.batch([
     ensureWallet(db, at.season, at.account),
     db
       .prepare(
-        `UPDATE draft_wallets SET balance = balance - ?3, riding = riding + ?3, token = ?6, ${onWeekend(8)} ` +
-          `WHERE season = ?1 AND account = ?2 AND balance >= ?3 AND ${eventIs} AND ${room}`
+        `UPDATE draft_wallets SET balance = balance - ?3, riding = riding + ?3, token = ?6, ${onWeekend(7)} ` +
+          `WHERE season = ?1 AND account = ?2 AND balance >= ?3 AND ${eventIs}`
       )
-      .bind(at.season, at.account, pick.stake, at.slug, at.seen, token, safe ? 1 : 0, at.weekend),
+      .bind(at.season, at.account, pick.stake, at.slug, at.seen, token, at.weekend),
     db
       .prepare(
         'INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, safe, at) SELECT ?1, ?2, ?3, ?10, ?4, ?5, ?6, ?7, ?8 ' +
