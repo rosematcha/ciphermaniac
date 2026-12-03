@@ -67,6 +67,59 @@ test("a board predicts each deck's finishes at the average of its events' predic
   assert.deepEqual(deckList(boardBook([tiered(BOOK, 1), other], ['regional', 'regional'])), []);
 });
 
+test('a board keeps the cards and decks search alone finds, unless an event lists or tracks them', () => {
+  const tiers = (...shares: number[]) => ({ day2: shares, t128: shares, cut: shares });
+  const row = (number: string, other: number) => ({
+    name: number,
+    set: 'ODD',
+    number,
+    copies: [1, 0, 0, 0],
+    decks: [],
+    other,
+    unlisted: true
+  });
+  const searched: CardBook = {
+    ...BOOK,
+    tiers: { day2: BOOK.shares, t128: BOOK.shares, cut: BOOK.shares },
+    cards: [...BOOK.cards, row('001', 0.01), row('002', 0.01)],
+    unlisted: { decks: ['Rogue', 'Stray'], icons: [['rogue'], []], shares: [0.002, 0.001], tiers: tiers(0.002, 0.001) }
+  };
+  // The second event lists 002 and tracks Rogue.
+  const kept: CardBook = {
+    ...searched,
+    decks: [...BOOK.decks, 'Rogue'],
+    icons: [...(BOOK.icons ?? BOOK.decks.map(() => [])), ['rogue']],
+    shares: [...BOOK.shares, 0],
+    tiers: { day2: [...BOOK.shares, 0.004], t128: [...BOOK.shares, 0.004], cut: [...BOOK.shares, 0.004] },
+    cards: [...BOOK.cards, row('001', 0.01), { ...row('002', 0.01), unlisted: undefined }],
+    unlisted: { decks: ['Stray'], icons: [[]], shares: [0.001], tiers: tiers(0.003) }
+  };
+  const board = boardBook([searched, kept], ['regional', 'regional']);
+  const cards = new Map(cardList(board).map(c => [c.uid, c]));
+  const alone = new Map(cardList(searched).map(c => [c.uid, c]));
+  assert.ok(Math.abs((cards.get('ODD 001')?.rate ?? 0) - (alone.get('ODD 001')?.rate ?? 0)) < 1e-9);
+  assert.equal(cards.get('ODD 001')?.unlisted, true);
+  assert.equal(cards.get('ODD 002')?.unlisted, undefined);
+  const decks = new Map(deckList(board).map(deck => [deck.label, deck]));
+  // Rogue counts at both events, tracked at one and found by search at the other.
+  assert.equal(decks.get('Rogue')?.unlisted, undefined);
+  assert.ok(Math.abs((decks.get('Rogue')?.tiers.cut ?? 0) - 0.003) < 1e-9);
+  assert.deepEqual([decks.get('Stray')?.unlisted, decks.get('Stray')?.tiers.cut], [true, 0.002]);
+  // A card and a deck only the later book has keep their price there rather than halving.
+  const late: CardBook = { ...searched, cards: [...searched.cards, row('003', 0.02)] };
+  late.unlisted = {
+    ...searched.unlisted!,
+    decks: [...searched.unlisted!.decks, 'Late'],
+    icons: [[], [], []],
+    shares: [0.002, 0.001, 0.004],
+    tiers: tiers(0.002, 0.001, 0.004)
+  };
+  const split = boardBook([searched, late], ['regional', 'regional']);
+  const lateCard = cardList(split).find(c => c.uid === 'ODD 003');
+  assert.ok(Math.abs((lateCard?.rate ?? 0) - (cardList(late).find(c => c.uid === 'ODD 003')?.rate ?? 0)) < 1e-9);
+  assert.ok(Math.abs((deckList(split).find(d => d.label === 'Late')?.tiers.cut ?? 0) - 0.004) < 1e-9);
+});
+
 test('a card in one top cut and not the other pays half its hit', () => {
   const boss = CARD_LIST.find(c => c.name === "Boss's Orders")!;
   const quoted = quoteCard({ event: REPLAY_EVENT, now: 0 }, boss, { stake: 100 }, newWallet('2027'));

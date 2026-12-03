@@ -10,6 +10,7 @@ import {
   withRevision
 } from '../../.github/scripts/lib/draftCards.ts';
 import { draftPlayers, listOutcomes, releaseFinal } from '../../.github/scripts/lib/draftResults.ts';
+import { cardList } from '../../shared/draft/cards.ts';
 import { draftCardsKey } from '../../shared/draft/files.ts';
 
 const near = (actual: number, expected: number) =>
@@ -77,7 +78,10 @@ const fortnight = Array.from({ length: 14 }, (_, i) =>
   day(`2026-11-${String(6 + i).padStart(2, '0')}`, { alpha: 40, nova: 30 })
 );
 
+const MASTER = 'reports/Online - Last 14 Days/master.json';
+const INDEX = 'reports/Online - Last 14 Days/archetypes/index.json';
 const BUCKET: Record<string, unknown> = {
+  [MASTER]: { items: [] },
   'current.json': { releaseId: 'r1', manifest: '/releases/v1/manifests/r1.json' },
   'releases/v1/manifests/r1.json': {
     contractVersion: 2,
@@ -93,7 +97,10 @@ const BUCKET: Record<string, unknown> = {
     dependencies: {}
   },
   'reports/Trends - Last 30 Days/history.json': { days: [day('2026-09-11', { alpha: 50 }), ...fortnight] },
-  'assets/card-synonyms.json': { synonyms: { 'X::OLD::001': 'X::NEW::001' }, canonicals: { X: 'X::NEW::001' } },
+  'assets/card-synonyms.json': {
+    synonyms: { 'X::OLD::001': 'X::NEW::001', 'Reprinted::NEW::002': 'Reprinted::GONE::002' },
+    canonicals: { X: 'X::NEW::001', Reprinted: 'Reprinted::GONE::002' }
+  },
   'assets/archetype-icons.json': { Alpha: ['alpha'], Nova: ['nova', 'star'] },
   'releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa/meta.json': { playerCount: 100 },
   'releases/v1/events/2026-11-14, Regional A/aaaaaaaaaaaa/archetypes/index.json': [
@@ -194,6 +201,65 @@ test('a tracked deck with few major lists that online play does not name keeps t
   const x = book.cards.find(row => row.name === 'X')!;
   assert.deepEqual([x.decks, x.other], [[1, 1], 0]);
   assert.doesNotMatch(book.source, /online lists/);
+});
+
+test('search alone finds every other card played and every other deck in the field, priced no rarer than the book keeps', async () => {
+  const master = {
+    items: [
+      { name: 'X', set: 'NEW', number: '001', pct: 60 },
+      { name: 'Rare', set: 'OLD', number: '002', pct: 0.5, dist: [{ copies: 2, players: 3 }] },
+      { name: 'Seldom', set: 'OLD', number: '003', pct: 0.01 },
+      { name: 'Unreleased', set: 'LATE', number: '001', pct: 2 },
+      { name: 'Rotated', set: 'GONE', number: '001', pct: 1 },
+      // Its canonical print rotated; a reprint plays on.
+      { name: 'Reprinted', set: 'GONE', number: '002', pct: 1 }
+    ]
+  };
+  // Online play in the last two weeks has Nova at half its lists, more than the field predicts.
+  const index = [{ label: 'Nova', percent: 0.5 }];
+  const book = await buildDraftBook(
+    {
+      read: <T>(key: string) =>
+        Promise.resolve((key === MASTER ? master : key === INDEX ? index : (BUCKET[key] ?? null)) as T)
+    },
+    {
+      eventDate: '2026-11-21',
+      picksOpen: '2026-11-20',
+      decks: ['Alpha', 'Beta'],
+      sets: [
+        { code: 'LATE', legalFrom: '2026-12-01' },
+        { code: 'GONE', legalFrom: '2023-04-14', legalUntil: '2026-04-10' }
+      ]
+    }
+  );
+  // X is listed already; Seldom is under one list in two thousand online, so it takes that floor. Their rate rides on
+  // other decks alone, so a reader that doesn't know they're unlisted prices them the same.
+  const unlisted = cardList(book).filter(card => card.unlisted);
+  assert.deepEqual(
+    unlisted.map(card => [card.name, card.copies, card.decks]),
+    [
+      ['Reprinted', [0, 0, 0, 0], []],
+      ['Rare', [0, 1, 0, 0], []],
+      ['Seldom', [0, 0, 0, 0], []]
+    ]
+  );
+  unlisted.forEach((card, i) => near(card.rate, [0.01, 0.005, 0.0005][i]));
+  // Nova isn't tracked: priced as a tracked deck is, never under the least tracked one.
+  assert.deepEqual(
+    [book.unlisted.decks, book.unlisted.icons, book.unlisted.shares],
+    [['Nova'], [['nova', 'star']], [0.5]]
+  );
+  for (const tier of ['day2', 't128', 'cut'] as const) {
+    assert.ok(book.unlisted.tiers[tier][0] >= Math.min(...book.tiers[tier]));
+  }
+});
+
+test('a book needs the online report to price the cards search alone finds', async () => {
+  const read = <T>(key: string) => Promise.resolve((key === MASTER ? null : (BUCKET[key] ?? null)) as T | null);
+  await assert.rejects(
+    buildDraftBook({ read }, { eventDate: '2026-11-21', picksOpen: '2026-11-20', sets: [] }),
+    /master/
+  );
 });
 
 test('a book needs two major weekends before picks open', async () => {

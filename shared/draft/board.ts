@@ -17,7 +17,7 @@
 import { boardOf, boardOrder, weekendOf } from '../live/draftDay';
 import type { LiveEvent, LiveEventKind } from '../live/types';
 import { DAY2_BY_KIND } from './book';
-import { type CardBook, cardUid } from './cards';
+import { type CardBook, cardUid, type DeckColumns as Columns, type UnlistedDecks } from './cards';
 import { LIST_TIERS, type ListTier } from './event';
 
 type Row = CardBook['cards'][number];
@@ -66,31 +66,75 @@ function boardCard(uid: string, parts: readonly Part[], board: { decks: string[]
     }, 0);
     return board.shares[d] > 0 ? players / board.shares[d] : 0;
   };
-  const otherRate = held.reduce((sum, h) => sum + h.weight * otherOf(h.book) * h.row.other, 0);
+  // Search alone finds it unless an event lists it; an event that froze its book before it was played doesn't halve it.
+  const unlisted = held.every(h => h.row.unlisted);
+  const weight = unlisted ? held.reduce((sum, h) => sum + h.weight, 0) : 1;
+  const otherRate = held.reduce((sum, h) => sum + h.weight * otherOf(h.book) * h.row.other, 0) / weight;
   const running = held.reduce((sum, h) => sum + h.rate, 0);
   const copies = first.copies.map((count, k) =>
     running > 0 ? held.reduce((sum, h) => sum + h.rate * (h.row.copies[k] ?? 0), 0) / running : count
   );
-  return { ...first, other: other > 0 ? otherRate / other : 0, copies, decks: board.decks.map(deckRate) };
+  return {
+    ...first,
+    other: other > 0 ? otherRate / other : 0,
+    copies,
+    decks: board.decks.map(deckRate),
+    unlisted: unlisted || undefined
+  };
 }
 
-/** Each deck's share at every event, by its board weight; a deck an event's book doesn't track counts nothing there. */
-function averaged(parts: readonly Part[], decks: readonly string[], shares: (book: CardBook) => number[] | undefined) {
+const tracked = (book: CardBook): Columns[] => [book];
+/** Tracked first, so a deck one event tracks and another leaves to search counts at both. */
+const everyDeck = (book: CardBook): Columns[] => (book.unlisted ? [book, book.unlisted] : [book]);
+
+/** Each deck's value at every event, by its board weight; a deck an event's book doesn't name counts nothing there. */
+function averaged(
+  parts: readonly Part[],
+  decks: readonly string[],
+  value: (columns: Columns) => number[] | undefined,
+  columns = tracked
+) {
   return decks.map(label =>
     parts.reduce((sum, p) => {
-      const i = p.book.decks.indexOf(label);
-      return i < 0 ? sum : sum + p.weight * (shares(p.book)?.[i] ?? 0);
+      const named = columns(p.book).find(c => c.decks.includes(label));
+      return named ? sum + p.weight * (value(named)?.[named.decks.indexOf(label)] ?? 0) : sum;
     }, 0)
   );
 }
 
-/** Each finish's predicted shares, averaged the same way; none unless every book has them. */
+/** Each finish's predicted shares, averaged over both columns; none unless every book has them. */
 function boardTiers(parts: readonly Part[], decks: readonly string[]): CardBook['tiers'] {
   if (!parts.every(p => p.book.tiers)) {
     return undefined;
   }
-  const tier = (t: ListTier) => averaged(parts, decks, book => book.tiers?.[t]);
+  const tier = (t: ListTier) => averaged(parts, decks, columns => columns.tiers?.[t], everyDeck);
   return Object.fromEntries(LIST_TIERS.map(t => [t, tier(t)])) as Record<ListTier, number[]>;
+}
+
+/** The icons the first book naming a deck gives it. */
+function iconsOf(books: readonly CardBook[], label: string): string[] {
+  const from = books.flatMap(everyDeck).find(c => c.decks.includes(label));
+  return from?.icons?.[from.decks.indexOf(label)] ?? [];
+}
+
+/** Every event's decks found by search alone that no event tracks, averaged as tracked ones are. */
+function boardUnlisted(parts: readonly Part[], kept: readonly string[]): UnlistedDecks | undefined {
+  const books = parts.map(p => p.book);
+  const decks = [...new Set(books.flatMap(b => b.unlisted?.decks ?? []))].filter(label => !kept.includes(label));
+  const tiers = boardTiers(parts, decks);
+  // Averaged over the events that name it, so one whose book froze before the deck showed up doesn't halve it.
+  const named = decks.map(label =>
+    parts.reduce((sum, p) => (everyDeck(p.book).some(c => c.decks.includes(label)) ? sum + p.weight : sum), 0)
+  );
+  const per = (values: number[]) => values.map((value, i) => value / named[i]);
+  return decks.length > 0 && tiers
+    ? {
+        decks,
+        icons: decks.map(label => iconsOf(books, label)),
+        shares: per(averaged(parts, decks, columns => columns.shares, everyDeck)),
+        tiers: { day2: per(tiers.day2), t128: per(tiers.t128), cut: per(tiers.cut) }
+      }
+    : undefined;
 }
 
 /**
@@ -112,13 +156,11 @@ export function boardBook(books: readonly CardBook[], kinds: readonly LiveEventK
     rows: new Map(book.cards.map(row => [cardUid(row), row]))
   }));
   const decks = [...new Set(books.flatMap(b => b.decks))];
-  const shares = averaged(parts, decks, book => book.shares);
-  const icons = decks.map(label => {
-    const from = books.find(b => b.decks.includes(label));
-    return from?.icons?.[from.decks.indexOf(label)] ?? [];
-  });
+  const shares = averaged(parts, decks, columns => columns.shares);
+  const icons = decks.map(label => iconsOf(books, label));
   const uids = [...new Set(parts.flatMap(p => [...p.rows.keys()]))];
   const revision = books.map(b => b.revision ?? '').join('');
   const cards = uids.map(uid => boardCard(uid, parts, { decks, shares }));
-  return { decks, icons, shares, tiers: boardTiers(parts, decks), cards, revision };
+  const unlisted = boardUnlisted(parts, decks);
+  return { decks, icons, shares, tiers: boardTiers(parts, decks), cards, revision, ...(unlisted ? { unlisted } : {}) };
 }

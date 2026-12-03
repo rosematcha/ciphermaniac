@@ -72,7 +72,8 @@ function CardPickTile(props: TileProps) {
 /**
  * Card picks: every card in the event's card book but basic energy, split into
  * top cut picks (played in 1% of lists or more) and day 2 picks (rarer),
- * searchable by name across both, as an art grid. A tile opens the pick. A card so sure
+ * searchable by name across both, as an art grid. Search also finds the
+ * book's unlisted cards, which the grid leaves out. A tile opens the pick. A card so sure
  * that a hit pays only the floor isn't offered: it can earn 2% at most.
  */
 export function CardsBoard(props: BoardProps) {
@@ -92,7 +93,9 @@ export function CardsBoard(props: BoardProps) {
       .book()
       .cards.filter(
         card =>
-          (q === '' ? tierOf(card) === tier() : `${card.name} ${card.set} ${card.number}`.toLowerCase().includes(q)) &&
+          (q === ''
+            ? tierOf(card) === tier() && !card.unlisted
+            : `${card.name} ${card.set} ${card.number}`.toLowerCase().includes(q)) &&
           cardOdds(card, sizes()).hit > HIT_FLOOR
       );
     return [...found.filter(card => tierOf(card) === tier()), ...found.filter(card => tierOf(card) !== tier())];

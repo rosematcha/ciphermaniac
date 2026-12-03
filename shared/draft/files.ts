@@ -48,8 +48,20 @@ const isNumbers = (value: unknown): value is number[] =>
 const isTiers = (tiers: unknown): boolean =>
   tiers === undefined || (isRecord(tiers) && LIST_TIERS.every(tier => isNumbers(tiers[tier])));
 
+const isShare = (value: unknown): boolean => typeof value === 'number' && value >= 0 && value <= 1;
+
+/** Deck labels with a share for each. */
+const hasDecks = (value: Record<string, unknown>): boolean =>
+  Array.isArray(value.decks) &&
+  isNumbers(value.shares) &&
+  value.decks.every(deck => typeof deck === 'string') &&
+  value.decks.length === value.shares.length;
+
+const isUnlisted = (value: unknown): boolean =>
+  value === undefined || (isRecord(value) && hasDecks(value) && value.tiers !== undefined && isTiers(value.tiers));
+
 export function readCardBook(value: unknown): CardBook | null {
-  if (!isRecord(value) || !Array.isArray(value.decks) || !isNumbers(value.shares) || !Array.isArray(value.cards)) {
+  if (!isRecord(value) || !Array.isArray(value.cards)) {
     return null;
   }
   const cards = value.cards.every(
@@ -62,9 +74,8 @@ export function readCardBook(value: unknown): CardBook | null {
       isNumbers(card.copies) &&
       isNumbers(card.decks)
   );
-  const decks = value.decks.every(deck => typeof deck === 'string');
   const revision = value.revision === undefined || typeof value.revision === 'string';
-  return cards && decks && revision && isTiers(value.tiers) && value.decks.length === value.shares.length
+  return cards && hasDecks(value) && revision && isTiers(value.tiers) && isUnlisted(value.unlisted)
     ? (value as unknown as CardBook)
     : null;
 }
@@ -115,8 +126,6 @@ const isOutcome = (value: unknown): boolean =>
     typeof value.decks === 'number' &&
     typeof value.copies === 'number' &&
     PLACES.has(String(value.placement)));
-
-const isShare = (value: unknown): boolean => typeof value === 'number' && value >= 0 && value <= 1;
 
 const isCoverage = (value: unknown): boolean => isRecord(value) && LIST_TIERS.every(tier => isShare(value[tier]));
 

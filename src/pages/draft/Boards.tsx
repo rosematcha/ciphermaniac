@@ -1,5 +1,5 @@
 import { A } from '@solidjs/router';
-import { type Accessor, createMemo, createResource, For, Show } from 'solid-js';
+import { type Accessor, createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import {
@@ -212,9 +212,18 @@ function DeckHolding(props: { store: EventStore; deck: string }) {
   );
 }
 
-/** The deck board: one row per tracked deck, its predicted share of the field, and a pick button while picks are open. */
+/**
+ * The deck board: one row per tracked deck, its predicted share of the field,
+ * and a pick button while picks are open. A search finds every deck in the
+ * book, the unlisted ones too.
+ */
 export function DecksBoard(props: BoardProps) {
   const gate = () => deckGateOf(props.store);
+  const [query, setQuery] = createSignal('');
+  const shown = createMemo(() => {
+    const q = query().trim().toLowerCase();
+    return props.store.book().decks.filter(deck => (q === '' ? !deck.unlisted : deck.label.toLowerCase().includes(q)));
+  });
   return (
     <section class='dr-narrow' aria-labelledby='dr-decks-head'>
       <h2 id='dr-decks-head' class='sr-only'>
@@ -222,30 +231,47 @@ export function DecksBoard(props: BoardProps) {
       </h2>
       <Bar store={props.store} gate={gate()} />
       <Show when={seasonIn(props.store)} fallback={<Skeleton height='240px' />}>
-        <ul class='dr-list' classList={{ 'is-closed': !gate().open }}>
-          <For each={props.store.book().decks}>
-            {deck => (
-              <li class='dr-row' classList={{ 'is-sel': isSelected(props, `deck:${deck.label}`) }}>
-                <ArchetypeIcons slugs={deck.icons} reserveSlot />
-                <span class='dr-name'>
-                  {deck.label}
-                  <DeckHolding store={props.store} deck={deck.label} />
-                </span>
-                <span class='dr-chance'>{playRate(deck.share)}</span>
-                <Show when={gate().open} fallback={<span class='dr-tag' />}>
-                  <PickButton
-                    {...props}
-                    market={`deck:${deck.label}`}
-                    outcome={0}
-                    label='Pick'
-                    aria={deck.label}
-                    dialog
-                  />
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
+        <input
+          class='search dr-deck-search'
+          type='search'
+          placeholder='Find a deck'
+          aria-label='Find a deck'
+          value={query()}
+          onInput={e => setQuery(e.currentTarget.value)}
+        />
+        <Show
+          when={shown().length > 0}
+          fallback={
+            <Show when={props.store.book().decks.length > 0}>
+              <p class='dr-empty'>No deck by that name.</p>
+            </Show>
+          }
+        >
+          <ul class='dr-list' classList={{ 'is-closed': !gate().open }}>
+            <For each={shown()}>
+              {deck => (
+                <li class='dr-row' classList={{ 'is-sel': isSelected(props, `deck:${deck.label}`) }}>
+                  <ArchetypeIcons slugs={deck.icons} reserveSlot />
+                  <span class='dr-name'>
+                    {deck.label}
+                    <DeckHolding store={props.store} deck={deck.label} />
+                  </span>
+                  <span class='dr-chance'>{playRate(deck.share)}</span>
+                  <Show when={gate().open} fallback={<span class='dr-tag' />}>
+                    <PickButton
+                      {...props}
+                      market={`deck:${deck.label}`}
+                      outcome={0}
+                      label='Pick'
+                      aria={deck.label}
+                      dialog
+                    />
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
       </Show>
     </section>
   );

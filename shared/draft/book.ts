@@ -34,11 +34,12 @@
 import {
   type CardBook,
   type CardInfo,
-  cardOdds,
   type CardOdds,
+  cardOdds,
   type CardOutcome,
   type CardTier,
   DAY2_SHARE,
+  type DeckColumns,
   exactMultiplier,
   isSafe,
   mostFrom,
@@ -465,20 +466,27 @@ export interface DeckInfo {
   icons: string[];
   share: number;
   tiers: Record<ListTier, number>;
+  /** Found by search alone (book `unlisted`). */
+  unlisted?: boolean;
 }
 
-/** The book's tracked decks; a book without tier predictions offers none. */
-export function deckList(book: CardBook): DeckInfo[] {
-  const { tiers } = book;
+function deckRows(decks: DeckColumns, unlisted?: boolean): DeckInfo[] {
+  const { tiers } = decks;
   if (!tiers) {
     return [];
   }
-  return book.decks.map((label, i) => ({
+  return decks.decks.map((label, i) => ({
     label,
-    icons: book.icons?.[i] ?? [],
-    share: book.shares[i] ?? 0,
-    tiers: { day2: tiers.day2[i] ?? 0, t128: tiers.t128[i] ?? 0, cut: tiers.cut[i] ?? 0 }
+    icons: decks.icons?.[i] ?? [],
+    share: decks.shares[i] ?? 0,
+    tiers: { day2: tiers.day2[i] ?? 0, t128: tiers.t128[i] ?? 0, cut: tiers.cut[i] ?? 0 },
+    ...(unlisted ? { unlisted } : {})
   }));
+}
+
+/** The book's tracked decks, then the ones found by search alone; a book without tier predictions offers none. */
+export function deckList(book: CardBook): DeckInfo[] {
+  return book.tiers ? [...deckRows(book), ...(book.unlisted ? deckRows(book.unlisted, true) : [])] : [];
 }
 
 /** The players in a finish, as a deck pick counts copies: day 2 as `cardSizes` expects it. */

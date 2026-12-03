@@ -1,9 +1,10 @@
 /**
  * Card picks: does a card turn up where it counts, and how surprising is it
  * when it does. Every card expected in at least about one list in two thousand
- * can be picked. A card expected in at least 1% of lists is a top cut pick;
- * anything rarer is a day 2 pick, since a top cut appearance would be too
- * unlikely to price.
+ * is offered. Any other card played online in the two weeks before can be found
+ * by search, priced at its online share and never as rarer than that. A card
+ * expected in at least 1% of lists is a top cut pick; anything rarer is a day 2
+ * pick, since a top cut appearance would be too unlikely to price.
  *
  * Odds are set when picks open, from what was known then. A card's chance of
  * being in a list is each deck's predicted share of the field, times how often
@@ -41,6 +42,11 @@ interface CardRow {
   copies: number[];
   /** Share of each tracked deck (the book's `decks` order) that runs it, at the six majors before picks open. */
   decks: number[];
+  /**
+   * Found by search alone, not offered in the card grid: priced from online
+   * play, its rate carried on `other` alone.
+   */
+  unlisted?: boolean;
 }
 
 /** An event's card book, `live/v1/{slug}/draft-cards.json`, as the producer writes it. */
@@ -57,9 +63,24 @@ export interface CardBook {
    * `decks` order, for deck picks; a book without them offers none.
    */
   tiers?: Record<ListTier, number[]>;
+  /**
+   * Every other deck in the predicted field, found by search alone, laid out as
+   * the tracked ones are. Card rates don't count them: they're among other decks.
+   */
+  unlisted?: UnlistedDecks;
   /** Names the book as built, so a card or deck pick placed on an older one is refused. */
   revision?: string;
 }
+
+export interface UnlistedDecks {
+  decks: string[];
+  icons: string[][];
+  shares: number[];
+  tiers: Record<ListTier, number[]>;
+}
+
+/** A book's decks, column by column: the tracked ones, or those found by search alone. */
+export type DeckColumns = Pick<UnlistedDecks, 'decks' | 'shares'> & Partial<Pick<UnlistedDecks, 'icons' | 'tiers'>>;
 
 export interface CardInfo extends CardRow {
   /** Set and number, which name the card in picks and in the lists' outcomes. */

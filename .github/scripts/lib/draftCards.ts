@@ -37,6 +37,7 @@ import {
   requireSynonymDatabase,
   type SynonymDatabase
 } from '../../../shared/data/cardIdentity';
+import { isRecord } from '../../../shared/data/validate';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { type JsonReader, loadProductionRelease } from './build/productionRelease';
 import { onlineConversions, onlineRecords } from './draftPerformance';
@@ -78,6 +79,7 @@ interface LedgerDay {
 interface SetWindow {
   code: string;
   legalFrom?: string;
+  legalUntil?: string | null;
 }
 
 interface MajorWeekend {
@@ -138,6 +140,16 @@ interface DraftCard {
   copies: number[];
   decks: number[];
   other: number;
+  /** Found by search alone (`bookCards`). */
+  unlisted?: true;
+}
+
+/** Every deck in the predicted field the book doesn't track, found by search alone. */
+interface DraftUnlisted {
+  decks: string[];
+  icons: string[][];
+  shares: number[];
+  tiers: Record<ListTier, number[]>;
 }
 
 export interface DraftBook {
@@ -150,6 +162,7 @@ export interface DraftBook {
   shares: number[];
   /** Each tracked deck's predicted share of each finish, in `decks` order. */
   tiers: Record<ListTier, number[]>;
+  unlisted: DraftUnlisted;
   cards: DraftCard[];
 }
 
@@ -261,12 +274,40 @@ export function conversions(
   return Object.fromEntries(LIST_TIERS.map(tier => [tier, into(tier)])) as Record<ListTier, number[]>;
 }
 
-/** Each tracked deck's predicted share of a finish (`conversions` last holds every other deck's), the whole finish filled. */
-function finishShares(shares: readonly number[], converts: readonly number[], trend: readonly number[]): number[] {
-  const raw = shares.map((share, i) => share * converts[i] * trend[i]);
-  const other = (1 - sum(shares)) * converts[shares.length];
-  const total = sum(raw) + other;
-  return raw.map(share => round(share / total, 5));
+/** Each deck's share of the online report's lists, by key. */
+function onlineShares14(index: unknown): Record<string, number> {
+  const rows: unknown[] = Array.isArray(index) ? index : [];
+  return Object.fromEntries(
+    rows.flatMap(row =>
+      isRecord(row) && typeof row.label === 'string' && typeof row.percent === 'number'
+        ? [[archetypeKey(row.label), row.percent]]
+        : []
+    )
+  );
+}
+
+/** Decks' field shares, each with its conversion into a finish and its online trend. */
+interface Predicted {
+  shares: readonly number[];
+  converts: readonly number[];
+  trend: readonly number[];
+}
+
+const unscaled = (decks: Predicted) => decks.shares.map((share, i) => share * decks.converts[i] * decks.trend[i]);
+
+/**
+ * Each tracked deck's predicted share of a finish (`conversions` last holds
+ * every other deck's), the whole finish filled, and each unlisted deck's on
+ * the same scale, never under the least tracked deck's: a deck pick pays
+ * without a cap, so a deck the book left out can't be priced as rarer than
+ * one it kept.
+ */
+function finishShares(tracked: Predicted, unlisted: Predicted): { tracked: number[]; unlisted: number[] } {
+  const raw = unscaled(tracked);
+  const total = sum(raw) + (1 - sum(tracked.shares)) * tracked.converts[tracked.shares.length];
+  const shares = raw.map(share => round(share / total, 5));
+  const least = Math.min(1, ...shares.filter(share => share > 0));
+  return { tracked: shares, unlisted: unscaled(unlisted).map(share => round(Math.max(least, share / total), 5)) };
 }
 
 /** Each deck's change in online play: the root of its share in the week before picks open over the week before, in TREND_RANGE; 1 unless both have it. */
@@ -334,7 +375,8 @@ class CopyTally {
   shares(id: string): number[] {
     const counts = this.counts.get(id) ?? [0, 0, 0, 0];
     const total = sum(counts);
-    return counts.map(count => round(count / total, 3));
+    // A card online play gives no copy counts has none to share.
+    return counts.map(count => (total > 0 ? round(count / total, 3) : 0));
   }
 }
 
@@ -362,11 +404,11 @@ function newDecks(decks: readonly string[], lists: readonly MajorList[]): string
 }
 
 /**
- * Every card a list at the event runs at least LISTED of the time, most played
- * first. `other` is counted among the lists outside the tracked decks, so it is
- * a share by construction.
+ * Every card the lists run, with the chance a list at the event runs it, most
+ * played first. `other` is counted among the lists outside the tracked decks,
+ * so it is a share by construction.
  */
-function cardRates(inputs: RateInputs): DraftCard[] {
+function cardRates(inputs: RateInputs): { rate: number; row: DraftCard }[] {
   const copies = new CopyTally();
   for (const card of inputs.lists.flatMap(list => list.cards)) {
     copies.add(card, card.count, 1);
@@ -392,9 +434,68 @@ function cardRates(inputs: RateInputs): DraftCard[] {
       };
       return { rate, row };
     })
-    .filter(({ rate }) => rate >= LISTED)
-    .sort((a, b) => b.rate - a.rate)
-    .map(({ row }) => row);
+    .sort((a, b) => b.rate - a.rate);
+}
+
+/**
+ * Whether any print of a card is legal on the event's day: its canonical print
+ * may be from a set that has rotated while a reprint plays on. A set the
+ * catalog doesn't date is taken as legal.
+ */
+function legalOn(sets: readonly SetWindow[], day: string, synonyms: SynonymDatabase): (card: CardId) => boolean {
+  const window = new Map(sets.map(set => [set.code, set]));
+  const legalSet = (code: string) => {
+    const set = window.get(code);
+    return !set || ((set.legalFrom ?? '') <= day && !(set.legalUntil && set.legalUntil <= day));
+  };
+  const prints = new Map<string, string[]>();
+  for (const [print, canonical] of Object.entries(synonyms.synonyms)) {
+    prints.set(canonical, [...(prints.get(canonical) ?? []), parseCardUid(print)?.set ?? '']);
+  }
+  return card => [card.set, ...(prints.get(cardId(card)) ?? [])].some(legalSet);
+}
+
+/**
+ * Every card the book lists, LISTED or more, then every other card online play
+ * in the last two weeks or the majors' lists ran, legal by the event: those
+ * are found by search alone, at their online share and never under LISTED, so
+ * a card the book left out can't be priced as rarer than one it kept. Their
+ * rate rides on `other` alone (`otherShare` of the field), so a book read by
+ * code that doesn't know them still prices them alike.
+ */
+function bookCards(
+  rated: { rate: number; row: DraftCard }[],
+  master: OnlineCards,
+  unlisted: { legal: (card: CardId) => boolean; otherShare: number }
+): DraftCard[] {
+  const listed = rated.filter(({ rate }) => rate >= LISTED).map(({ row }) => row);
+  const known = new Set(listed.map(cardId));
+  const online = new Map(master.items.map(item => [cardId(item), item.pct / 100]));
+  const tally = new CopyTally();
+  onlineRates(master, tally);
+  const rest = new Map<string, DraftCard>();
+  // Online rows first, so a card online play ran takes its copy counts from there.
+  const rows = [
+    ...master.items.map(item => ({ ...item, copies: tally.shares(cardId(item)) })),
+    ...rated.map(r => r.row)
+  ];
+  for (const row of unlisted.otherShare > 0 ? rows : []) {
+    const id = cardId(row);
+    if (!known.has(id) && !rest.has(id) && unlisted.legal(row)) {
+      const rate = Math.max(LISTED, online.get(id) ?? 0);
+      const { name, set, number, copies } = row;
+      rest.set(id, {
+        name,
+        set,
+        number,
+        copies,
+        decks: [],
+        other: round(rate / unlisted.otherShare, 6),
+        unlisted: true
+      });
+    }
+  }
+  return [...listed, ...[...rest.values()].sort((x, y) => y.other - x.other)];
 }
 
 interface EventFiles {
@@ -511,10 +612,24 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
   const keys = request.decks?.map(archetypeKey) ?? trackedDecks(field, played);
   const decks = keys.map(key => labels[key] ?? key);
   const shares = keys.map(key => round(field[key] ?? 0, 4));
-  const records = onlineRecords(await reader.read<unknown>(`${ONLINE_PREFIX}archetypes/index.json`), archetypeKey);
-  const converts = conversions(keys, pooled, onlineConversions(keys, records));
-  const trend = onlineTrend(days, request.picksOpen, keys);
-  const tierShare = (tier: ListTier) => finishShares(shares, converts[tier], trend);
+  const index = await reader.read<unknown>(`${ONLINE_PREFIX}archetypes/index.json`);
+  const records = onlineRecords(index, archetypeKey);
+  // Every other deck in the predicted field is found by search alone, priced as a tracked deck is, at no less than
+  // its share online in the last two weeks: the ledger leaves out decks too small to make a day's top 32.
+  const online14 = onlineShares14(index);
+  const restShare = (key: string) => Math.max(field[key], online14[key] ?? 0);
+  const rest = Object.keys(field)
+    .filter(key => !keys.includes(key))
+    .sort((a, b) => restShare(b) - restShare(a));
+  const predict = (of: readonly string[], fieldShares: readonly number[]) => {
+    const converts = conversions(of, pooled, onlineConversions(of, records));
+    const trend = onlineTrend(days, request.picksOpen, of);
+    return (tier: ListTier): Predicted => ({ shares: fieldShares, converts: converts[tier], trend });
+  };
+  const [kept, left] = [predict(keys, shares), predict(rest, rest.map(restShare))];
+  const finishes = Object.fromEntries(LIST_TIERS.map(tier => [tier, finishShares(kept(tier), left(tier))]));
+  const tierShares = (side: 'tracked' | 'unlisted') =>
+    Object.fromEntries(LIST_TIERS.map(tier => [tier, finishes[tier][side]])) as Record<ListTier, number[]>;
   const iconMap = new Map(
     Object.entries((await reader.read<Record<string, string[]>>(ICONS_KEY)) ?? {}).map(([label, slugs]) => [
       archetypeKey(label),
@@ -529,6 +644,7 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
     })
   );
   const online: Record<string, OnlineCards> = Object.fromEntries(reports.flat());
+  const master = canonicalOnline(await readRequired<OnlineCards>(reader, `${ONLINE_PREFIX}master.json`), synonyms);
   return {
     event: request.eventDate,
     picksOpen: request.picksOpen,
@@ -536,8 +652,17 @@ export async function buildDraftBook(reader: JsonReader, request: BookRequest): 
     decks,
     icons: keys.map(key => iconMap.get(key) ?? []),
     shares,
-    tiers: { day2: tierShare('day2'), t128: tierShare('t128'), cut: tierShare('cut') },
-    cards: cardRates({ decks, shares, lists, online })
+    tiers: tierShares('tracked'),
+    unlisted: {
+      decks: rest.map(key => labels[key] ?? key),
+      icons: rest.map(key => iconMap.get(key) ?? []),
+      shares: rest.map(key => round(restShare(key), 4)),
+      tiers: tierShares('unlisted')
+    },
+    cards: bookCards(cardRates({ decks, shares, lists, online }), master, {
+      legal: legalOn(request.sets, request.eventDate, synonyms),
+      otherShare: 1 - sum(shares)
+    })
   };
 }
 

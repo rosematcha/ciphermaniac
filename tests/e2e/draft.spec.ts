@@ -248,6 +248,42 @@ test('Find a card searches both groups, and a card from the other opens its own 
   await expect(page.getByRole('dialog', { name: 'Your pick' })).toContainText('makes day 2');
 });
 
+test('search finds the cards and decks the book leaves off the boards, and they open their own picks', async ({
+  page
+}) => {
+  // As the producer writes it: its rate rides on other decks alone.
+  const other = 0.0005 / (1 - BOOK.shares.reduce((sum, share) => sum + share, 0));
+  const odd = { name: 'Oddish', set: 'ODD', number: '001', copies: [1, 0, 0, 0], decks: [], other };
+  const rogue = {
+    decks: ['Rogue Box'],
+    icons: [[]],
+    shares: [0.001],
+    tiers: { day2: [0.01], t128: [0.01], cut: [0.01] }
+  };
+  const book = { ...BOOK, cards: [...BOOK.cards, { ...odd, unlisted: true }], unlisted: rogue };
+  await open(page);
+  await page.route('**/live/v1/*/draft-cards.json', route => route.fulfill({ json: book }));
+  await page.reload();
+  await page.getByRole('tab', { name: 'Decks' }).click();
+  const deck = page.getByRole('button', { name: /Rogue Box/ });
+  await expect(page.getByRole('searchbox', { name: 'Find a deck' })).toBeVisible();
+  await expect(deck).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Find a deck' }).fill('rogue');
+  await deck.click();
+  await expect(page.getByRole('dialog', { name: 'Your pick' })).toContainText('Rogue Box');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('tab', { name: 'Cards' }).click();
+  await page.getByRole('radio', { name: 'Day 2' }).click();
+  const tile = page.getByRole('button', { name: 'Pick: Oddish (ODD 001) makes day 2' });
+  await expect(page.locator('.dr-tile').first()).toBeVisible();
+  await expect(tile).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Find a card' }).fill('oddish');
+  await expect(tile).not.toHaveAccessibleName(/×250/);
+  await tile.click();
+  await expect(page.getByRole('dialog', { name: 'Your pick' })).toContainText('Oddish');
+});
+
 test('a settled pick stays on its row with how it ended, and a seat links to its live page', async ({ page }) => {
   const server = new Server();
   server.state = season({ round: 1, markets: [...featured(), table] });
