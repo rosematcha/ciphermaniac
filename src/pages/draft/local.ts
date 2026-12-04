@@ -166,7 +166,8 @@ export type CardPlaceResult = { ok: true; pick: CardPick | null } | { ok: false;
 const nextId = (items: readonly { id: number }[]) => Math.max(0, ...items.map(item => item.id)) + 1;
 
 /** A pick's stake, added to the open pick on its outcome or, with `total`, its new total (book `Restake`). */
-export type Order = { market: string; outcome: number; version: number } & Restake;
+/** A market pick, at the version it was quoted on, and until a pick moves the market, when it was priced (`priced`). */
+export type Order = { market: string; outcome: number; version: number; priced?: number } & Restake;
 export type DeckOrder = { deck: string; tier: ListTier } & Restake;
 export type CardOrder = { card: string; exact?: number } & Restake;
 type Change<T> = { wallet: Wallet; result: T };

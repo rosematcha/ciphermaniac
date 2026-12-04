@@ -285,7 +285,9 @@ export function Slip(props: {
     return m ? moveRoom(m, props.selection.outcome, picks, event?.slug ?? '') : 0;
   };
   const [stake, setStake] = createSignal(0);
-  const [seenVersion, setSeenVersion] = createSignal(untrack(() => market()?.version ?? 0));
+  // The quote as last seen: a repriced market nobody has picked moves its price but not its version.
+  const quoteOf = () => ({ version: market()?.version ?? 0, priced: market()?.pricedAt ?? 0 });
+  const [seen, setSeen] = createSignal(untrack(quoteOf));
   const [problem, setProblem] = createSignal('');
   const [placed, setPlaced] = createSignal<{ label: string; payout: number; most: number } | null>(null);
   let input: HTMLInputElement | undefined;
@@ -304,13 +306,13 @@ export function Slip(props: {
     const m = priced();
     return m && stake() > 0 ? quote(m.q, m.b, props.selection.outcome, stake()) : null;
   });
-  const moved = () => (market()?.version ?? 0) !== seenVersion();
+  const moved = () => quoteOf().version !== seen().version || quoteOf().priced !== seen().priced;
   // A dialog can switch the pick to another finish or side: it is quoted from that market as it stands.
   createEffect(
     on(
       () => `${props.selection.market}:${props.selection.outcome}`,
       () => {
-        setSeenVersion(market()?.version ?? 0);
+        setSeen(quoteOf());
         setProblem('');
       },
       { defer: true }
@@ -372,7 +374,7 @@ export function Slip(props: {
   });
 
   const submit = async () => {
-    const result = await props.store.place({ ...props.selection, stake: stake(), version: seenVersion() });
+    const result = await props.store.place({ ...props.selection, stake: stake(), ...seen() });
     if (result.ok) {
       const { pick } = result;
       setPlaced(
@@ -413,7 +415,7 @@ export function Slip(props: {
               setProblem('');
             }}
             onAccept={() => {
-              setSeenVersion(market()?.version ?? 0);
+              setSeen(quoteOf());
               // The accept button gives way to Place pick; keep the keyboard on it.
               queueMicrotask(() =>
                 (root?.querySelector<HTMLElement>('.dr-slip-place:not([disabled])') ?? input ?? root)?.focus()

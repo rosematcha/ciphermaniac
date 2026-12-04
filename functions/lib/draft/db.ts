@@ -124,11 +124,22 @@ function insertMarkets(db: D1Like, slug: string, markets: (Market & { seen?: num
     .bind(slug, token, JSON.stringify(markets));
 }
 
+/** Markets opened since a step read the row (`state`, against the step's `?1`), in the order they opened. */
+const LATE =
+  "SELECT 1000000 + o.key AS k, 'text' AS t, o.value AS v FROM json_each(state, '$.open') o WHERE o.value NOT IN (" +
+  "SELECT CASE n.type WHEN 'object' THEN json_extract(n.value, '$.id') ELSE n.value END FROM json_each(?1, '$.markets') n)";
+
+/** The step's list at `path` with the late openings after it: its markets, or its open IDs. */
+const withLate = (path: string) =>
+  `json((SELECT json_group_array(CASE t WHEN 'object' THEN json(v) ELSE v END) FROM (` +
+  `SELECT key AS k, type AS t, value AS v FROM json_each(?1, '${path}') UNION ALL ${LATE} ORDER BY k)))`;
+
 /**
  * Lands a house step whole, or not at all: only if no other step landed since
  * `before` was read and every market it changes still stands at the version it
  * read (`seen`). A pick that moved one meanwhile keeps its move, and the next
- * request takes the step again from there.
+ * request takes the step again from there. A market opened meanwhile is kept
+ * after the step's, for the next step to move on.
  */
 export async function writeStep(
   db: D1Like,
@@ -141,7 +152,8 @@ export async function writeStep(
   await db.batch([
     db
       .prepare(
-        'UPDATE draft_events SET state = ?1, hash = ?2, sync = ?3 WHERE slug = ?4 AND sync = ?5 AND NOT EXISTS (' +
+        `UPDATE draft_events SET state = json_set(?1, '$.markets', ${withLate('$.markets')}, '$.open', ${withLate('$.open')}), ` +
+          'hash = ?2, sync = ?3 WHERE slug = ?4 AND sync = ?5 AND NOT EXISTS (' +
           "SELECT 1 FROM json_each(?6) j CROSS JOIN draft_markets m ON m.slug = ?4 AND m.id = json_extract(j.value, '$.id') " +
           "WHERE m.version != json_extract(j.value, '$.seen'))"
       )
@@ -282,8 +294,12 @@ export interface Change {
   pick: { body: object; stake: number; safe?: boolean; at: number } | null;
   /** Points it takes from the wallet; negative for what it gives back. */
   delta: number;
-  /** A market pick: the market after it, and the version the change was quoted at. */
-  market?: { next: Market; quoted: number };
+  /**
+   * A market pick: the market after it, the version the change was quoted at,
+   * and the market as it opened, when this pick opens it (shared/draft/sync
+   * `fieldMarket`).
+   */
+  market?: { next: Market; quoted: number; opened?: Market };
 }
 
 /**
@@ -307,6 +323,9 @@ const stillOpen =
   `(EXISTS (SELECT 1 FROM draft_picks WHERE id = ?10 AND stake = ?11 AND ${onOutcome}) OR ` +
   `(?10 IS NULL AND NOT EXISTS (SELECT 1 FROM draft_picks WHERE season = ?1 AND at >= ?23 AND ${onOutcome})))`;
 
+/** The wallet covers the change, and no other change moved its picks on the outcome since it read them. */
+const covered = `EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND balance >= ?3) AND ${stillOpen}`;
+
 const walletMoved = 'EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND token = ?6)';
 
 const ROW = {
@@ -317,26 +336,78 @@ const ROW = {
   remove: `DELETE FROM draft_picks WHERE id = ?10 AND ${walletMoved} RETURNING id`
 };
 
-/**
- * Lands a change to the account's picks on one outcome, or nothing if the
- * event, the market (at the version quoted), the open pick, or the wallet
- * changed under it, or the wallet is short. The wallet's riding moves by the
- * stake's change, and what a cancelled market pick sold back below its cost
- * counts in the weekend's net.
- */
 const pickParams = (pick: Change['pick']) =>
   pick ? [JSON.stringify(pick.body), pick.stake, pick.safe ? 1 : 0, pick.at] : [null, null, 0, null];
 
 const marketParams = (market: Change['market']) =>
   market ? [JSON.stringify(market.next), market.next.id, market.quoted] : [null, null, null];
 
-/** The statements that move the wallet: with a market, the market first, at the version quoted. */
+/**
+ * The most markets opened with no pick on the server (../../api/draft/open)
+ * an event holds, settled or not, before it refuses another: room left under
+ * house `MOST_MARKETS` for picks to open theirs.
+ */
+export const MOST_OPENED = 1000;
+
+/**
+ * With `?25`, room for one more market opened with no pick: fewer than `?25`
+ * held. Without, a pick opens it, only if the pick itself lands (`covered`).
+ */
+const roomFor =
+  `(CASE WHEN ?25 IS NULL THEN (${covered}) ` +
+  "ELSE (SELECT count(*) FROM draft_markets WHERE slug = ?4 AND json_extract(body, '$.unpicked')) < ?25 END)";
+
+/**
+ * A player's market as it opens: its row, which a pick then moves from
+ * there, and its place in the event's row, which a read finds markets by.
+ * The row carries the event's token the change read, never the change's own,
+ * so a pick's wallet moves only if its own move of the market lands. Opening
+ * leaves the event's `sync` alone, so picks racing it still land; a step that
+ * read the row before keeps the market (`writeStep`).
+ */
+const OPENING = {
+  row: `INSERT OR IGNORE INTO draft_markets (slug, id, body, version, status, token) SELECT ?4, ?21, ?24, 0, 'open', ?5 WHERE ${eventIs} AND ${roomFor}`,
+  kept:
+    "UPDATE draft_events SET state = json_insert(state, '$.markets[#]', ?21, '$.open[#]', ?21) " +
+    "WHERE slug = ?4 AND sync = ?5 AND json_type(state, '$.open') = 'array' " +
+    'AND EXISTS (SELECT 1 FROM draft_markets WHERE slug = ?4 AND id = ?21) ' +
+    "AND NOT EXISTS (SELECT 1 FROM json_each(state, '$.open') WHERE value = ?21)",
+  // A row written before events kept their markets gets both lists here, so a step that read it before keeps the opening too.
+  listed:
+    "UPDATE draft_events SET state = json_set(state, '$.markets', json((SELECT json_group_array(CASE status WHEN 'open' THEN id " +
+    "ELSE json(json_remove(body, '$.seen')) END) FROM (SELECT id, status, body FROM draft_markets WHERE slug = ?4 ORDER BY rowid))), " +
+    "'$.open', json((SELECT json_group_array(id) FROM (SELECT id FROM draft_markets WHERE slug = ?4 AND status = 'open' ORDER BY rowid)))) " +
+    "WHERE slug = ?4 AND sync = ?5 AND json_type(state, '$.open') IS NULL"
+};
+
+/**
+ * Opens a player's market with no pick on it, for a local pick to quote from;
+ * nothing if the event moved since `seen`, or already holds `MOST_OPENED` such markets.
+ */
+export async function openMarket(db: D1Like, slug: string, seen: string, market: Market): Promise<void> {
+  const params: unknown[] = Array.from({ length: 25 }, () => null);
+  params.splice(3, 3, slug, seen, newToken());
+  params[20] = market.id;
+  params[23] = JSON.stringify({ ...market, unpicked: true });
+  params[24] = MOST_OPENED;
+  await db.batch([OPENING.row, OPENING.kept, OPENING.listed].map(sql => prepared(db, sql, params)));
+}
+
+/** The statement that writes the pick's row: a new one, the open one changed, or the open one cancelled. */
+const rowOf = ({ pick, open }: Change) => (pick ? (open ? ROW.update : ROW.insert) : ROW.remove);
+
+/**
+ * The statements that move the wallet: with a market, the market first, at
+ * the version quoted, and while nobody has picked it, at the time it was
+ * priced, so an opening that raced this one isn't priced over.
+ */
 function movesOf(market: boolean): string[] {
   const wallet = `UPDATE draft_wallets SET balance = balance - ?3, riding = riding + ?8, token = ?6, ${onWeekend(7, '?9')} WHERE season = ?1 AND account = ?2`;
   return market
     ? [
         "UPDATE draft_markets SET body = ?20, version = version + 1, token = ?6 WHERE slug = ?4 AND id = ?21 AND version = ?22 AND status = 'open' " +
-          `AND ${eventIs} AND EXISTS (SELECT 1 FROM draft_wallets WHERE season = ?1 AND account = ?2 AND balance >= ?3) AND ${stillOpen}`,
+          "AND (version > 0 OR json_extract(body, '$.pricedAt') IS json_extract(?20, '$.pricedAt')) " +
+          `AND ${eventIs} AND ${covered}`,
         `${wallet} AND EXISTS (SELECT 1 FROM draft_markets WHERE slug = ?4 AND id = ?21 AND token = ?6)`
       ]
     : [`${wallet} AND balance >= ?3 AND ${eventIs} AND ${stillOpen}`];
@@ -354,18 +425,27 @@ export async function changePick(db: D1Like, at: Placing, change: Change): Promi
   const rides = (pick?.stake ?? 0) - (open?.stake ?? 0);
   const placing = [at.season, at.account, delta, at.slug, at.seen, newToken(), at.weekend, rides, rides - delta];
   const replacing = open ? [open.id, open.stake] : [null, null];
+  const opened = market?.opened;
   const params = [
     ...placing,
     ...replacing,
     ...[outcome.kind, outcome.key, outcome.path, outcome.value],
     ...pickParams(pick),
     ...marketParams(market),
-    outcome.since
+    outcome.since,
+    opened ? JSON.stringify(opened) : null,
+    null
   ];
-  const row = pick ? (open ? ROW.update : ROW.insert) : ROW.remove;
+  const statements = [
+    opened && OPENING.row,
+    ...movesOf(Boolean(market)),
+    opened && OPENING.kept,
+    opened && OPENING.listed,
+    rowOf(change)
+  ];
   const results = await db.batch([
     ensureWallet(db, at.season, at.account),
-    ...[...movesOf(Boolean(market)), row].map(sql => prepared(db, sql, params))
+    ...statements.flatMap(sql => (sql ? [prepared(db, sql, params)] : []))
   ]);
   return inserted(results) !== null;
 }

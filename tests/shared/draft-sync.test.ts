@@ -29,16 +29,18 @@ import {
 } from '../../shared/draft/book.ts';
 import { type CardInfo, cardList, type CardOutcome, type CardTier, tierOf } from '../../shared/draft/cards.ts';
 import { chancesOf, weigh, winChance } from '../../shared/draft/chances.ts';
-import { type EventState, structureFor } from '../../shared/draft/event.ts';
-import type { LiveMatch, LiveRound } from '../../shared/live/types.ts';
-import { type FeaturedFile, readLists } from '../../shared/draft/files.ts';
+import { type EventState, LIST_TIERS, structureFor } from '../../shared/draft/event.ts';
+import type { LiveMatch, LiveRound, LiveSeat } from '../../shared/live/types.ts';
+import { readLists } from '../../shared/draft/files.ts';
 import { prices } from '../../shared/draft/lmsr.ts';
 import {
   advance,
-  chooseFeatured,
+  fieldMarket,
+  fieldMarkets,
   listsFinal,
   listsWanted,
   nextState,
+  priceField,
   RESULT_LAG_MS,
   roundsWanted,
   seatsOf,
@@ -60,8 +62,8 @@ import {
 } from '../__utils__/draft/stuttgart.ts';
 
 const BOOK = BOOK_JSON;
-/** Who the poller features when round 1 pairs. */
-const FEATURED = chooseFeatured(seatsOf(roundOf(1, false)), RECORDS);
+/** The field as the poller priced it from the roster before round 1: round 1's players, at 0-0. */
+const FIELD = { ...priceField(seatsOf(roundOf(1, false)), RECORDS), round: 0, at: 1 };
 const STRUCTURE = structureFor(FIXTURE.field);
 const updatedAt = (n: number) => Date.parse(FIXTURE.rounds[n].updatedAt);
 
@@ -83,12 +85,20 @@ function stepTo(
   return advance(
     before.event,
     before.markets,
-    { index, rounds, records: RECORDS, featured: FEATURED, lists: complete && n === 18 ? [LISTS] : null },
+    { index, rounds, records: RECORDS, lists: complete && n === 18 ? [LISTS] : null },
     now
   );
 }
 
-const START: Step = { event: eventState({ field: FIXTURE.field }), markets: [] };
+const PRE = eventState({ field: FIXTURE.field });
+/** Every finish of a player's, opened from the field as a first pick on each opens it. */
+const opened = (event: EventState, field: typeof FIELD, key: string) =>
+  LIST_TIERS.flatMap(tier => fieldMarket(event, field, `${tier}:${key}`) ?? []);
+/** Before round 1, the players file's players picked: their markets open from the field. */
+const START: Step = {
+  event: PRE,
+  markets: FIELD.players.filter(p => RECORDS.has(p.key)).flatMap(p => opened(PRE, FIELD, p.key))
+};
 const byId = (step: Step, id: string) => step.markets.find(m => m.id === id)!;
 const result = (step: Step, id: string) => {
   const m = byId(step, id);
@@ -127,28 +137,69 @@ test("the field is round 1's players, and Stuttgart's day 1 is eight rounds to 1
   assert.deepEqual(STRUCTURE, { field: 2698, day1: 8, line: 16, swiss: 14 });
 });
 
-test('when round 1 pairs, the house features the players the poller chose, and opens the tables they sit at', () => {
-  assert.equal(FEATURED.field, FIXTURE.rounds[1].matches.flatMap(m => m.seats).length);
+test('the field prices every player round 1 seats, one the players file lacks as the field, best chance of the cut first', () => {
+  const seats = seatsOf(roundOf(1, false)).filter(seat => !seat.dropped);
+  assert.equal(FIELD.players.length, seats.length);
+  assert.equal(FIELD.field, seats.length);
+  const unknown = FIELD.players.find(p => !RECORDS.has(p.key));
+  assert.deepEqual(unknown?.season, { events: 0, day2s: 0, topCuts: 0 });
+  assert.ok(FIELD.players.every((p, i) => i === 0 || FIELD.players[i - 1].cut >= p.cut));
+});
+
+test("a player's first pick opens their market at the field's price, and round 1's tables open where picked players have the most chance", () => {
   const first = at(1, false);
-  const featured = first.markets.filter(m => m.kind === 'cut');
-  assert.equal(featured.length, PLAYER_ROWS);
-  assert.equal(first.markets.filter(m => m.kind === 'day2').length, PLAYER_ROWS);
-  assert.equal(first.markets.filter(m => m.kind === 't128').length, PLAYER_ROWS);
+  const picked = first.markets.filter(m => m.kind === 'cut');
+  assert.equal(picked.length, PLAYER_ROWS);
   const patz = byId(first, `cut:${PATZ}`);
   // The poller prices from round 1's field: here the trimmed fixture's, in production every player.
-  const chances = chancesOf(RECORDS.get(PATZ)!, structureFor(FEATURED.field), { points: 0, played: 0 });
+  const chances = chancesOf(RECORDS.get(PATZ)!, structureFor(FIELD.field), { points: 0, played: 0 });
   // Openers under the market's 3% floor are lifted to it.
   assert.ok(Math.abs(prices(patz.q, patz.b)[0] - Math.max(0.03, chances.cut)) < 1e-9);
-  // The tables open where the featured players have the most chance between them, not the lowest numbers.
-  const chance = new Map(featured.map(m => [m.keys![0], prices(m.q, m.b)[0]]));
+  assert.equal(patz.pricedAt, FIELD.at);
+  const chance = new Map(picked.map(m => [m.keys![0], prices(m.q, m.b)[0]]));
   const pull = (m: LiveMatch) => m.seats.reduce((sum, seat) => sum + (chance.get(seatKey(seat)) ?? 0), 0);
-  const opened = first.markets.filter(m => m.kind === 'match').map(m => m.table);
+  const tables = first.markets.filter(m => m.kind === 'match').map(m => m.table);
   const pulls = FIXTURE.rounds[1].matches.map(m => ({ table: m.table, pull: pull(m) }));
-  const least = Math.min(...pulls.filter(p => opened.includes(p.table)).map(p => p.pull));
-  assert.equal(opened.length, 4);
+  const least = Math.min(...pulls.filter(p => tables.includes(p.table)).map(p => p.pull));
+  assert.equal(tables.length, 4);
   assert.ok(least > 0);
-  assert.ok(pulls.every(p => opened.includes(p.table) || p.pull <= least));
-  assert.notDeepEqual(opened, [301, 302, 303, 304]);
+  assert.ok(pulls.every(p => tables.includes(p.table) || p.pull <= least));
+  assert.notDeepEqual(tables, [301, 302, 303, 304]);
+});
+
+test("a player's market opens only from a field priced as the event stands, and only on a finish still in play", () => {
+  const id = `cut:${PATZ}`;
+  assert.ok(fieldMarket(PRE, FIELD, id));
+  assert.equal(fieldMarket(PRE, FIELD, 'cut:nobody here|US'), null);
+  const r1 = at(1).event;
+  assert.equal(fieldMarket(r1, FIELD, id), null, 'priced before round 1');
+  const after = { ...FIELD, round: 1, complete: true };
+  assert.ok(fieldMarket(r1, after, id));
+  assert.equal(fieldMarket(r1, { ...after, complete: false }, id), null);
+  const day2 = at(9).event;
+  assert.equal(fieldMarket(day2, { ...after, round: 9 }, `day2:${PATZ}`), null);
+  assert.ok(fieldMarket(day2, { ...after, round: 9 }, id));
+  // A browser quotes those nobody has opened alike; from a field priced before the latest results, they take no picks.
+  const quoted = fieldMarkets(r1, FIELD, new Set([id]));
+  assert.ok(quoted.length > 0 && quoted.every(m => m.unopened === 'stale' && m.id !== id));
+  assert.equal(gate(r1, quoted[0], updatedAt(1) + 60_000).open, false);
+  assert.ok(fieldMarkets(r1, after, new Set()).every(m => m.unopened === 'current'));
+});
+
+test("a finish a player's standing already decides doesn't open: none short of day 2's line, no day 2 for one on it", () => {
+  const r6 = at(6).event;
+  const seats = seatsOf(roundOf(6, true)).filter(seat => !seat.dropped);
+  const field = { ...priceField(seats, RECORDS, FIXTURE.field), round: 6, complete: true, at: 1 };
+  const reach = (seat: LiveSeat) => seat.points + 3 * (STRUCTURE.day1 - seat.wins - seat.losses - seat.ties);
+  const short = seatKey(seats.find(seat => reach(seat) < STRUCTURE.line)!);
+  const made = seatKey(seats.find(seat => seat.points >= STRUCTURE.line)!);
+  assert.deepEqual(opened(r6, field, short), []);
+  assert.deepEqual(
+    opened(r6, field, made).map(m => m.kind),
+    ['t128', 'cut']
+  );
+  const quoted = fieldMarkets(r6, field, new Set()).map(m => m.id);
+  assert.ok(!quoted.some(id => id.endsWith(`:${short}`) || id === `day2:${made}`));
 });
 
 test('the top cut opens every table', () => {
@@ -162,37 +213,90 @@ test('the top cut opens every table', () => {
   );
 });
 
-test('before the poller has chosen players, the top tables still open, priced as the field, and nobody is featured', () => {
+test("the house opens no player's market itself, and the top tables open priced as the field without records", () => {
   const index = indexAt(1, false);
-  const live = { index, rounds: new Map([[1, roundOf(1, false)]]), records: null, featured: null, lists: null };
-  const opened = advance(START.event, START.markets, live, updatedAt(1) - ROUND_MS + 60_000);
-  assert.equal(opened.markets.filter(m => m.kind === 'cut').length, 0);
-  const tables = opened.markets.filter(m => m.kind === 'match');
+  const live = { index, rounds: new Map([[1, roundOf(1, false)]]), records: null, lists: null };
+  const step = advance(PRE, [], live, updatedAt(1) - ROUND_MS + 60_000);
+  assert.equal(step.markets.filter(m => m.kind !== 'match').length, 0);
+  const tables = step.markets.filter(m => m.kind === 'match');
   assert.equal(tables.length, 4);
   assert.ok(tables.every(m => Math.abs(prices(m.q, m.b)[0] - 0.5) < 0.2));
 });
 
-test("players featured from RK9's roster open before round 1, later looks add more, and one round 1 doesn't pair is refunded", () => {
-  const ghost = { ...FEATURED.players[0], key: 'nobody here|US', name: 'Nobody Here' };
-  const [patz, other] = [FEATURED.players.find(p => p.key === PATZ)!, FEATURED.players.find(p => p.key !== PATZ)!];
-  const now = updatedAt(1) - 86_400_000;
-  const look = (before: Step, players: FeaturedFile['players']) =>
-    advance(
-      before.event,
-      before.markets,
-      { index: null, rounds: new Map(), records: null, featured: { field: 2500, players }, lists: null },
-      now
-    );
-  const pre = { event: eventState(), markets: [] };
-  const first = look(pre, [patz, ghost]);
-  assert.equal(gate(first.event, byId(first, 'cut:nobody here|US'), now).open, true);
-  assert.equal(byId(first, `day2:${PATZ}`).records?.[0], '0-0-0');
-  const second = look(first, [patz, ghost, other]);
-  assert.deepEqual(
-    second.markets.filter(m => m.kind === 'cut').map(m => m.id),
-    [`cut:${PATZ}`, 'cut:nobody here|US', `cut:${other.key}`]
+test("a finish the field prices as sure doesn't open, though its sum of guesses falls a rounding short of 1", () => {
+  const r13 = at(13).event;
+  const field = { ...priceField(seatsOf(roundOf(13, true)), RECORDS, FIXTURE.field), round: 13, complete: true, at: 1 };
+  const patz = field.players.find(p => p.key === PATZ)!;
+  assert.ok(patz.cut > 0.999999 && patz.cut < 1, 'the model all but rules it in');
+  assert.equal(fieldMarket(r13, field, `cut:${PATZ}`), null);
+});
+
+test('in day 2, a player is out of the cut on points counting players who dropped from the round, as the house counts them', () => {
+  const seats = seatsOf(roundOf(12, true)).filter(seat => !seat.dropped);
+  const priced = (counted: LiveSeat[]) =>
+    priceField(seats, RECORDS, FIXTURE.field, counted).players.find(p => p.key === PATZ)!.cut;
+  const patz = seats.find(seat => seatKey(seat) === PATZ)!;
+  // Sixteen who dropped with more points than Patz can still reach.
+  const ahead = Array.from({ length: 16 }, (_, i): LiveSeat => ({
+    ...patz,
+    name: `Gone ${i}`,
+    points: patz.points + 9,
+    dropped: true
+  }));
+  assert.ok(priced(seats) > 0);
+  assert.equal(priced([...seats, ...ahead]), 0);
+});
+
+test('a Swiss round opens the tables with the most points between their players, whoever has been picked', () => {
+  const opened = new Set(at(6, false).markets.flatMap(m => (m.kind === 'match' && m.round === 6 ? [m.table] : [])));
+  const points = (m: LiveMatch) => m.seats.reduce((sum, seat) => sum + seat.points, 0);
+  const tables = roundOf(6, false).matches.filter(m => m.seats.length === 2 && m.table > 0);
+  const least = Math.min(...tables.filter(m => opened.has(m.table)).map(points));
+  assert.equal(opened.size, 4);
+  assert.ok(tables.filter(m => !opened.has(m.table)).every(m => points(m) <= least));
+});
+
+test("a roster player's market a step passed round 1 without still reads round 1, to refund them if it didn't seat them", () => {
+  const ghost = { ...FIELD.players[0], key: 'nobody here|US', name: 'Nobody Here' };
+  const late = opened(PRE, { ...FIELD, players: [ghost] }, ghost.key);
+  const r1 = at(1);
+  assert.ok(!roundsWanted(r1.event, r1.markets, indexAt(2, false)).includes(1));
+  assert.ok(roundsWanted(r1.event, [...r1.markets, ...late], indexAt(2, false)).includes(1));
+  const r2 = stepTo({ event: r1.event, markets: [...r1.markets, ...late] }, 2, false);
+  assert.ok(r2.markets.filter(m => m.keys?.[0] === ghost.key).every(m => m.status === 'void'));
+});
+
+test("a market opened after round 1 isn't refunded for missing round 1 when another's roster market reads it", () => {
+  const ghost = { ...FIELD.players[0], key: 'nobody here|US', name: 'Nobody Here' };
+  const markets = [...at(2).markets, ...opened(PRE, { ...FIELD, players: [ghost] }, ghost.key)];
+  const index = indexAt(3, false);
+  const wanted = roundsWanted(at(2).event, markets, index);
+  assert.ok(wanted.includes(1));
+  // Patz as a player round 1 didn't list, whose market opened at a later round's price.
+  const first = roundOf(1, true);
+  const unlisted = {
+    ...first,
+    matches: first.matches.map(m => ({ ...m, seats: m.seats.filter(s => seatKey(s) !== PATZ) }))
+  };
+  const rounds = new Map(wanted.map(r => [r, r === 1 ? unlisted : roundOf(r, r !== 3)]));
+  const r3 = advance(
+    at(2).event,
+    markets,
+    { index, rounds, records: RECORDS, lists: null },
+    updatedAt(3) - ROUND_MS + 60_000
   );
-  assert.deepEqual(byId(second, `cut:${PATZ}`), byId(first, `cut:${PATZ}`));
+  assert.equal(result(r3, `cut:${PATZ}`), null);
+  assert.equal(result(r3, `cut:${ghost.key}`), 'void');
+});
+
+test("a player picked from the roster whom round 1 doesn't pair is refunded", () => {
+  const ghost = { ...FIELD.players[0], key: 'nobody here|US', name: 'Nobody Here' };
+  const now = updatedAt(1) - 86_400_000;
+  const roster = { ...FIELD, players: [...FIELD.players, ghost] };
+  const ghosted = opened(PRE, roster, ghost.key);
+  assert.equal(ghosted.length, 3);
+  assert.equal(gate(PRE, ghosted[0], now).open, true);
+  assert.equal(ghosted[0].records?.[0], '0-0-0');
   const pick: Pick = {
     id: 1,
     slug: 'stuttgart-2027',
@@ -205,7 +309,7 @@ test("players featured from RK9's roster open before round 1, later looks add mo
     average: 60,
     at: now
   };
-  const paired1 = stepTo(second, 1, false);
+  const paired1 = stepTo({ event: PRE, markets: [...START.markets, ...ghosted] }, 1, false);
   assert.equal(result(paired1, 'cut:nobody here|US'), 'void');
   assert.equal(result(paired1, 't128:nobody here|US'), 'void');
   assert.equal(result(paired1, 'day2:nobody here|US'), 'void');
@@ -447,15 +551,17 @@ test('a card pick and the house offer settle from the lists', () => {
   );
 });
 
-/** Round 1 complete, with table 401, one it opens, changed by `change`. */
-const withTable401 = (change: (m: LiveMatch) => LiveMatch): LiveRound => ({
+/** A table round 1 opens. */
+const TABLE = at(1, false).markets.find(m => m.kind === 'match')!.table!;
+/** Round 1 complete, with `TABLE` changed by `change`. */
+const withTable = (change: (m: LiveMatch) => LiveMatch): LiveRound => ({
   ...FIXTURE.rounds[1],
-  matches: FIXTURE.rounds[1].matches.map(m => (m.table === 401 ? change(m) : m))
+  matches: FIXTURE.rounds[1].matches.map(m => (m.table === TABLE ? change(m) : m))
 });
 
 test('a match pays the player who won it, though the result lists the seats the other way round', () => {
   const paired = at(1, false);
-  const keys = byId(paired, 'match:1:401').keys!;
+  const keys = byId(paired, `match:1:${TABLE}`).keys!;
   const live = (round: LiveRound) => ({
     index: indexAt(1, true),
     rounds: new Map([[1, round]]),
@@ -465,19 +571,19 @@ test('a match pays the player who won it, though the result lists the seats the 
   const reversed = advance(
     paired.event,
     paired.markets,
-    live(withTable401(m => ({ ...m, seats: [...m.seats].reverse() }))),
+    live(withTable(m => ({ ...m, seats: [...m.seats].reverse() }))),
     updatedAt(1)
   );
-  const winner = FIXTURE.rounds[1].matches.find(m => m.table === 401)!.seats.find(s => s.result === 'win')!;
-  assert.equal(result(reversed, 'match:1:401'), keys.indexOf(seatKey(winner)));
+  const winner = FIXTURE.rounds[1].matches.find(m => m.table === TABLE)!.seats.find(s => s.result === 'win')!;
+  assert.equal(result(reversed, `match:1:${TABLE}`), keys.indexOf(seatKey(winner)));
   // A table whose players changed is refunded.
   const changed = advance(
     paired.event,
     paired.markets,
-    live(withTable401(m => ({ ...m, seats: [m.seats[0], { ...m.seats[1], name: 'Someone Else' }] }))),
+    live(withTable(m => ({ ...m, seats: [m.seats[0], { ...m.seats[1], name: 'Someone Else' }] }))),
     updatedAt(1)
   );
-  assert.equal(result(changed, 'match:1:401'), 'void');
+  assert.equal(result(changed, `match:1:${TABLE}`), 'void');
 });
 
 test('deck and card picks wait for the lists, and are refunded if the final lists never cover their finish', () => {

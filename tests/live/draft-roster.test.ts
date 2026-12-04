@@ -110,32 +110,43 @@ function page(seats: readonly LiveSeat[], closes = true): string {
   ].join('\n');
 }
 
-test('each look adds the featured choices among the Masters listed, and nobody featured is removed', async () => {
+test('each look prices every Masters player listed at 0-0, one without a record as the field', async () => {
   const store = memory();
   store.files.set(draftPlayersKey(LAS_VEGAS.slug), FIXTURE.players);
   const seats = seatsOf(roundOf(1, false));
-  const listed = seats.filter(s => RECORDS.has(seatKey(s)));
-  const [early, late] = [listed.slice(0, 4), listed.slice(4)];
+  const early = seats.slice(0, 4);
   const look = (shown: readonly LiveSeat[], now: number, closes = true) =>
     lookAtRoster(LAS_VEGAS, store, { now, fetchPage: () => Promise.resolve(page(shown, closes)) });
-  const featured = () => store.files.get(draftFeaturedKey(LAS_VEGAS.slug)) as FeaturedFile;
+  const field = () => store.files.get(draftFeaturedKey(LAS_VEGAS.slug)) as FeaturedFile;
 
   assert.deepEqual(await look(early, 1), { at: 1, closes: utc('2026-12-05T15:30') });
   assert.deepEqual(
-    featured()
+    field()
       .players.map(p => p.key)
       .sort(),
     early.map(seatKey).sort()
   );
-  const first = featured().players;
-  // Openers are priced at 0-0 in an estimated regional field, not the few listed so far.
-  assert.ok(featured().field > 2000);
+  assert.equal(field().round, 0);
+  assert.equal(field().at, 1);
+  // Priced at 0-0 in an estimated regional field, not the few listed so far.
+  assert.ok(field().field > 2000);
 
-  // A later look lists the rest, and the first four are gone from the page: they stay, as they were.
-  assert.deepEqual(await look(late, 2, false), { at: 2, closes: utc('2026-12-05T16:00') });
-  assert.equal(featured().players.length, listed.length);
-  assert.deepEqual(featured().players.slice(0, early.length), first);
-  assert.deepEqual(lastLook(featured()), { at: 2, closes: utc('2026-12-05T16:00') });
+  // A later look lists everyone, whether the players file knows them or not.
+  assert.deepEqual(await look(seats, 2, false), { at: 2, closes: utc('2026-12-05T16:00') });
+  assert.equal(field().players.length, seats.length);
+  assert.ok(field().players.some(p => !RECORDS.has(p.key)));
+  assert.deepEqual(lastLook(field()), { at: 2, closes: utc('2026-12-05T16:00') });
+});
+
+test("once round 1's field is out, a look leaves it", async () => {
+  const store = memory();
+  store.files.set(draftPlayersKey(LAS_VEGAS.slug), FIXTURE.players);
+  const key = draftFeaturedKey(LAS_VEGAS.slug);
+  const fetchPage = () => Promise.resolve(page(seatsOf(roundOf(1, false))));
+  const priced = { field: 2000, round: 1, complete: true, at: 5, players: [] };
+  store.files.set(key, priced);
+  await lookAtRoster(LAS_VEGAS, store, { now: 6, fetchPage });
+  assert.deepEqual(store.files.get(key), priced);
 });
 
 test("without the event's players file no roster is read", async () => {

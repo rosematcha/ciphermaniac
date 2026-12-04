@@ -5,9 +5,8 @@
  * picks open (lib/draftCards `bookDue`), the live poller looks at it every
  * three hours on the venue's clock (00:00, 03:00, ...) as lists come in, until
  * deck lists close, then once more 30 minutes after. Each
- * look chooses featured players from the listed Masters as round 1 would
- * (shared/draft/sync `chooseFeatured`, at 0-0) and adds them to
- * `draft-featured.json`; nobody featured is ever removed. Stuttgart's full
+ * look prices every listed Masters player at 0-0 (shared/draft/sync
+ * `priceField`) and writes them as `draft-featured.json`. Stuttgart's full
  * roster page was 5.9 MB, so it's read only on that schedule, and the file
  * keeps when it was last read, so a restarted poller doesn't read it again.
  * @module .github/scripts/lib/draftRoster
@@ -17,14 +16,8 @@ import { decodeHtmlEntities } from '../../../shared/api/upcomingParser.ts';
 import { isRecord } from '../../../shared/data/validate.ts';
 import { DAY2_BY_KIND } from '../../../shared/draft/book.ts';
 import { DAY2_SHARE } from '../../../shared/draft/cards.ts';
-import {
-  draftFeaturedKey,
-  draftPlayersKey,
-  type FeaturedFile,
-  readFeatured,
-  readPlayers
-} from '../../../shared/draft/files.ts';
-import { chooseFeatured } from '../../../shared/draft/sync.ts';
+import { draftFeaturedKey, draftPlayersKey, readPlayers } from '../../../shared/draft/files.ts';
+import { priceField } from '../../../shared/draft/sync.ts';
 import { offsetAt, opensAt } from '../../../shared/live/draftDay.ts';
 import type { LiveEvent } from '../../../shared/live/types.ts';
 import type { Store } from './draftFeatured.ts';
@@ -167,15 +160,6 @@ export function parseRoster(html: string, zone?: string): Roster | null {
   return { masters, listsClose: listsCloseIn(html, zone), start: startIn(html, zone) };
 }
 
-/** Featured players added to those already published, who stay. */
-function addFeatured(published: FeaturedFile | null, chosen: FeaturedFile): FeaturedFile {
-  const known = new Set(published?.players.map(p => p.key));
-  return {
-    field: chosen.field,
-    players: [...(published?.players ?? []), ...chosen.players.filter(p => !known.has(p.key))]
-  };
-}
-
 /** Round 1's field before it's known: an estimate from day 2's size at this kind of event. */
 const fieldOf = (event: LiveEvent, listed: number) =>
   Math.max(listed, Math.round(DAY2_BY_KIND[event.kind] / DAY2_SHARE));
@@ -188,10 +172,14 @@ function closesOf(event: LiveEvent, roster: Roster): number | null {
   return roster.listsClose ?? (roster.start === null ? null : roster.start - AFTER_CLOSE_MS);
 }
 
+/** Whether a published field was priced after a round, not from the roster. */
+const roundsPriced = (published: unknown) =>
+  isRecord(published) && typeof published.round === 'number' && published.round > 0;
+
 /**
- * One look at the roster: its Masters' featured choices added to the
- * published ones, with when it looked. Skipped until the event's players file
- * is in; the file is written only once someone is featured.
+ * One look at the roster: its Masters priced at 0-0, with when it looked.
+ * Skipped until the event's players file is in; the file is written only
+ * once the roster lists someone.
  */
 export async function lookAtRoster(
   event: LiveEvent,
@@ -213,9 +201,10 @@ export async function lookAtRoster(
   }
   const look = { at: deps.now, closes: closesOf(event, roster) };
   const seats = roster.masters.map(m => ({ ...m, wins: 0, losses: 0, ties: 0, points: 0 }));
-  const next = addFeatured(readFeatured(published), chooseFeatured(seats, records, fieldOf(event, seats.length)));
-  if (next.players.length > 0) {
-    await store.write(key, { ...next, look });
+  const field = priceField(seats, records, fieldOf(event, seats.length));
+  // Once round 1's field is out, it stays: a look that finished late writes nothing.
+  if (field.players.length > 0 && !roundsPriced(published)) {
+    await store.write(key, { ...field, round: 0, at: deps.now, look });
   }
   return look;
 }

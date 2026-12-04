@@ -5,8 +5,9 @@
  * - `live/v1/{slug}/draft-players.json`, by seat key, the record of every
  *   player in the players index with a top cut or two day 2s, when picks open;
  * - `live/v1/{slug}/draft-featured.json`, written by the live poller from
- *   RK9's roster before round 1, or once round 1 posts: the featured players
- *   and their opening chances (./sync), and when the roster was last read;
+ *   RK9's roster before round 1, and from each round once it posts: every
+ *   Masters player, their record and their chances as the house prices them
+ *   then (./sync `priceField`), and when the roster was last read;
  * - `live/v1/draft/lists/{rk9Id}.json`, once the event's lists are in the
  *   production release: what each card did in the top cut and day 2, each
  *   deck's lists in day 2, the top 128 and the top cut, the share of each with
@@ -35,11 +36,22 @@ export interface PlayersFile {
   players: Record<string, [number, number, number]>;
 }
 
-/** `draft-featured.json`: the field they were priced in, and the featured players with their opening chances. */
+/**
+ * `draft-featured.json`: the field they were priced in, the round they were
+ * priced after and whether its results were all in (none before round 1),
+ * when (ms), and every player with their record and chances then, best
+ * chance of the cut first. A player's markets open from it on their first
+ * pick (./sync `fieldMarket`).
+ */
 export interface FeaturedFile {
   field: number;
-  players: ({ key: string; name: string; season: Season } & Chances)[];
+  round?: number;
+  complete?: boolean;
+  at?: number;
+  players: FieldPlayer[];
 }
+
+export type FieldPlayer = { key: string; name: string; season: Season; record?: string } & Chances;
 
 const isNumbers = (value: unknown): value is number[] =>
   Array.isArray(value) && value.every(n => typeof n === 'number' && Number.isFinite(n));

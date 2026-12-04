@@ -9,12 +9,23 @@ import { beforeEach, test } from 'node:test';
 
 import * as leaderboard from '../../functions/api/draft/leaderboard.ts';
 import * as me from '../../functions/api/draft/me.ts';
+import * as openApi from '../../functions/api/draft/open.ts';
 import * as pick from '../../functions/api/draft/pick.ts';
 import * as picks from '../../functions/api/draft/picks.ts';
 import * as season from '../../functions/api/draft/season.ts';
 import { createSession } from '../../functions/lib/auth/session.ts';
-import { changePick, createEvent, duePicks, readEvent, settlePicks, writeStep } from '../../functions/lib/draft/db.ts';
-import type { DraftEnv } from '../../functions/lib/draft/house.ts';
+import {
+  changePick,
+  createEvent,
+  duePicks,
+  MOST_OPENED,
+  openMarket as openStored,
+  readEvent,
+  settlePicks,
+  writeStep
+} from '../../functions/lib/draft/db.ts';
+import { type DraftEnv, step } from '../../functions/lib/draft/house.ts';
+import { readyOf } from '../../functions/lib/draft/request.ts';
 import {
   cardRevision,
   cardSizes,
@@ -29,7 +40,7 @@ import {
 import { cardList, cardOdds } from '../../shared/draft/cards.ts';
 import { draftCardsKey, draftFeaturedKey, draftListsKey, draftPlayersKey } from '../../shared/draft/files.ts';
 import { prices } from '../../shared/draft/lmsr.ts';
-import { chooseFeatured, seatsOf } from '../../shared/draft/sync.ts';
+import { fieldMarket, priceField, seatsOf } from '../../shared/draft/sync.ts';
 import { weekendOf } from '../../shared/live/draftDay.ts';
 import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule.ts';
 import { accountsDb, calls } from '../__utils__/accounts.ts';
@@ -40,9 +51,10 @@ import { sqliteD1 } from '../__utils__/sqliteD1.ts';
 const SLUG = 'stuttgart-2027';
 /** São Paulo's book with a prediction for each finish: the decks' field shares, for every one. */
 const TIERED = { ...BOOK_JSON, tiers: { day2: BOOK_JSON.shares, t128: BOOK_JSON.shares, cut: BOOK_JSON.shares } };
-const FEATURED = chooseFeatured(seatsOf(roundOf(1, false)), RECORDS);
-/** The first featured player's cut market, open before round 1 once RK9's roster features them. */
-const PLAYER = `cut:${FEATURED.players[0].key}`;
+/** The field the poller priced from RK9's roster before round 1, at 0-0. */
+const FIELD = { ...priceField(seatsOf(roundOf(1, false)), RECORDS), round: 0, at: 1 };
+/** The cut market of the player with a record with the best chance of it, open before round 1 once someone opens it. */
+const PLAYER = `cut:${FIELD.players.find(p => RECORDS.has(p.key))?.key}`;
 const DAY = 86_400_000;
 const today = (days = 0) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
 
@@ -99,9 +111,30 @@ beforeEach(() => {
   put(draftPlayersKey(SLUG), FIXTURE.players);
 });
 
-/** The season with RK9's roster featured, so player markets are open before round 1. */
+/** Runs `before` ahead of the next pick's write (a batch of more than a read's statements), as another request racing it; says whether it ran. */
+function racing(before: () => Promise<unknown>): () => boolean {
+  const db = Object.create(live) as typeof live;
+  let ran = false;
+  db.batch = async statements => {
+    if (!ran && statements.length > 3) {
+      ran = true;
+      await before();
+    }
+    return live.batch(statements);
+  };
+  env = { ...env, LIVE_DB: db };
+  return () => ran;
+}
+
+/** Opens a player's market, as a local pick on them does first. */
+const openMarket = (market: string, event = SLUG) =>
+  call(openApi.onRequestPost, '/api/draft/open', { method: 'POST', body: { event, market } });
+
+/** The season with RK9's roster priced, and `PLAYER`'s market opened before round 1. */
 async function withPlayers(): Promise<Published> {
-  put(draftFeaturedKey(SLUG), FEATURED);
+  put(draftFeaturedKey(SLUG), FIELD);
+  await published();
+  assert.equal((await openMarket(PLAYER)).status, 200);
   return published();
 }
 
@@ -129,7 +162,7 @@ const send = (cookie: string, body: Record<string, unknown>, origin?: string | n
 /** What a card quote on the stored event is priced on now, with the card book's `revision`. */
 const quotedOn = async (revision = '') => cardRevision(revision, (await readEvent(live, SLUG))!.row.state);
 
-test('the season state opens the scheduled event, with no market until players are featured', async () => {
+test('the season state opens the scheduled event, with no market until someone opens one', async () => {
   const state = await published();
   assert.equal(state.season, '2027');
   assert.equal(state.event?.slug, SLUG);
@@ -155,15 +188,225 @@ test("a deck pick takes the stake on the card book's prediction, until round 1 p
   assert.equal(((await closed.json()) as { reason: string }).reason, 'closed');
 });
 
-test("players RK9's roster featured open before round 1, and each look the poller publishes adds its own", async () => {
+test("a player's first pick opens their market at the field's price, and a quote on another field is moved", async () => {
   await published();
-  const featured = chooseFeatured(seatsOf(roundOf(1, false)), RECORDS);
-  put(draftFeaturedKey(SLUG), { ...featured, players: featured.players.slice(0, 2) });
-  assert.equal((await published()).markets.filter(m => m.kind === 'cut').length, 2);
-  put(draftFeaturedKey(SLUG), featured);
-  const players = (await published()).markets.filter(m => m.kind === 'cut');
-  assert.equal(players.length, featured.players.length);
-  assert.ok(players.every(m => m.status === 'open'));
+  put(draftFeaturedKey(SLUG), FIELD);
+  assert.equal((await published()).markets.length, 0, 'nobody has picked yet');
+  const cookie = await signIn('pat');
+  const order = { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 };
+  const older = await send(cookie, { ...order, priced: 0 });
+  assert.equal(older.status, 409);
+  const moved = (await older.json()) as { reason: string; market: Market };
+  assert.deepEqual([moved.reason, moved.market.id, moved.market.pricedAt], ['moved', PLAYER, FIELD.at]);
+  assert.equal((await send(cookie, { ...order, priced: FIELD.at })).status, 200);
+  const opened = (await published()).markets.find(m => m.id === PLAYER);
+  assert.equal(opened?.version, 1);
+  assert.equal((await mine(cookie)).picks[0].market, PLAYER);
+  // Anyone else picks it as it now stands.
+  const lee = await signIn('lee');
+  assert.equal((await send(lee, { ...order, version: 1 })).status, 200);
+});
+
+test('a market opens once, only for a player the field priced, and only from a field priced as the event stands', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  const first = (await (await openMarket(PLAYER)).json()) as { market: Market };
+  assert.deepEqual([first.market.id, first.market.version], [PLAYER, 0]);
+  assert.equal((await openMarket(PLAYER)).status, 200);
+  assert.equal((await published()).markets.filter(m => m.id === PLAYER).length, 1);
+  assert.equal((await openMarket('cut:nobody here|US')).status, 409);
+  assert.equal((await openMarket(`top8:${FIELD.players[1].key}`)).status, 409);
+  // Round 1 pairs: the field priced before it no longer opens anyone.
+  postRound(1, false);
+  await published();
+  assert.equal((await openMarket(`cut:${FIELD.players[1].key}`)).status, 409);
+});
+
+test('a market opens, or is quoted once open, only while picks on it are open', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  assert.equal((await openMarket(PLAYER)).status, 200);
+  postRound(1, false);
+  put(draftFeaturedKey(SLUG), { ...FIELD, round: 1, complete: false });
+  await published();
+  assert.equal((await openMarket(PLAYER)).status, 409, 'held, and round 1 is paired');
+  assert.equal((await openMarket(`cut:${FIELD.players[1].key}`)).status, 409, 'round 1 is paired');
+});
+
+test("an event row from before it kept its markets' IDs still lists every market once one opens", async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  assert.equal((await openMarket(PLAYER)).status, 200);
+  await live.prepare("UPDATE draft_events SET state = json_remove(state, '$.markets', '$.open')").run();
+  const other = `cut:${FIELD.players.find(p => `cut:${p.key}` !== PLAYER)!.key}`;
+  assert.equal((await openMarket(other)).status, 200);
+  assert.deepEqual(
+    (await readEvent(live, SLUG))!.markets.map(m => m.id),
+    [PLAYER, other]
+  );
+});
+
+test('a house step read from an event row from before it kept its markets keeps a market opened since', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  assert.equal((await openMarket(PLAYER)).status, 200);
+  await live.prepare("UPDATE draft_events SET state = json_remove(state, '$.markets', '$.open')").run();
+  const before = (await readEvent(live, SLUG))!;
+  const other = `cut:${FIELD.players.find(p => `cut:${p.key}` !== PLAYER)!.key}`;
+  assert.equal((await openMarket(other)).status, 200);
+  postRound(1, false);
+  await step(readyOf(env)!, before, Date.now());
+  assert.ok((await readEvent(live, SLUG))!.markets.some(m => m.id === other));
+});
+
+test('a market a step closes as it opens is refused, not quoted', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  const db = Object.create(live) as typeof live;
+  db.batch = async statements => {
+    const results = await live.batch(statements);
+    if (statements.length === 3 && !files.has(`live/v1/${SLUG}/r1.json`)) {
+      // Round 1 pairs, and a step lands, between the opening and the read after it.
+      postRound(1, false);
+      await step(readyOf({ ...env, LIVE_DB: live })!, (await readEvent(live, SLUG))!, Date.now());
+    }
+    return results;
+  };
+  env = { ...env, LIVE_DB: db };
+  assert.equal((await openMarket(PLAYER)).status, 409);
+});
+
+/** Opens `count` markets nobody picks, as scripted openings would, beside the field's players; their IDs. */
+async function openedUnpicked(count: number): Promise<string[]> {
+  const { state, sync } = (await readEvent(live, SLUG))!.row;
+  const opened = fieldMarket(state, FIELD, PLAYER)!;
+  const ids = Array.from({ length: count }, (_, i) => `cut:player ${i}|US`);
+  for (const id of ids) {
+    await openStored(live, SLUG, sync, { ...opened, id, keys: [id.slice(4)] });
+  }
+  return ids;
+}
+
+test("markets opened with no pick count against the event's openings, repriced or settled, until a pick lands on one", async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  const [first] = await openedUnpicked(MOST_OPENED);
+  // The house reprices and settles all but the first.
+  await live
+    .prepare(
+      "UPDATE draft_markets SET version = 1, status = 'void', body = json_set(body, '$.version', 1, '$.status', 'void') WHERE id != ?"
+    )
+    .bind(first)
+    .run();
+  assert.equal((await openMarket(PLAYER)).status, 409);
+  const cookie = await signIn('pat');
+  const order = { kind: 'market', market: first, outcome: 0, stake: 100, version: 0, priced: FIELD.at };
+  assert.equal((await send(cookie, order)).status, 200);
+  assert.equal((await openMarket(PLAYER)).status, 200);
+});
+
+test("two openings racing for the event's last opening with no pick open one market", async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  await openedUnpicked(MOST_OPENED - 1);
+  const other = `cut:${FIELD.players.find(p => `cut:${p.key}` !== PLAYER)!.key}`;
+  const plain = env;
+  const db = Object.create(live) as typeof live;
+  let raced: Response | undefined;
+  db.batch = async statements => {
+    if (!raced && statements.length === 3) {
+      // The other opening lands between this one's read and its insert.
+      env = plain;
+      raced = await openMarket(other);
+    }
+    return live.batch(statements);
+  };
+  env = { ...plain, LIVE_DB: db };
+  const mine = await openMarket(PLAYER);
+  assert.deepEqual([raced?.status, mine.status], [200, 409]);
+});
+
+test('a quote on a market nobody has picked names when it was priced, held or opened', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  assert.equal((await openMarket(PLAYER)).status, 200);
+  // A newer field, which a read from before the opening would quote the player from.
+  put(draftFeaturedKey(SLUG), { ...FIELD, at: 2 });
+  const cookie = await signIn('pat');
+  const order = { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 };
+  const refused = await send(cookie, { ...order, priced: 2 });
+  const moved = (await refused.json()) as { reason: string; market: Market };
+  assert.deepEqual([moved.reason, moved.market.pricedAt], ['moved', FIELD.at]);
+  assert.equal((await send(cookie, { ...order, priced: FIELD.at })).status, 200);
+});
+
+test("a first pick the wallet no longer covers lands nothing: it isn't charged, and opens no market", async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  const cookie = await signIn('pat');
+  const deck = { kind: 'deck', deck: 'Slowking', tier: 'cut', stake: 100, revision: '' };
+  assert.equal((await send(cookie, deck)).status, 200);
+  // Another tab spends all but 50 between this pick's read of the wallet and its write.
+  const spent = racing(() => live.prepare('UPDATE draft_wallets SET balance = 50').run());
+  const order = { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0, priced: FIELD.at };
+  const refused = await send(cookie, order);
+  assert.deepEqual([refused.status, ((await refused.json()) as { reason: string }).reason], [409, 'funds']);
+  assert.ok(spent());
+  assert.deepEqual([(await mine(cookie)).balance, (await mine(cookie)).picks.length], [50, 0]);
+  assert.equal(
+    (await readEvent(live, SLUG))?.markets.find(m => m.id === PLAYER),
+    undefined
+  );
+});
+
+test('a first pick that an opening at another price beat is moved to that price, and charges nothing', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  const cookie = await signIn('pat');
+  const before = await mine(cookie);
+  // A local pick opens the player from a field priced earlier, between this pick's read and its write.
+  const earlier = fieldMarket((await readEvent(live, SLUG))!.row.state, { ...FIELD, at: 0 }, PLAYER)!;
+  racing(async () => openStored(live, SLUG, (await readEvent(live, SLUG))!.row.sync, earlier));
+  const order = { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0, priced: FIELD.at };
+  const refused = (await (await send(cookie, order)).json()) as { reason: string; market: Market };
+  assert.deepEqual([refused.reason, refused.market.pricedAt, refused.market.version], ['moved', 0, 0]);
+  assert.equal((await mine(cookie)).balance, before.balance);
+});
+
+test('a house step read before a market opened keeps the market', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  const before = (await readEvent(live, SLUG))!;
+  assert.equal((await openMarket(PLAYER)).status, 200);
+  postRound(1, false);
+  const stepped = await step(readyOf(env)!, before, Date.now());
+  assert.equal(stepped.row.state.round, 1);
+  assert.ok(stepped.markets.some(m => m.id === PLAYER));
+});
+
+test('a step that settles a market while another opens keeps the settled one whole and the opened one open', async () => {
+  await published();
+  put(draftFeaturedKey(SLUG), FIELD);
+  assert.equal((await openMarket(PLAYER)).status, 200);
+  const before = (await readEvent(live, SLUG))!;
+  const other = `cut:${FIELD.players.find(p => `cut:${p.key}` !== PLAYER)!.key}`;
+  assert.equal((await openMarket(other)).status, 200);
+  const settled = before.markets.map(m => (m.id === PLAYER ? { ...m, status: 'void' as const } : m));
+  await writeStep(live, SLUG, before.row, {
+    state: before.row.state,
+    hash: 'stepped',
+    markets: settled.filter(m => m.id === PLAYER).map(m => ({ ...m, seen: 0 })),
+    all: settled
+  });
+  const after = (await readEvent(live, SLUG))!;
+  assert.equal(after.row.hash, 'stepped');
+  assert.deepEqual(
+    after.markets.map(m => [m.id, m.status]),
+    [
+      [PLAYER, 'void'],
+      [other, 'open']
+    ]
+  );
 });
 
 test('an event days away is upcoming, with no markets; with nothing scheduled there is no event', async () => {
@@ -176,13 +419,12 @@ test('an event days away is upcoming, with no markets; with nothing scheduled th
   assert.deepEqual(await published(), { season: '', event: null, upcoming: null, markets: [], more: [] });
 });
 
-test("an event days away opens once RK9's roster features its players", async () => {
+test("an event days away opens once RK9's roster lists its players", async () => {
   schedule(today(3), today(4));
   assert.equal((await published()).event, null);
-  put(draftFeaturedKey(SLUG), FEATURED);
-  const opened = await published();
-  assert.equal(opened.event?.slug, SLUG);
-  assert.ok(opened.markets.some(m => m.kind === 'cut' && m.status === 'open'));
+  put(draftFeaturedKey(SLUG), FIELD);
+  assert.equal((await published()).event?.slug, SLUG);
+  assert.equal((await openMarket(PLAYER)).status, 200);
 });
 
 test("a weekend's events are one board: the first carries the deck and card picks, each keeps its own", async () => {
@@ -358,8 +600,8 @@ test('reading the season settles a match pick from the live rounds and pays the 
   const cookie = await signIn('pat');
   postRound(1, false);
   const opened = await published();
-  const table = opened.markets.find(m => m.id === 'match:1:301')!;
-  const winner = FIXTURE.rounds[1].matches.find(m => m.table === 301)!.seats.findIndex(s => s.result === 'win');
+  const table = opened.markets.find(m => m.kind === 'match')!;
+  const winner = FIXTURE.rounds[1].matches.find(m => m.table === table.table)!.seats.findIndex(s => s.result === 'win');
   const placed = await send(cookie, { kind: 'market', market: table.id, outcome: winner, stake: 50, version: 0 });
   assert.equal(placed.status, 200);
   const before = await mine(cookie);
@@ -622,6 +864,8 @@ test('a colo shares one read of the board under the index the browser saw, but n
     match: (key: string) => Promise.resolve(kept.get(key)?.clone()),
     put: (key: string, response: Response) => Promise.resolve(void kept.set(key, response))
   };
+  // Opened before the colo keeps a copy, so the copy holds the market.
+  await withPlayers();
   const reads: string[] = [];
   const { prepare } = live;
   live.prepare = (sql: string) => {
@@ -635,7 +879,7 @@ test('a colo shares one read of the board under the index the browser saw, but n
       ((await (await call(season.onRequestGet, `/api/draft/season${v}`)).json()) as Published).markets.find(
         m => m.id === PLAYER
       )?.version;
-    await withPlayers();
+    assert.equal(await version(), 0);
     await send(cookie, { kind: 'market', market: PLAYER, outcome: 0, stake: 100, version: 0 });
     const asked = reads.length;
     // Shared: the pick isn't in the copy, which the browser that made it keeps from the pick's answer.

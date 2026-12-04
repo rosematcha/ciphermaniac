@@ -2,9 +2,12 @@
  * POST /api/draft/pick: one signed-in pick, priced and recorded by the server.
  *
  * The body names the event and one of:
- * - `{ kind: 'market', market, outcome, stake, version }`: a pick at the quote
- *   seen at `version`, refused as `moved` if anyone picked or the house
- *   repriced since;
+ * - `{ kind: 'market', market, outcome, stake, version, priced? }`: a pick
+ *   at the quote seen at `version`, refused as `moved` if anyone picked or
+ *   the house repriced since. A player's first pick opens their market from
+ *   the field the poller priced (shared/draft/sync `fieldMarket`), and
+ *   `priced` names that field's time, so a pick quoted on an older one is
+ *   refused as `moved`;
  * - `{ kind: 'deck', deck, tier, stake, revision }`: a deck pick at the share
  *   the card book `revision` predicted, refused as `moved` on any other book;
  * - `{ kind: 'card', card, stake, exact?, revision }`: a card pick at the
@@ -60,7 +63,7 @@ import {
   type Stored
 } from '../../lib/draft/db.js';
 import { weekendOf } from '../../../shared/live/draftDay.js';
-import { readBoardBook, type Ready, step } from '../../lib/draft/house.js';
+import { fieldOpening, readBoardBook, type Ready, step } from '../../lib/draft/house.js';
 import { type DraftContext, readyOf, signedIn } from '../../lib/draft/request.js';
 
 const MAX_BODY_BYTES = 1024;
@@ -108,17 +111,38 @@ const restake = (body: Record<string, unknown>) => ({ stake: num(body.stake), to
 /** A cancel is priced on nothing that can move but a market, so it names no card book. */
 const cancels = (body: Record<string, unknown>) => body.total === true && body.stake === 0;
 
-async function marketPick({ ready, stored, at, body, now }: Asked): Promise<Response> {
-  const wallet = await readWallet(ready.db, at.season, at.account);
-  const market = stored.markets.find(m => m.id === body.market);
-  const order = { outcome: num(body.outcome), version: num(body.version), ...restake(body) };
+/**
+ * The market a pick is on: held, or opened by this pick from the field the
+ * poller priced. Until a pick moves it, a market is quoted by when it was
+ * priced (`priced`), which an opening must name and a held one must match.
+ */
+async function marketOf({ ready, stored, body }: Asked) {
+  const found = stored.markets.find(m => m.id === body.market);
+  const opened = found ? null : await fieldOpening(ready, stored, String(body.market));
+  const market = found ?? opened ?? undefined;
+  const named = body.priced === undefined ? !opened : body.priced === (market?.pricedAt ?? 0);
+  return { market, opened: opened ?? undefined, quoted: market?.version !== 0 || named };
+}
+
+async function marketPick(asked: Asked): Promise<Response> {
+  const { ready, stored, at, body, now } = asked;
   const { state } = stored.row;
+  const [wallet, { market, opened, quoted }] = await Promise.all([
+    readWallet(ready.db, at.season, at.account),
+    marketOf(asked)
+  ]);
+  if (!quoted) {
+    return refused('moved', market);
+  }
+  const order = { outcome: num(body.outcome), version: num(body.version), ...restake(body) };
   const open = market && openMarketPick(wallet, at.slug, market, order.outcome);
   const changed = changeMarketPick({ event: state, now }, market, order, { ...wallet, open });
   if (!changed.ok || !market) {
     return refused(changed.ok ? 'closed' : changed.reason, market);
   }
   const { filled } = changed;
+  // A server pick on it: the market no longer counts against the event's openings with no pick.
+  const { unpicked: _, ...next } = changed.next;
   const pick = filled && {
     slug: at.slug,
     ...boardNames(state),
@@ -132,14 +156,20 @@ async function marketPick({ ready, stored, at, body, now }: Asked): Promise<Resp
     open: open ? { id: open.id, stake: open.charge } : null,
     pick: pick && { body: pick, stake: pick.charge, at: now },
     delta: changed.delta,
-    market: { next: changed.next, quoted: order.version }
+    market: { next, quoted: order.version, opened }
   });
-  if (!landed) {
-    // Something moved under it: the market, the event, or the wallet from another tab.
-    const current = (await readEvent(ready.db, at.slug))?.markets.find(m => m.id === market.id);
-    return refused(current?.version !== order.version ? 'moved' : 'funds', current);
-  }
-  return answer(ready, at, changed.next);
+  return landed ? answer(ready, at, next) : unlanded(ready, at, market, order.version);
+}
+
+/** Why a market pick didn't land: something moved under it, the market, the event, or the wallet from another tab. */
+async function unlanded(ready: Ready, at: Placing, quoted: Market, version: number): Promise<Response> {
+  const read = await readEvent(ready.db, at.slug);
+  const current = read?.markets.find(m => m.id === quoted.id);
+  // A first pick the wallet no longer covers leaves its market unopened, on an event that hasn't moved.
+  const same = current
+    ? current.version === version && current.pricedAt === quoted.pricedAt
+    : read?.row.sync === at.seen;
+  return refused(same ? 'funds' : 'moved', current);
 }
 
 /** Lands a deck or card pick's change; refused as `funds` if the wallet or the open pick moved under it. */

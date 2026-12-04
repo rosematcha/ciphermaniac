@@ -1,5 +1,5 @@
-import { createResource, createSignal, For, Show } from 'solid-js';
-import { type Market, marketsOf } from '../../../shared/draft/book';
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
+import { isPlayerMarket, type Market, marketsOf } from '../../../shared/draft/book';
 import { LIST_TIERS, type ListTier } from '../../../shared/draft/event';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import { latestValue } from '../../lib/resource';
@@ -19,8 +19,19 @@ const ENDED: Record<ListTier, { made: string; missed: string }> = {
 /** The Chance column's head, for the finish the board shows. */
 const CHANCE_OF: Record<ListTier, string> = { day2: 'Day 2 chance', t128: 'Top 128 chance', cut: 'Top cut chance' };
 
-const marketOf = (store: EventStore, tier: ListTier, key: string): Market | undefined =>
-  store.book().markets.find(m => m.id === `${tier}:${key}`);
+/** Each book's markets by ID, made once a book: a whole field is thousands of markets, and every row looks several up. */
+const byId = new WeakMap<readonly Market[], ReadonlyMap<string, Market>>();
+
+function marketOf(store: EventStore, tier: ListTier, key: string): Market | undefined {
+  const { markets } = store.book();
+  const ids = byId.get(markets) ?? new Map(markets.map(m => [m.id, m]));
+  byId.set(markets, ids);
+  return ids.get(`${tier}:${key}`);
+}
+
+/** A player's market on the finish the board shows, or else on any finish, for their name and record. */
+const anyMarket = (store: EventStore, tier: ListTier, key: string): Market | undefined =>
+  marketOf(store, tier, key) ?? LIST_TIERS.map(t => marketOf(store, t, key)).find(Boolean);
 
 /** The finishes a player can be picked for now. */
 export const openFinishes = (store: EventStore, key: string): ListTier[] =>
@@ -43,17 +54,62 @@ function ended(store: EventStore, key: string): string {
   return missed ? ENDED[missed.tier].missed : made ? ENDED[made.tier].made : '';
 }
 
-/** Featured players: will each make day 2, the top 128, or the top cut? The finish is chosen in the pick's dialog. */
+/** Players a page shows. */
+const PAGE = 48;
+
+const count = (n: number) => n.toLocaleString('en-US');
+
+/** Previous and Next either side of the rows a page shows (`97–144 of 2,031`), back at the table's top on a turn. */
+function Pager(props: { page: number; total: number; onChange: (page: number) => void }) {
+  let nav: HTMLElement | undefined;
+  const last = () => Math.ceil(props.total / PAGE);
+  const go = (page: number) => {
+    props.onChange(page);
+    nav?.parentElement?.scrollIntoView({ block: 'start' });
+  };
+  const from = () => (props.page - 1) * PAGE + 1;
+  return (
+    <nav ref={nav} class='pagination dr-pager' aria-label='Pagination'>
+      <button type='button' aria-label='Previous page' disabled={props.page <= 1} onClick={() => go(props.page - 1)}>
+        Previous
+      </button>
+      <span class='dr-pager-range'>
+        {`${count(from())}–${count(Math.min(props.total, props.page * PAGE))} of ${count(props.total)}`}
+      </span>
+      <button type='button' aria-label='Next page' disabled={props.page >= last()} onClick={() => go(props.page + 1)}>
+        Next
+      </button>
+    </nav>
+  );
+}
+
+/** Every player: will each make day 2, the top 128, or the top cut? The finish is chosen in the pick's dialog. */
 export function PlayersBoard(props: BoardProps) {
-  // One row per player, in the order they were featured, so rows keep their place as prices move.
-  const players = () => marketsOf(props.store.book().markets, 'day2');
+  // One row per player, in the field's order, best chance of the cut first (store `withField`), a page at a time.
+  const players = createMemo(() => {
+    const seen = new Set<string>();
+    return props.store.book().markets.filter(m => {
+      const key = m.keys?.[0] ?? '';
+      if (!isPlayerMarket(m) || seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  });
   const [query, setQuery] = createSignal('');
-  const found = () => {
+  const [page, setPage] = createSignal(1);
+  const found = createMemo(() => {
     const q = query().trim().toLowerCase();
     return players().filter(m => m.names[0]?.toLowerCase().includes(q));
-  };
+  });
+  // Held to the last page there is, as day 2 shrinks the field under a later one.
+  const at = () => Math.min(page(), Math.max(1, Math.ceil(found().length / PAGE)));
+  const shown = () => found().slice((at() - 1) * PAGE, at() * PAGE);
   // The board shows the first finish any player is still open on, so a paired round doesn't fall back to a settled one.
-  const finish = () => LIST_TIERS.find(tier => marketsOf(props.store.book().markets, tier).some(undecided)) ?? 'day2';
+  const finish = createMemo(
+    () => LIST_TIERS.find(tier => marketsOf(props.store.book().markets, tier).some(undecided)) ?? 'day2'
+  );
   // Decks come from the live page's reports, where viewers have named one; icons from the card book's. Read only once they show.
   const showDecks = () => decksShown(props.store.book().event);
   const [reports] = createResource(() => showDecks() && props.store.book().event?.slug, fetchReportedDecks);
@@ -62,9 +118,10 @@ export function PlayersBoard(props: BoardProps) {
   const iconsOf = (label: string) => props.store.book().decks.find(d => d.label === label)?.icons ?? [];
   const region = regionOf(props, 'players');
   const profileOf = useProfiles();
+  // A field waiting on its new prices says so first: most rows wait on it.
   const bar = () => {
     const shown = marketsOf(props.store.book().markets, finish());
-    return shown.find(undecided) ?? shown[0];
+    return shown.find(m => m.unopened === 'stale') ?? shown.find(undecided) ?? shown[0];
   };
   return (
     <section class='dr-narrow' aria-labelledby={region.labelledby}>
@@ -86,7 +143,10 @@ export function PlayersBoard(props: BoardProps) {
           placeholder='Find a player'
           aria-label='Find a player'
           value={query()}
-          onInput={e => setQuery(e.currentTarget.value)}
+          onInput={e => {
+            setQuery(e.currentTarget.value);
+            setPage(1);
+          }}
         />
         <div class='table-wrap dr-table'>
           <table class='data'>
@@ -110,15 +170,15 @@ export function PlayersBoard(props: BoardProps) {
               </tr>
             </thead>
             <tbody>
-              <For each={found().map(m => m.keys?.[0] ?? '')}>
+              <For each={shown().map(m => m.keys?.[0] ?? '')}>
                 {key => {
-                  const m = () => marketOf(props.store, finish(), key) ?? marketOf(props.store, 'day2', key);
+                  const m = () => anyMarket(props.store, finish(), key);
                   // A settled market keeps the record it settled on, so the record comes from one still open.
                   const record = () =>
                     (LIST_TIERS.map(tier => marketOf(props.store, tier, key)).find(o => o?.status === 'open') ?? m())
                       ?.records?.[0];
                   const chance = () => {
-                    const shown = m();
+                    const shown = marketOf(props.store, finish(), key);
                     return shown && undecided(shown) ? `${shownPrices(shown)[0]}%` : '';
                   };
                   return (
@@ -173,6 +233,9 @@ export function PlayersBoard(props: BoardProps) {
             </tbody>
           </table>
         </div>
+        <Show when={found().length > PAGE}>
+          <Pager page={at()} total={found().length} onChange={setPage} />
+        </Show>
       </Show>
     </section>
   );

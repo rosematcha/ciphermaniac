@@ -3,18 +3,20 @@
  * pipeline has published. Pure, so the server runs it inside one guarded batch
  * and the tests run it on recorded rounds.
  *
- * In order: the event's state from the live index; the featured players, as
- * the live poller publishes them beside the rounds (it chooses them,
- * `chooseFeatured`, since pricing a whole field is too much work for a
- * request): from RK9's roster before round 1, or else from round 1's pairings,
- * and a player featured before round 1 whom round 1 doesn't pair is void, so
- * their picks are refunded; match tables decided or
- * finished; featured players in or out of day 2, the top 128 and the cut,
- * placed from the final standings (`settlePlayer`); the house's reprice of every player pick still open,
- * whenever a round's results are all in, so the change that reopens picks
- * also moves them; a new round's top tables; and the finishes whose lists are
- * in, for the deck and card picks they settle (`tiersListed`). Anything the
- * rounds never decided is void once the final is over.
+ * In order: the event's state from the live index; match tables decided or
+ * finished; players in or out of day 2, the top 128 and the cut, placed from
+ * the final standings (`settlePlayer`), and a player picked before round 1
+ * whom round 1 doesn't pair void, so their picks are refunded; the house's
+ * reprice of every player pick still open, whenever a round's results are
+ * all in, so the change that reopens picks also moves them; a new round's
+ * top tables; and the finishes whose lists are in, for the deck and card
+ * picks they settle (`tiersListed`). Anything the rounds never decided is
+ * void once the final is over.
+ *
+ * A player's market opens on their first pick (`fieldMarket`), from the
+ * field the live poller prices beside the rounds (`priceField`), since
+ * pricing a whole field is too much work for a request and keeping a market
+ * for every player too much to store.
  * @module shared/draft/sync
  */
 
@@ -23,7 +25,6 @@ import type { LiveIndex, LiveMatch, LiveRound, LiveSeat } from '../live/types';
 import { seatKey } from '../live/view';
 import {
   cardSizes,
-  FEATURED_PLAYERS,
   gate,
   hitKeys,
   isPlayerMarket,
@@ -47,11 +48,12 @@ import {
   LIST_TIERS,
   type ListTier,
   PAIRED_MS,
+  type Structure,
   structureFor,
   structureOf
 } from './event';
-import { type FeaturedFile, LISTS_DAYS, type Records } from './files';
-import { prices, seed } from './lmsr';
+import { type FeaturedFile, type FieldPlayer, LISTS_DAYS, type Records } from './files';
+import { seed } from './lmsr';
 
 /** RK9 to the published round: a result can be out this long before the round file shows it. */
 export const RESULT_LAG_MS = 2 * 60_000;
@@ -65,8 +67,6 @@ export interface LiveView {
   rounds: ReadonlyMap<number, LiveRound>;
   /** Records before the event by seat key, when this step read them, to price a new round's tables. */
   records: Records | null;
-  /** The featured players the poller chose, when this step read them. */
-  featured?: FeaturedFile | null;
   /** Every board event's lists, the first event's first; null until all are in. */
   lists: ListOutcomes[] | null;
 }
@@ -123,13 +123,20 @@ export function nextState(event: EventState, live: LiveView): EventState {
   };
 }
 
+/** A player's open market still at 0-0-0: opened as a step passed round 1, which still refunds them if round 1 didn't seat them. */
+const unseen = (m: Market) => isPlayerMarket(m) && isOpen(m) && m.records?.[0] === '0-0-0';
+
+/** In the cut: the last Swiss round's final standings, and every cut round for the final placings. */
+const cutRounds = ({ cut, round }: LiveIndex): number[] =>
+  cut && round >= cut.from ? between(cut.from - 1, round) : [];
+
 /** The round files a step needs, given the stored state and the index. */
 export function roundsWanted(event: EventState, markets: readonly Market[], index: LiveIndex | null): number[] {
   if (!index || index.round === 0) {
     return [];
   }
   const wanted = new Set([index.round]);
-  if (event.field === 0) {
+  if (event.field === 0 || markets.some(unseen)) {
     wanted.add(1);
   }
   for (const m of marketsOf(markets, 'match').filter(isOpen)) {
@@ -140,8 +147,7 @@ export function roundsWanted(event: EventState, markets: readonly Market[], inde
   if (players && index.round >= day2) {
     wanted.add(day2);
   }
-  // In the cut: the last Swiss round's final standings, and every cut round for the final placings.
-  const cut = players && index.cut && index.round >= index.cut.from ? between(index.cut.from - 1, index.round) : [];
+  const cut = players ? cutRounds(index) : [];
   return [...wanted, ...cut].sort((a, b) => a - b).filter((r, i, all) => r !== all[i - 1]);
 }
 
@@ -150,75 +156,120 @@ export function recordsWanted(event: EventState, index: LiveIndex | null): boole
   return index !== null && index.round > event.round && !index.finished;
 }
 
-/**
- * Whether a step needs the featured players: through round 1, since the
- * roster's last look can land after it pairs, and later in day 1 while nobody
- * is featured yet. Before round 1 there's no index, and the house reads them
- * on its own (house `featuredNews`).
- */
-export function featuredWanted(event: EventState, markets: readonly Market[], index: LiveIndex | null): boolean {
-  if (!index || index.finished) {
-    return false;
-  }
-  const early = index.round <= 1 || !markets.some(isPlayerMarket);
-  return early && index.round > 0 && index.round <= structureOf({ field: event.field || 1000 }).day1;
-}
-
-/** The featured players without a market yet. */
-export function unfeatured(featured: FeaturedFile, markets: readonly Market[]): FeaturedFile['players'] {
-  const known = new Set(marketsOf(markets, 'cut').map(m => m.id));
-  return featured.players.filter(p => !known.has(`cut:${p.key}`));
-}
-
-// ---------------------------------------------------------------- featured players
+// ---------------------------------------------------------------- the field
 
 /**
- * The featured players: of the seats (round 1's, or the roster's at 0-0),
- * whoever has a record in the players file, by their chance of the cut in a
- * field of `field`. The live poller runs this and publishes it as
- * `draft-featured.json`.
+ * The field as the house prices it: every seat (a round's, or the roster's
+ * at 0-0) not dropped, with their record and their chances from their season
+ * (the field's, for a player the players file doesn't know) in a field of
+ * `field`, best chance of the cut first, and a finish their standing
+ * decides at 0 or 1 (`decided`; out of the cut on points against `counted`,
+ * in day 2 its players with those gone from the round, `day2Seats`). The
+ * live poller runs this and publishes it as `draft-featured.json`.
  */
-export function chooseFeatured(seats: readonly LiveSeat[], records: Records, field = seats.length): FeaturedFile {
+export function priceField(
+  seats: readonly LiveSeat[],
+  records: Records,
+  field = seats.length,
+  counted: readonly LiveSeat[] = seats
+): FeaturedFile {
   const structure = structureFor(field);
-  // Most of the field shares a handful of records and standings, so each is priced once.
+  const price = pricer(structure);
+  const above = countAbove(counted);
+  const players = seats
+    .filter(seat => !seat.dropped)
+    .map(seat => {
+      const season = records.get(seatKey(seat)) ?? UNKNOWN;
+      const now = standingOf(seat);
+      return {
+        key: seatKey(seat),
+        name: seat.name,
+        season,
+        record: record(seat),
+        ...decided(price(season, now), now, structure, above)
+      };
+    })
+    .sort((x, y) => y.cut - x.cut || x.key.localeCompare(y.key));
+  return { field, players };
+}
+
+/** Chances by season and standing in a structure, each worked out once: most of a field shares a handful of both. */
+function pricer(structure: Structure): (season: Season, now: Standing) => Chances {
   const priced = new Map<string, Chances>();
-  const price = (season: Season, now: Standing) => {
+  return (season, now) => {
     const key = `${season.events}:${season.day2s}:${season.topCuts}:${now.points}:${now.played}`;
     const known = priced.get(key) ?? chancesOf(season, structure, now);
     priced.set(key, known);
     return known;
   };
-  const players = seats
-    .filter(seat => !seat.dropped && records.has(seatKey(seat)))
-    .map(seat => {
-      const season = records.get(seatKey(seat)) ?? UNKNOWN;
-      return { key: seatKey(seat), name: seat.name, season, ...price(season, standingOf(seat)) };
-    })
-    .sort((x, y) => y.cut - x.cut || x.key.localeCompare(y.key))
-    .slice(0, FEATURED_PLAYERS);
-  return { field, players };
 }
 
 /**
- * Markets for the featured players, each showing the record its player has in
- * the latest round; once a round is out, only players it seats. The top 128
- * only where day 2 is expected to seat 128 (book `tierOffered`).
+ * Chances with each finish a standing already decides at 0 or 1, by the
+ * rules the house settles on: in day 1, out of everything short of the line
+ * (`outOfDay1`) and into day 2 on it (`intoDay2`); in day 2, out of the cut
+ * on points (`outOnPoints`). A finish priced certain doesn't open.
  */
-function feature(event: EventState, latest: LiveRound | undefined, players: FeaturedFile['players']): Market[] {
-  const seated = players.flatMap(p => {
-    const seat = seatIn(latest, p.key);
-    return latest && !seat ? [] : [{ p, record: seat ? record(seat) : '0-0-0' }];
-  });
-  const about = ({ p, record }: (typeof seated)[number], tier: ListTier) => ({
+function decided(chances: Chances, now: Standing, structure: Structure, above: (points: number) => number): Chances {
+  if (now.played > structure.day1) {
+    return above(mostPoints(now, structure)) >= CUT_MOST ? { ...chances, cut: 0 } : chances;
+  }
+  if (shortOfLine(now, structure)) {
+    return { ...chances, day2: 0, t128: 0, cut: 0 };
+  }
+  return now.points >= structure.line ? { ...chances, day2: 1 } : chances;
+}
+
+/** Whether the field was priced as the event stands: after its latest round, once that round's results are all in. */
+export const fieldCurrent = (event: EventState, field: FeaturedFile): boolean =>
+  (field.round ?? 0) === event.round && (event.round === 0 || field.complete === event.complete);
+
+/** The finishes a player's market can still open on: those the event offers that play hasn't passed. */
+function openFinishes(event: EventState): ListTier[] {
+  const { day1 } = structureOf(event);
+  // Day 1's last results decide day 2 for everyone.
+  const day2Open = event.round < day1 || (event.round === day1 && !event.complete);
+  return inCut(event) ? [] : LIST_TIERS.filter(tier => tierOffered([event], tier) && (tier !== 'day2' || day2Open));
+}
+
+/**
+ * A player's market (`{finish}:{seat key}`) as it opens on their first pick,
+ * from the field priced as the event stands; null for anyone else, a finish
+ * it can't open on, or a field priced before the latest results. The
+ * server opens it and a browser quotes it alike, so a quote on it holds.
+ */
+export function fieldMarket(event: EventState, field: FeaturedFile, id: string): Market | null {
+  const [tier, ...rest] = id.split(':');
+  const finish = openFinishes(event).find(t => t === tier);
+  const key = rest.join(':');
+  const p = finish && fieldCurrent(event, field) ? field.players.find(f => f.key === key) : undefined;
+  return finish && p && undecided(p[finish]) ? openPlayer(event, finish, p, field.at ?? 0) : null;
+}
+
+/** Every market the field would open but those already open (`open`, by ID), as a browser quotes them; best chance of the cut first. */
+export function fieldMarkets(event: EventState, field: FeaturedFile, open: ReadonlySet<string>): Market[] {
+  const unopened = fieldCurrent(event, field) ? 'current' : 'stale';
+  const tiers = openFinishes(event);
+  const at = field.at ?? 0;
+  return field.players.flatMap(p =>
+    tiers.flatMap(tier =>
+      open.has(`${tier}:${p.key}`) || !undecided(p[tier]) ? [] : [{ ...openPlayer(event, tier, p, at), unopened }]
+    )
+  );
+}
+
+/** A chance not yet 0 or 1, past the rounding a sum of weighted guesses leaves (0.9999999999999998 for a sure thing). */
+const undecided = (chance: number) => chance > 1e-9 && chance < 1 - 1e-9;
+
+function openPlayer(event: EventState, tier: ListTier, p: FieldPlayer, pricedAt: number): Market {
+  return openMarket(tier, `${tier}:${p.key}`, yesNo(p[tier]), {
     names: [p.name],
     keys: [p.key],
-    records: [record],
+    records: [p.record ?? '0-0-0'],
     season: p.season,
-    par: parOf(tier, p, cardSizes(event).day2)
+    par: parOf(tier, p, cardSizes(event).day2),
+    pricedAt
   });
-  return LIST_TIERS.filter(tier => tierOffered([event], tier)).flatMap(tier =>
-    seated.map(s => openMarket(tier, `${tier}:${s.p.key}`, yesNo(s.p[tier]), about(s, tier)))
-  );
 }
 
 const yesNo = (chance: number) => [chance, 1 - chance];
@@ -271,7 +322,7 @@ interface Rounds {
 
 /** Out of day 1: dropped, missing from a day 1 round, or unable to reach the line. */
 function outOfDay1(event: EventState, key: string, latest: LiveRound | undefined): boolean {
-  const { day1, line } = structureOf(event);
+  const { day1 } = structureOf(event);
   if (!latest || latest.round > day1) {
     return false;
   }
@@ -279,9 +330,14 @@ function outOfDay1(event: EventState, key: string, latest: LiveRound | undefined
   if (!seat || seat.dropped) {
     return true;
   }
-  const { points, played } = standingOf(seat);
-  return points + 3 * (day1 - played) < line;
+  return shortOfLine(standingOf(seat), structureOf(event));
 }
+
+/** Short of day 2's line even winning every day 1 round left. */
+const shortOfLine = ({ points, played }: Standing, { day1, line }: Structure) => points + 3 * (day1 - played) < line;
+
+/** The most points a standing can reach by the end of Swiss. */
+const mostPoints = ({ points, played }: Standing, { swiss }: Structure) => points + 3 * Math.max(0, swiss - played);
 
 /** Into day 2 during day 1: already on the line's points, which a player can't lose. */
 function intoDay2(event: EventState, key: string, latest: LiveRound | undefined): boolean {
@@ -354,8 +410,7 @@ function outOnPoints(event: EventState, key: string, rounds: Rounds, seats: numb
   if (!me || !rounds.day2) {
     return false;
   }
-  const most = me.points + 3 * Math.max(0, structureOf(event).swiss - standingOf(me).played);
-  return rounds.above(most) >= seats;
+  return rounds.above(mostPoints(standingOf(me), structureOf(event))) >= seats;
 }
 
 /**
@@ -389,8 +444,8 @@ function finished(market: Market, finish: Finish): Market {
 
 function settlePlayer(event: EventState, market: Market, rounds: Rounds): Market {
   const key = market.keys?.[0] ?? '';
-  // Featured from the roster but not paired in round 1: void, so picks on them are refunded.
-  if (rounds.first && !seatIn(rounds.first, key)) {
+  // Opened from the roster but not paired in round 1: void, so picks on them are refunded.
+  if (rounds.first && unseen(market) && !seatIn(rounds.first, key)) {
     return settled(market, 'void');
   }
   const seat = seatIn(rounds.latest, key);
@@ -409,7 +464,7 @@ function once<T>(make: () => T): () => T {
  * latest Swiss round, or for anyone gone from it since (a drop keeps its
  * points in the standings), their seat at the start of day 2.
  */
-function day2Seats(swiss: LiveRound | undefined, day2: LiveRound | undefined): LiveSeat[] {
+export function day2Seats(swiss: LiveRound | undefined, day2: LiveRound | undefined): LiveSeat[] {
   const gone = seatsOf(day2).filter(seat => !seatIn(swiss, seatKey(seat)));
   return [...seatsOf(swiss), ...gone];
 }
@@ -483,12 +538,16 @@ function playerRounds(event: EventState, rounds: ReadonlyMap<number, LiveRound>)
 // ---------------------------------------------------------------- pricing
 
 /** Every open player pick moved to its fair price from the standings, with a new version so old quotes are refused. */
-function reprice(event: EventState, market: Market, latest: LiveRound | undefined, now: number): Market {
+function reprice(
+  event: EventState,
+  market: Market,
+  { latest, price, now }: { latest: LiveRound | undefined; price: ReturnType<typeof pricer>; now: number }
+): Market {
   const seat = seatIn(latest, market.keys?.[0] ?? '');
   if (market.kind === 'match' || !seat || !gate(event, market, now).open) {
     return market;
   }
-  const fair = chancesOf(market.season ?? UNKNOWN, structureOf(event), standingOf(seat));
+  const fair = price(market.season ?? UNKNOWN, standingOf(seat));
   const q = seed(yesNo(fair[market.kind]), market.b, 0.03);
   const par = parOf(market.kind, fair, cardSizes(event).day2);
   return { ...market, q, par, version: market.version + 1, pricedAt: now };
@@ -498,31 +557,31 @@ type Paired = LiveMatch & { seats: [LiveSeat, LiveSeat] };
 
 /**
  * The tables a round opens, by table: in the top cut every one; in Swiss the
- * `MATCH_TABLES` where the featured players still racing for the cut have
- * the most chance between them, the lowest-numbered first where that ties.
+ * `MATCH_TABLES` with the most points between their players, then the most
+ * day 2s and top cuts in their seasons, the lowest-numbered first where that ties.
  */
-function tablesFor(event: EventState, latest: LiveRound, players: readonly Market[]): Paired[] {
+function tablesFor(event: EventState, latest: LiveRound, records: Records): Paired[] {
   const paired = latest.matches.filter((m): m is Paired => m.seats.length === 2 && m.table > 0);
   if (inCut(event)) {
     return paired.sort((a, b) => a.table - b.table);
   }
-  const chance = new Map(
-    players
-      .filter(m => m.kind === 'cut' && m.status === 'open')
-      .map(m => [m.keys?.[0] ?? '', prices(m.q, m.b)[0]] as const)
-  );
-  const pull = (m: Paired) => m.seats.reduce((sum, seat) => sum + (chance.get(seatKey(seat)) ?? 0), 0);
+  const sum = (m: Paired, of: (seat: LiveSeat) => number) => m.seats.reduce((total, seat) => total + of(seat), 0);
+  const season = (seat: LiveSeat) => {
+    const known = records.get(seatKey(seat));
+    return known ? known.day2s + known.topCuts : 0;
+  };
+  const points = (seat: LiveSeat) => seat.points;
   return paired
-    .sort((a, b) => pull(b) - pull(a) || a.table - b.table)
+    .sort((a, b) => sum(b, points) - sum(a, points) || sum(b, season) - sum(a, season) || a.table - b.table)
     .slice(0, MATCH_TABLES)
     .sort((a, b) => a.table - b.table);
 }
 
 /** A round's tables that just paired (`tablesFor`), priced from the players' records and standings. */
-function openMatches(event: EventState, latest: LiveRound, records: Records, players: readonly Market[]): Market[] {
+function openMatches(event: EventState, latest: LiveRound, records: Records): Market[] {
   const structure = structureOf(event);
   const guess = (seat: LiveSeat) => weigh(records.get(seatKey(seat)) ?? UNKNOWN, standingOf(seat), structure);
-  return tablesFor(event, latest, players).map(m => {
+  return tablesFor(event, latest, records).map(m => {
     const chance = winChance(guess(m.seats[0]), guess(m.seats[1]));
     return openMarket('match', `match:${latest.round}:${m.table}`, [chance, 1 - chance], {
       names: m.seats.map(seat => seat.name),
@@ -583,6 +642,7 @@ export function listsNews(event: EventState, lists: readonly ListOutcomes[], now
 function marketStep(before: EventState, event: EventState, live: LiveView, now: number): (market: Market) => Market {
   const rounds = playerRounds(event, live.rounds);
   const results = event.complete && (event.round !== before.round || !before.complete);
+  const repricing = { latest: rounds.latest, price: pricer(structureOf(event)), now };
   return market => {
     if (!isOpen(market)) {
       return market;
@@ -591,29 +651,18 @@ function marketStep(before: EventState, event: EventState, live: LiveView, now: 
       return settleMatch(market, live.rounds.get(market.round ?? 0));
     }
     const next = settlePlayer(event, market, rounds);
-    return results && isOpen(next) ? reprice(event, next, rounds.latest, now) : next;
+    return results && isOpen(next) ? reprice(event, next, repricing) : next;
   };
 }
 
-function newMarkets(
-  span: { before: EventState; event: EventState },
-  markets: readonly Market[],
-  live: LiveView,
-  now: number
-) {
+function newMarkets(span: { before: EventState; event: EventState }, live: LiveView, now: number) {
   const { before, event } = span;
   const latest = live.rounds.get(event.round);
   if ((!latest && event.round > 0) || event.finished) {
     return [];
   }
-  // Until the poller has chosen them nobody can be featured (a later step tries again); tables price everyone as the field.
-  const featuring = live.featured && event.round <= structureOf(event).day1 ? unfeatured(live.featured, markets) : [];
-  const featured = feature(event, latest, featuring);
   const pairing = latest && event.round > before.round && event.postedAt > 0 && now < event.postedAt + PAIRED_MS;
-  return [
-    ...featured,
-    ...(pairing ? openMatches(event, latest, live.records ?? new Map(), [...markets, ...featured]) : [])
-  ];
+  return pairing ? openMatches(event, latest, live.records ?? new Map()) : [];
 }
 
 /** The event and its markets brought up to the live view. Markets come back in their order, new ones last. */
@@ -633,6 +682,6 @@ export function advance(
   const empty = lists ? emptyOf(before, lists) : before.empty;
   return {
     event: { ...event, listed, hits, empty },
-    markets: [...moved, ...newMarkets({ before, event }, moved, live, now)]
+    markets: [...moved, ...newMarkets({ before, event }, live, now)]
   };
 }

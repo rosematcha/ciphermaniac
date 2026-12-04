@@ -13,8 +13,9 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import * as draftSeason from '../../functions/api/draft/season';
 import { cardSizes, type Market, openMarket } from '../../shared/draft/book';
 import { type CardBook, cardList, cardOdds, maxMultiplier, tierOf } from '../../shared/draft/cards';
-import { PAIRED_MS } from '../../shared/draft/event';
-import { draftCardsKey } from '../../shared/draft/files';
+import { type EventState, PAIRED_MS } from '../../shared/draft/event';
+import { draftCardsKey, type FeaturedFile } from '../../shared/draft/files';
+import { fieldMarket } from '../../shared/draft/sync';
 import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule';
 import { encodeSlimIndex } from '../../shared/playerTypes';
 import { sqliteD1 } from '../__utils__/sqliteD1';
@@ -473,6 +474,78 @@ test('a signed-in pick goes to the server, and My picks shows the season it answ
   await expect(dialog.getByText('Pays about 7.2 a copy.')).toBeVisible();
   const revision = BOOK.revision ?? '';
   expect(asked).toEqual({ event: SLUG, kind: 'deck', deck: 'Dragapult', tier: 'day2', stake: 100, revision });
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('tab', { name: 'My picks' }).click();
+  await expect(page.getByRole('cell', { name: 'Dragapult makes day 2', exact: true })).toBeVisible();
+});
+
+test('a signed-in pick another tab spent the wallet under says the balance the server holds now', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  const wallet = { season: '2027', balance: 1000, picks: [], deckPicks: [], cardPicks: [], house: [] };
+  let spent = false;
+  await page.route('**/api/draft/me', route =>
+    route.fulfill({ json: { wallet: { ...wallet, balance: spent ? 50 : 1000 } } })
+  );
+  await page.route('**/api/draft/pick', async route => {
+    spent = true;
+    await route.fulfill({ status: 409, json: { error: 'Not enough points', reason: 'funds' } });
+  });
+  await page.goto('/tools/draft');
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByText('You have 50 points.')).toBeVisible();
+});
+
+test('a pick that lands while a refused pick reads the wallet again keeps its own wallet', async ({ page }) => {
+  const server = new Server();
+  await server.serve(page, true);
+  const wallet = { season: '2027', balance: 1000, picks: [], deckPicks: [], cardPicks: [], house: [] };
+  const pick = {
+    id: 7,
+    slug: SLUG,
+    deck: 'Dragapult',
+    tier: 'day2',
+    stake: 25,
+    predicted: 0.15,
+    copies: [13.8],
+    at: NOW
+  };
+  let release = () => {};
+  let reads = 0;
+  await page.route('**/api/draft/me', async route => {
+    reads += 1;
+    if (reads > 1) {
+      // The read after the refusal answers late, with the wallet from before the second pick.
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
+    }
+    await route.fulfill({ json: { wallet: { ...wallet, balance: reads > 1 ? 50 : 1000 } } });
+  });
+  let picks = 0;
+  await page.route('**/api/draft/pick', async route => {
+    picks += 1;
+    await (picks === 1
+      ? route.fulfill({ status: 409, json: { error: 'Not enough points', reason: 'funds' } })
+      : route.fulfill({ json: { wallet: { ...wallet, balance: 25, deckPicks: [pick] } } }));
+  });
+  await page.goto('/tools/draft');
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  const stake = dialog.getByRole('spinbutton', { name: 'Stake' });
+  await stake.fill('100');
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect.poll(() => reads).toBe(2);
+  // Picked again from a fresh slip while the read is out.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Pick: Dragapult', exact: true }).click();
+  await stake.fill('25');
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Picked' })).toBeVisible();
+  release();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('tab', { name: 'My picks' }).click();
   await expect(page.getByRole('cell', { name: 'Dragapult makes day 2', exact: true })).toBeVisible();
@@ -1127,6 +1200,74 @@ test('Players finds a player by name', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Find a player' }).fill('varg');
   await expect(page.getByRole('link', { name: 'Ines Varga' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Tobias Wren' })).toHaveCount(0);
+});
+
+/** `n` players priced at 0-0 before round 1, best chance of the cut first, as the poller publishes the field. */
+function rosterField(n: number): FeaturedFile {
+  const players = Array.from({ length: n }, (_, i) => ({
+    key: `player ${i + 1}|US`,
+    name: `Player ${i + 1}`,
+    season: { events: 0, day2s: 0, topCuts: 0 },
+    record: '0-0-0',
+    day2: 0.5,
+    t128: 0.3,
+    cut: 0.2 - i * 0.001
+  }));
+  return { field: 512, round: 0, at: 7, players };
+}
+
+test('Players lists the whole field 48 at a time, and a local pick on a player nobody has picked opens their market', async ({
+  page
+}) => {
+  const field = rosterField(60);
+  const opened: unknown[] = [];
+  await page.route('**/live/v1/*/draft-featured.json', route => route.fulfill({ json: field }));
+  await page.route('**/api/draft/open', async route => {
+    const body = route.request().postDataJSON() as { market: string };
+    opened.push(body);
+    await route.fulfill({ json: { market: fieldMarket(season().event as EventState, field, body.market) } });
+  });
+  await open(page);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  const rows = page.locator('.dr-table tbody tr');
+  await expect(rows).toHaveCount(48);
+  await expect(page.getByText('1–48 of 60')).toBeVisible();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByText('49–60 of 60')).toBeVisible();
+  await expect(rows).toHaveCount(12);
+  // A search starts from its first page: Player 5, and 50 to 59, on one.
+  await page.getByRole('searchbox', { name: 'Find a player' }).fill('Player 5');
+  await expect(rows).toHaveCount(11);
+  await expect(page.getByRole('navigation', { name: 'Pagination' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pick: Player 50' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await expect(dialog).toContainText('Player 50 makes day 2');
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByText(/^Pays at least \d+ if it happens\.$/)).toBeVisible();
+  expect(opened).toEqual([{ event: SLUG, market: 'day2:player 50|US' }]);
+});
+
+test("a local first pick on a player the field priced again since shows the new price, and takes it once it's accepted", async ({
+  page
+}) => {
+  const field = rosterField(60);
+  const newer = { ...field, at: 8 };
+  await page.route('**/live/v1/*/draft-featured.json', route => route.fulfill({ json: field }));
+  await page.route('**/api/draft/open', async route => {
+    const { market } = route.request().postDataJSON() as { market: string };
+    await route.fulfill({ json: { market: fieldMarket(season().event as EventState, newer, market) } });
+  });
+  await open(page);
+  await page.getByRole('tab', { name: 'Players' }).click();
+  await page.getByRole('button', { name: 'Pick: Player 2', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your pick' });
+  await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByText('The price moved. Check the new numbers.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Use the new price' }).click();
+  await dialog.getByRole('button', { name: 'Place pick' }).click();
+  await expect(dialog.getByText(/^Pays at least \d+ if it happens\.$/)).toBeVisible();
 });
 
 test('a player pick is that they make it, and pays more the higher they finish', async ({ page }) => {

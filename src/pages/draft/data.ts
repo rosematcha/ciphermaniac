@@ -9,7 +9,15 @@ import { isRecord } from '../../../shared/data/validate';
 import type { ListOutcomes, Market, PickRefusal, Wallet } from '../../../shared/draft/book';
 import type { CardBook } from '../../../shared/draft/cards';
 import { type EventState, LIST_TIERS } from '../../../shared/draft/event';
-import { draftCardsKey, draftListsKey, readCardBook, readLists } from '../../../shared/draft/files';
+import {
+  draftCardsKey,
+  draftFeaturedKey,
+  draftListsKey,
+  type FeaturedFile,
+  readCardBook,
+  readFeatured,
+  readLists
+} from '../../../shared/draft/files';
 import type { LiveEvent, LiveIndex } from '../../../shared/live/types';
 import { createDataClient } from '../../lib/data/client';
 
@@ -88,6 +96,11 @@ export async function fetchBook(slug: string, fresh = false): Promise<CardBook |
     r2.clearCache();
   }
   return readCardBook(await r2.fetchJsonOptional<unknown>(`/${draftCardsKey(slug)}`));
+}
+
+/** The field the poller priced for an event: every player Draft can pick. Null until the roster or round 1 lists someone. */
+export async function fetchField(slug: string): Promise<FeaturedFile | null> {
+  return readFeatured(await r2.fetchJsonOptional<unknown>(`/${draftFeaturedKey(slug)}`));
 }
 
 /** An event's live index, through the CDN; null until the poller has seen a round posted. */
@@ -258,6 +271,21 @@ const marketIn = (answer: Record<string, unknown>): Market | undefined =>
   isMarket(answer.market) ? (answer.market as Market) : undefined;
 
 const REASONS = new Set<string>(['closed', 'funds', 'moved', 'stake']);
+
+/** Opens a player's market on the server for a local pick on it, which settles on it there; null if it can't. */
+export async function openMarket(event: string, market: string): Promise<Market | null> {
+  try {
+    const response = await fetch('/api/draft/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event, market })
+    });
+    const answer: unknown = response.ok ? await response.json() : null;
+    return isRecord(answer) ? (marketIn(answer) ?? null) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Sends a signed-in pick. A refusal the server explains comes back as its reason; anything else as unsaved. */
 export async function postPick(body: Record<string, unknown>): Promise<Posted> {

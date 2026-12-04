@@ -245,6 +245,19 @@
   width: 100%;
   margin-bottom: var(--space-3);
 }
+/* Previous and Next either side of the rows a page of players shows. */
+.dr-pager {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.dr-pager-range {
+  font-size: var(--text-base);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-inline: 6px;
+}
 .dr-tile {
   align-content: start;
   padding: 0;

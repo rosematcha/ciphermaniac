@@ -1,16 +1,16 @@
 /**
- * The live poller choosing Draft's featured players once round 1 is out, so
- * the Draft function never prices a whole field on a request.
+ * The live poller pricing Draft's field after every round, so the Draft
+ * function never prices a whole field on a request.
  */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { publishFeatured } from '../../.github/scripts/lib/draftFeatured.ts';
+import { publishField } from '../../.github/scripts/lib/draftFeatured.ts';
 import { draftFeaturedKey, draftPlayersKey, readFeatured } from '../../shared/draft/files.ts';
-import { chooseFeatured, seatsOf } from '../../shared/draft/sync.ts';
+import { priceField, seatsOf } from '../../shared/draft/sync.ts';
 import type { LiveEvent } from '../../shared/live/types.ts';
-import { FIXTURE, PLAYER_ROWS, RECORDS, roundOf } from '../__utils__/draft/stuttgart.ts';
+import { FIXTURE, indexAt, RECORDS, roundOf } from '../__utils__/draft/stuttgart.ts';
 
 const EVENT: LiveEvent = {
   slug: 'stuttgart-2027',
@@ -37,22 +37,31 @@ function memory() {
   };
 }
 
-test('once round 1 and the players file are in, the poller publishes the featured players, once', async () => {
+const ROUND1 = `live/v1/${EVENT.slug}/r1.json`;
+const INDEX = `live/v1/${EVENT.slug}/index.json`;
+
+test('once a round and the players file are in, the poller prices the field after it, every time a round is written', async () => {
   const store = memory();
   store.files.set(draftPlayersKey(EVENT.slug), FIXTURE.players);
-  assert.equal(await publishFeatured(EVENT, store), false, 'round 1 is not out');
-  store.files.set(`live/v1/${EVENT.slug}/r1.json`, roundOf(1, false));
-  assert.equal(await publishFeatured(EVENT, store), true);
-  const featured = readFeatured(store.files.get(draftFeaturedKey(EVENT.slug)));
-  assert.deepEqual(featured, chooseFeatured(seatsOf(roundOf(1, false)), RECORDS));
-  assert.equal(featured?.players.length, PLAYER_ROWS);
-  assert.equal(await publishFeatured(EVENT, store), true);
-  assert.deepEqual(store.writes, [draftFeaturedKey(EVENT.slug)]);
+  assert.equal(await publishField(EVENT, store, 1), false, 'round 1 is not out');
+  store.files.set(ROUND1, roundOf(1, false));
+  store.files.set(INDEX, indexAt(1, false));
+  assert.equal(await publishField(EVENT, store, 2), true);
+  const field = readFeatured(store.files.get(draftFeaturedKey(EVENT.slug)));
+  assert.deepEqual(field, { ...priceField(seatsOf(roundOf(1, false)), RECORDS), round: 1, complete: false, at: 2 });
+  store.files.set(ROUND1, roundOf(1, true));
+  store.files.set(INDEX, indexAt(1, true));
+  assert.equal(await publishField(EVENT, store, 3), true);
+  const after = readFeatured(store.files.get(draftFeaturedKey(EVENT.slug)));
+  assert.equal(after?.complete, true);
+  assert.equal(after?.field, field?.field);
+  assert.notDeepEqual(after?.players, field?.players, 'round 1 results move the chances');
 });
 
-test('without the players file nobody is featured yet', async () => {
+test('without the players file the field is not priced', async () => {
   const store = memory();
-  store.files.set(`live/v1/${EVENT.slug}/r1.json`, roundOf(1, false));
-  assert.equal(await publishFeatured(EVENT, store), false);
+  store.files.set(ROUND1, roundOf(1, false));
+  store.files.set(INDEX, indexAt(1, false));
+  assert.equal(await publishField(EVENT, store, 1), false);
   assert.deepEqual(store.writes, []);
 });

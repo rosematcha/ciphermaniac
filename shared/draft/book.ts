@@ -55,7 +55,6 @@ import { cost, fill, prices, quote, type Quote, seed, SHARE_PAYOUT } from './lms
 export const START_BALANCE = 1000;
 export const HOUSE_STAKE = 200;
 export const HOUSE_AT_MOST = 200;
-export const FEATURED_PLAYERS = 24;
 export const MATCH_TABLES = 4;
 /** The house offer's card. */
 export const HOUSE_CARD = "Boss's Orders";
@@ -162,6 +161,14 @@ export interface Market {
   result?: number;
   /** Match markets: picks placed from this time (ms) are refunded, since the table's result may have been out. */
   voidAfter?: number;
+  /**
+   * In a browser, a player's market nobody has opened yet, quoted from the
+   * field (sync `fieldMarkets`) and opened by its first pick; `stale` while
+   * the field was priced before the latest results, when it takes no picks.
+   */
+  unopened?: 'current' | 'stale';
+  /** Opened with no pick (/api/draft/open), counting against the event's `MOST_OPENED` until a server pick lands on it. */
+  unpicked?: true;
 }
 
 /** What a pick was on, kept with it so it reads the same after its event. */
@@ -316,6 +323,7 @@ const OPEN: Gate = { open: true, note: '' };
 export const CLOSED: Gate = { open: false, note: 'Picks are closed' };
 const SETTLED: Gate = { open: false, note: 'Settled' };
 const WAITING: Gate = { open: false, note: 'Waiting for the lists' };
+const REPRICING: Gate = { open: false, note: 'Reopens when the new prices are in' };
 
 /** Top 128 and cut picks stay open between rounds until the cut; day 2 picks close when day 2 begins. */
 function playerGate(event: EventState, now: number, kind: MarketKind): Gate {
@@ -342,7 +350,9 @@ export function gate(event: EventState, market: Market, now: number): Gate {
   if (market.status !== 'open' || market.made || event.finished) {
     return SETTLED;
   }
-  return market.kind === 'match' ? matchGate(event, now, market) : playerGate(event, now, market.kind);
+  const shut = market.kind === 'match' ? matchGate(event, now, market) : playerGate(event, now, market.kind);
+  // A quote from a field priced before the latest results waits for the new one, once nothing else holds it shut.
+  return shut.open && market.unopened === 'stale' ? REPRICING : shut;
 }
 
 /** Waiting on the lists once the final is over, until every tier has settled. */

@@ -9,8 +9,7 @@
  * that decides picks marks the event `settling`, which stays until every pick
  * it decided is paid, a batch a request, so a failed or capped payout carries
  * on with the next read. A quiet event costs one small R2 read and one D1 read
- * per request (before round 1, a second small R2 read for the featured
- * players); a step reads only the round files it needs. Steps race safely
+ * per request; a step reads only the round files it needs. Steps race safely
  * (see ./db).
  *
  * Events whose round 1 falls on the same weekend are one board
@@ -51,14 +50,13 @@ import {
 } from '../../../shared/draft/files.js';
 import {
   advance,
-  featuredWanted,
+  fieldMarket,
   listsFinal,
   listsNews,
   listsWanted,
   type LiveView,
   recordsWanted,
-  roundsWanted,
-  unfeatured
+  roundsWanted
 } from '../../../shared/draft/sync.js';
 import { isRecord } from '../../../shared/data/validate.js';
 import { opensAt, weekendOf } from '../../../shared/live/draftDay.js';
@@ -160,6 +158,23 @@ function initialState(event: LiveEvent): EventState {
   };
 }
 
+/**
+ * The most markets an event opens players' markets up to. An event's row
+ * keeps every settled market whole, about 320 bytes each, so this holds it
+ * well under D1's 1 MB row however many players are opened.
+ */
+export const MOST_MARKETS = 1500;
+
+/** A player's market as their first pick opens it, from the field the poller priced; null for any other, or once an event holds `MOST_MARKETS`. */
+export async function fieldOpening(ready: Ready, stored: Stored, id: string): Promise<Market | null> {
+  const { state } = stored.row;
+  if (stored.markets.length >= MOST_MARKETS) {
+    return null;
+  }
+  const field = readFeatured(await readJson(ready.bucket, draftFeaturedKey(state.slug)));
+  return field && fieldMarket(state, field, id);
+}
+
 /** Whether the poller has featured anyone from the event's roster, which opens its picks early. */
 const rosterIn = async (bucket: DraftBucket, slug: string) =>
   (readFeatured(await readJson(bucket, draftFeaturedKey(slug)))?.players.length ?? 0) > 0;
@@ -249,16 +264,15 @@ async function readBoardLists(bucket: DraftBucket, state: EventState, now: numbe
   return lists.every(l => l !== null) || now >= listsFinal(state) ? lists.map(l => l ?? NO_LISTS) : null;
 }
 
-/** What a step needs from R2: the round files, the records, the featured players and the lists, each only when it does. */
+/** What a step needs from R2: the round files, the records and the lists, each only when it does. */
 async function readLive(bucket: DraftBucket, stored: Stored, index: LiveIndex | null, now: number): Promise<LiveView> {
   const { state } = stored.row;
-  const [rounds, players, featured, lists] = await Promise.all([
+  const [rounds, players, lists] = await Promise.all([
     readRounds(bucket, state.slug, roundsWanted(state, stored.markets, index)),
     recordsWanted(state, index) ? readJson(bucket, draftPlayersKey(state.slug)) : null,
-    featuredWanted(state, stored.markets, index) ? readJson(bucket, draftFeaturedKey(state.slug)) : null,
     index?.finished && listsWanted(state) ? readBoardLists(bucket, state, now) : null
   ]);
-  return { index, rounds, records: readPlayers(players), featured: readFeatured(featured), lists };
+  return { index, rounds, records: readPlayers(players), lists };
 }
 
 /** The markets a step changed, each with the version it read, so a pick that landed meanwhile isn't undone. */
@@ -269,17 +283,9 @@ function changedMarkets(before: readonly Market[], after: readonly Market[]) {
     .map(m => ({ ...m, seen: was.get(m.id)?.version ?? m.version }));
 }
 
-/** Before round 1, players the poller has featured from RK9's roster since the last step; null while there are none. */
-async function featuredNews(bucket: DraftBucket, stored: Stored): Promise<LiveView | null> {
-  const featured = readFeatured(await readJson(bucket, draftFeaturedKey(stored.row.state.slug)));
-  return featured && unfeatured(featured, stored.markets).length > 0
-    ? { index: null, rounds: new Map(), records: null, featured, lists: null }
-    : null;
-}
-
 /**
  * What the live pipeline shows that the stored step hasn't seen: a new index,
- * players featured before round 1, or lists that now settle a finished
+ * or lists that now settle a finished
  * event's tier or a card pick. Null while nothing has moved, so a read
  * writes nothing.
  */
@@ -293,10 +299,7 @@ async function liveNews(
   if ((index?.hash ?? '') !== hash) {
     return readLive(bucket, stored, index, now);
   }
-  if (!index) {
-    return featuredNews(bucket, stored);
-  }
-  const lists = state.finished && listsWanted(state) ? await readBoardLists(bucket, state, now) : null;
+  const lists = index && state.finished && listsWanted(state) ? await readBoardLists(bucket, state, now) : null;
   return lists && listsNews(state, lists, now) ? { index, rounds: new Map(), records: null, lists } : null;
 }
 

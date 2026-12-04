@@ -17,9 +17,9 @@
  * Discord bot can post a new round the moment it is out rather than on its next
  * look. The notice carries no data: the bot still reads the round from R2.
  *
- * It also publishes Draft's featured players beside the rounds, so the Draft
- * function needn't price the field: from RK9's roster every three hours from
- * the day before round 1 (lib/draftRoster.ts), or else once round 1 is out
+ * It also publishes Draft's priced field beside the rounds, so the Draft
+ * function needn't price it: from RK9's roster every three hours from the
+ * week before round 1 (lib/draftRoster.ts), then after every round written
  * (lib/draftFeatured.ts).
  */
 
@@ -33,7 +33,7 @@ import { parseRk9Events } from '../../shared/live/rk9Events.ts';
 import { buildSchedule, isEventLive, isScheduleStale, LIVE_SCHEDULE_KEY } from '../../shared/live/schedule.ts';
 import { initialState, LIVE_CACHE_CONTROL, liveKeys, resumeState, tickEvent } from '../../shared/live/tick.ts';
 import type { LiveEvent, LiveIndex, LiveSchedule, LiveState } from '../../shared/live/types.ts';
-import { publishFeatured } from './lib/draftFeatured.ts';
+import { publishField } from './lib/draftFeatured.ts';
 import { lastLook, type Look, lookAtRoster, lookDue, rosterFollowed } from './lib/draftRoster.ts';
 import { intEnv, r2Config } from './lib/env.ts';
 import { createR2Client, putJson, readJson } from './lib/r2.mjs';
@@ -143,18 +143,56 @@ async function notify(url: string | undefined, slug: string): Promise<void> {
 /** Probes that find nothing run every ten seconds; logging them would bury everything else. */
 const QUIET_OUTCOMES = new Set(['skipped', 'probed']);
 
-/** Events whose Draft featured players are published, so they aren't looked for again this run. */
-const featured = new Set<string>();
+/** Events whose rounds price the field now, so a roster look that finishes late doesn't write over it. */
+const rosterDone = new Set<string>();
 
-/** Publishes Draft's featured players after a round is written, until they are; a failure only waits for the next round. */
-async function feature(event: LiveEvent, publisher: Publisher): Promise<void> {
+/** Each event's roster write under way, which pricing the field waits for, so it lands last. */
+const rosterWrites = new Map<string, Promise<unknown>>();
+
+/** The roster's store for an event: its writes stop once the rounds price the field, and pricing waits on one under way. */
+function rosterStore(slug: string, publisher: Publisher): Publisher {
+  const write = async (key: string, value: unknown) => {
+    if (!rosterDone.has(slug)) {
+      const writing = publisher.write(key, value);
+      rosterWrites.set(
+        slug,
+        writing.catch(() => undefined)
+      );
+      await writing;
+    }
+  };
+  return { ...publisher, write };
+}
+
+/** The round each event's field was last priced after, by its hash; set only once the field is written. */
+const priced = new Map<string, string>();
+
+/** When each event's field last failed, so a failing one is tried again each minute, not on every loop. */
+const pricingFailed = new Map<string, number>();
+const PRICING_RETRY_MS = 60_000;
+
+/**
+ * Prices Draft's field once a round's results are all in, since picks on
+ * players are closed while it plays; one that failed is tried again a
+ * minute on. From the first try on, the roster leaves the field alone.
+ */
+async function priceDraft(event: LiveEvent, state: LiveState, publisher: Publisher): Promise<void> {
+  const now = Date.now();
+  const due = now - (pricingFailed.get(event.slug) ?? 0) >= PRICING_RETRY_MS;
+  if (!state.roundComplete || priced.get(event.slug) === state.hash || !due) {
+    return;
+  }
+  rosterDone.add(event.slug);
+  await rosterWrites.get(event.slug);
   try {
-    if (!featured.has(event.slug) && (await publishFeatured(event, publisher))) {
-      featured.add(event.slug);
+    if (await publishField(event, publisher, now)) {
+      priced.set(event.slug, state.hash);
+      return;
     }
   } catch (error) {
-    console.warn(`${event.slug} featured players failed: ${String(error)}`);
+    console.warn(`${event.slug} draft field failed: ${String(error)}`);
   }
+  pricingFailed.set(event.slug, now);
 }
 
 /** When each followed roster was last looked at, read once a run from its featured file. */
@@ -163,6 +201,9 @@ const rosterLooks = new Map<string, Look | null>();
 /** Looks at an event's roster when one is due; a failed look waits for the next. */
 async function lookAtEvent(event: LiveEvent, publisher: Publisher): Promise<void> {
   const now = Date.now();
+  if (rosterDone.has(event.slug)) {
+    return;
+  }
   try {
     if (!rosterLooks.has(event.slug)) {
       rosterLooks.set(event.slug, lastLook(await publisher.read(draftFeaturedKey(event.slug))));
@@ -171,7 +212,8 @@ async function lookAtEvent(event: LiveEvent, publisher: Publisher): Promise<void
     if (lookDue(event, now, last)) {
       // Counted as it starts, so a slow look isn't started again and a failed one waits for the next mark.
       rosterLooks.set(event.slug, { at: now, closes: last?.closes ?? null });
-      rosterLooks.set(event.slug, await lookAtRoster(event, publisher, { now, fetchPage: fetchRk9 }));
+      const store = rosterStore(event.slug, publisher);
+      rosterLooks.set(event.slug, await lookAtRoster(event, store, { now, fetchPage: fetchRk9 }));
     }
   } catch (error) {
     console.warn(`${event.slug} roster failed: ${String(error)}`);
@@ -188,9 +230,10 @@ async function pollEvent(event: LiveEvent, states: Map<string, LiveState>, publi
     if (!QUIET_OUTCOMES.has(result.outcome)) {
       console.log(`${now.toISOString()} ${event.slug} r${result.state.round} ${result.outcome}`);
     }
+    // Priced before the notice, so the house's step finds the field for the round it reads.
+    await priceDraft(event, result.state, publisher);
     if (result.outcome === 'written') {
       await notify(process.env.LIVE_NOTIFY_URL, event.slug);
-      await feature(event, publisher);
     }
   } catch (error) {
     // A failed look still counts as one, so an RK9 outage is retried at the pace, not on every loop.
