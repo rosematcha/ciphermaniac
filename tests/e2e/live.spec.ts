@@ -48,6 +48,9 @@ test('the page opens on the round the event is on, with every table @mobile', as
   await expect(page.locator('.round-step-label')).not.toHaveClass(/is-pinned/);
 });
 
+/** The live events' banners, not Draft's notice, which shares their look from Friday to Sunday. */
+const LIVE_BANNERS = '.live-banner:not(.draft-notice)';
+
 async function stubRegionalSchedule(page: Page, tracked: ReadonlySet<string>): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
   const events = [
@@ -87,16 +90,16 @@ async function stubRegionalSchedule(page: Page, tracked: ReadonlySet<string>): P
 test('both live regionals appear in the site banner', async ({ page }) => {
   await stubRegionalSchedule(page, new Set(['brisbane-2027', 'frankfurt-2027']));
   await page.goto('/trends', { waitUntil: 'load' });
-  await expect(page.locator('.live-banner')).toHaveCount(2);
-  await expect(page.locator('.live-banner').first()).toHaveAttribute('href', '/live/brisbane-2027');
-  await expect(page.locator('.live-banner').last()).toHaveAttribute('href', '/live/frankfurt-2027');
+  await expect(page.locator(LIVE_BANNERS)).toHaveCount(2);
+  await expect(page.locator(LIVE_BANNERS).first()).toHaveAttribute('href', '/live/brisbane-2027');
+  await expect(page.locator(LIVE_BANNERS).last()).toHaveAttribute('href', '/live/frankfurt-2027');
 });
 
 test('a scheduled regional stays hidden until its tracking data exists', async ({ page }) => {
   await stubRegionalSchedule(page, new Set(['brisbane-2027']));
   await page.goto('/trends', { waitUntil: 'load' });
-  await expect(page.locator('.live-banner')).toHaveCount(1);
-  await expect(page.locator('.live-banner')).toContainText('Brisbane Regional Championships');
+  await expect(page.locator(LIVE_BANNERS)).toHaveCount(1);
+  await expect(page.locator(LIVE_BANNERS)).toContainText('Brisbane Regional Championships');
 });
 
 test('the control bar is one row, whatever the round count @mobile', async ({ page }) => {
