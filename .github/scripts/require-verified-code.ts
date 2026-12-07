@@ -3,16 +3,17 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 import { requireEnv } from './lib/env';
 
+/** A job of the CI workflow's run, as the Actions API lists it. */
 interface CheckRun {
   name: string;
   conclusion: string | null;
   head_sha: string;
-  app?: { slug?: string };
 }
 
 type VerificationState = 'failure' | 'pending' | 'success';
 
 const REQUIRED_CHECKS = ['quality-gates', 'lighthouse'];
+const CI_WORKFLOW = 'quality-gates.yml';
 
 export function getVerificationState(sha: string, mainSha: string, checks: CheckRun[]): VerificationState {
   if (sha !== mainSha) {
@@ -20,7 +21,7 @@ export function getVerificationState(sha: string, mainSha: string, checks: Check
   }
   let pending = false;
   for (const name of REQUIRED_CHECKS) {
-    const check = checks.find(run => run.name === name && run.head_sha === sha && run.app?.slug === 'github-actions');
+    const check = checks.find(run => run.name === name && run.head_sha === sha);
     if (!check?.conclusion) {
       pending = true;
     } else if (check.conclusion !== 'success') {
@@ -35,23 +36,28 @@ export function assertVerifiedCode(sha: string, mainSha: string, checks: CheckRu
     throw new Error('Refusing to deploy an obsolete or non-main commit');
   }
   for (const name of REQUIRED_CHECKS) {
-    const check = checks.find(run => run.name === name && run.head_sha === sha && run.app?.slug === 'github-actions');
+    const check = checks.find(run => run.name === name && run.head_sha === sha);
     if (check?.conclusion !== 'success') {
       throw new Error(`${name} has not passed for ${sha}`);
     }
   }
 }
 
-// Scheduled workflows add check runs to main's head commit, so an unfiltered
-// first page soon stops containing the required checks. Ask for each by name.
-export function requiredCheckRunsPaths(repository: string, sha: string): string[] {
-  return REQUIRED_CHECKS.map(
-    name => `repos/${repository}/commits/${sha}/check-runs?check_name=${name}&filter=latest&per_page=100`
-  );
+// Read from the CI workflow's own run, not the commit's check runs: every scheduled workflow adds a
+// check suite to main's head, and GitHub lists checks from only the newest 1,000 suites, so after a
+// few quiet days on main the CI checks drop out of view and every deploy waits until it times out.
+export function ciRunPath(repository: string, sha: string): string {
+  return `repos/${repository}/actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&branch=main&per_page=1`;
 }
 
 function api<T>(path: string): T {
   return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 })) as T;
+}
+
+/** The jobs of the latest attempt of CI's newest run on main for the commit, or none before it starts. */
+function ciJobs(repository: string, sha: string): CheckRun[] {
+  const [run] = api<{ workflow_runs: { id: number }[] }>(ciRunPath(repository, sha)).workflow_runs;
+  return run ? api<{ jobs: CheckRun[] }>(`repos/${repository}/actions/runs/${run.id}/jobs?filter=latest`).jobs : [];
 }
 
 /**
@@ -68,9 +74,7 @@ async function main(): Promise<void> {
   const attempts = verificationAttempts(process.argv.slice(2));
   for (let attempt = 0; attempt < attempts; attempt++) {
     const head = api<{ sha: string }>(`repos/${repository}/commits/main`);
-    const checks = requiredCheckRunsPaths(repository, sha).flatMap(
-      path => api<{ check_runs: CheckRun[] }>(path).check_runs
-    );
+    const checks = ciJobs(repository, sha);
     const state = getVerificationState(sha, head.sha, checks);
     if (state === 'success') {
       console.log(`Verified quality and performance checks for ${sha}`);
