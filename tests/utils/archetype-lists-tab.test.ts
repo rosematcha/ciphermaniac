@@ -52,6 +52,18 @@ function list(
 
 const stock = () => [card('Boss', 3), card('Poffin', 4), card('Psychic Energy', 3)];
 
+test('a staple the list skips is marked as a slot at 0 copies', () => {
+  const lists = Array.from({ length: 9 }, () => list(stock()));
+  const skipper = list([card('Poffin', 4), card('Psychic Energy', 3)]);
+  lists.push(skipper);
+  const stats = slotStats(lists);
+  assert.deepEqual(
+    oddSlots(skipper.record, stats).map(s => [s.card.name, s.card.count, s.share, s.absent]),
+    [['Boss', 0, 10, true]]
+  );
+  assert.deepEqual(oddSlots(lists[0].record, stats), []);
+});
+
 test('a stock list marks nothing and an odd count is marked', () => {
   const lists = Array.from({ length: 9 }, () => list(stock()));
   const odd = list([card('Boss', 1), card('Poffin', 4), card('Psychic Energy', 7)]);

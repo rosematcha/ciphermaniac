@@ -180,6 +180,14 @@
   border-radius: var(--radius-sm);
   font-variant-numeric: tabular-nums;
 }
+/* A staple the list skips: its art dimmed, at 0x. */
+.lists-odd-card.is-absent .card-img {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.lists-odd-card.is-absent .lists-odd-count {
+  color: var(--muted);
+}
 .lists-odd-more {
   margin-left: 3px;
   font-size: 11px;
@@ -206,6 +214,18 @@
   box-shadow: inset 2px 0 0 var(--accent);
   padding-left: 7px;
   margin-left: -9px;
+}
+.lists-skipped {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.lists-skipped a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.lists-skipped a:hover {
+  color: var(--accent-ink-hover);
 }
 .lists-body-foot {
   display: flex;

@@ -1,3 +1,4 @@
+import { A } from '@solidjs/router';
 import { createMemo, createSignal, For, type JSX, Show } from 'solid-js';
 import { CardImage } from '../../components/CardImage';
 import { CopyDeckButton } from '../../components/CopyDeckButton';
@@ -64,7 +65,7 @@ export default function ListsTab(props: ListsTabProps) {
           </span>
         </h2>
         <span class='lists-note'>
-          Marked: a card at a count in under {stats().bar}% of {props.label} lists.
+          Marked: a card at a count, or a missing card, in under {stats().bar}% of {props.label} lists.
         </span>
       </div>
       <Show
@@ -266,6 +267,7 @@ function OddArt(props: { slots: OddSlot[] }) {
           {slot => (
             <span
               class='lists-odd-card'
+              classList={{ 'is-absent': slot.absent }}
               title={`${slot.card.count}× ${slot.card.name} · in ${Math.round(slot.share)}% of lists`}
             >
               <CardImage set={slot.card.set} number={slot.card.number} size='xs' alt={slot.card.name} />
@@ -285,9 +287,28 @@ function ListDetail(props: { group: Same60Group; odd: OddSlot[]; techs: Readonly
   const record = () => props.group.face.record;
   const marked = createMemo<ReadonlySet<DeckBodyCard>>(() => markedCards(record(), props.odd, props.techs));
   const highlight = (c: DeckBodyCard) => marked().has(c);
+  const skipped = createMemo(() => props.odd.filter(slot => slot.absent));
   return (
     <div class='lists-body'>
       <DeckBody cards={record().cards} highlight={highlight} />
+      <Show when={skipped().length > 0}>
+        <p class='lists-skipped'>
+          Not running{' '}
+          <For each={skipped()}>
+            {(slot, i) => (
+              <>
+                {i() > 0 && ', '}
+                <A href={`/cards/${slot.card.set}/${slot.card.number}`}>
+                  {slot.card.name}{' '}
+                  <span class='muted-cell'>
+                    {slot.card.set}/{slot.card.number}
+                  </span>
+                </A>
+              </>
+            )}
+          </For>
+        </p>
+      </Show>
       <div class='lists-body-foot'>
         <CopyDeckButton cards={record().cards} />
         <Show when={props.group.face.venue === 'online' && record().event}>

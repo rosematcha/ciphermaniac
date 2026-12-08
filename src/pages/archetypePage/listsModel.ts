@@ -66,20 +66,30 @@ export interface SlotStats {
   nameShare: (identity: string) => number;
   /** Slots under this percent are marked. */
   bar: number;
+  /** Cards so widely run that skipping one is a slot under the bar, with a printing to show. */
+  staples: { identity: string; card: ListCard; share: number }[];
 }
 
-function countBy(lists: readonly ArchetypeList[]): { names: Map<string, number>; pairs: Map<string, number> } {
+function countBy(lists: readonly ArchetypeList[]): {
+  names: Map<string, number>;
+  pairs: Map<string, number>;
+  faces: Map<string, ListCard>;
+} {
   const names = new Map<string, number>();
   const pairs = new Map<string, number>();
+  const faces = new Map<string, ListCard>();
   for (const { record } of lists) {
     for (const card of mergedCards(record)) {
       const identity = cardIdentity(card, record);
       names.set(identity, (names.get(identity) ?? 0) + 1);
+      if (!faces.has(identity)) {
+        faces.set(identity, card);
+      }
       const key = pairKey(identity, card.count);
       pairs.set(key, (pairs.get(key) ?? 0) + 1);
     }
   }
-  return { names, pairs };
+  return { names, pairs, faces };
 }
 
 function percentileBar(shares: number[], percentile: number): number {
@@ -100,7 +110,7 @@ function percentileBar(shares: number[], percentile: number): number {
  */
 export function slotStats(lists: readonly ArchetypeList[], percentile = MARK_PERCENTILE): SlotStats {
   const total = lists.length || 1;
-  const { names, pairs } = countBy(lists);
+  const { names, pairs, faces } = countBy(lists);
   const pairShare = (identity: string, count: number) => (100 * (pairs.get(pairKey(identity, count)) ?? 0)) / total;
   const nameShare = (identity: string) => (100 * (names.get(identity) ?? 0)) / total;
   const shares: number[] = [];
@@ -111,22 +121,36 @@ export function slotStats(lists: readonly ArchetypeList[], percentile = MARK_PER
       }
     }
   }
-  return { pairShare, nameShare, bar: percentileBar(shares, percentile) };
+  const bar = percentileBar(shares, percentile);
+  const staples = [...faces]
+    .map(([identity, card]) => ({ identity, card, share: 100 - nameShare(identity) }))
+    .filter(s => s.share > 0 && s.share < bar && !isBasicEnergy(s.card.name));
+  return { pairShare, nameShare, bar, staples };
 }
 
 /** A marked slot: the card as the list runs it and how many lists share that exact slot. */
 export interface OddSlot {
   card: ListCard;
   share: number;
+  /** The list skips a card most lists run; `card.count` is 0. */
+  absent?: true;
 }
 
-/** The list's marked slots, rarest first. A common card at an unusual count is marked too. */
+/**
+ * The list's marked slots, rarest first. A common card at an unusual count is
+ * marked too, and so is a staple the list skips, as a slot at 0 copies.
+ */
 export function oddSlots(record: ListRecord, stats: SlotStats): OddSlot[] {
-  return mergedCards(record)
+  const cards = mergedCards(record);
+  const runs = new Set(cards.map(card => cardIdentity(card, record)));
+  const odd: OddSlot[] = cards
     .filter(card => !isBasicEnergy(card.name))
     .map(card => ({ card, share: stats.pairShare(cardIdentity(card, record), card.count) }))
-    .filter(slot => slot.share < stats.bar)
-    .sort((a, b) => a.share - b.share);
+    .filter(slot => slot.share < stats.bar);
+  const skipped: OddSlot[] = stats.staples
+    .filter(staple => !runs.has(staple.identity))
+    .map(staple => ({ card: { ...staple.card, count: 0 }, share: staple.share, absent: true }));
+  return [...odd, ...skipped].sort((a, b) => a.share - b.share);
 }
 
 /** Lists that are the same 60, card for card and count for count. */
