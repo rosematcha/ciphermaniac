@@ -407,10 +407,27 @@
   text-decoration: underline;
 }
 
+/* An opened archetype keeps a faint band down to its last line, edged by
+   full-width seams, and its lists sit at the copy split's inset, so the next
+   archetype doesn't read as one more list. */
+.pi-row.is-open {
+  margin: 0 -16px;
+  padding: 0 16px var(--space-2);
+  background: var(--zebra);
+  border-bottom-color: var(--border);
+}
+.pi-row.is-open:not(:first-child) {
+  border-top: 1px solid var(--border);
+  margin-top: -1px;
+}
+.pi-row.is-open .au-dist-bar {
+  background: var(--surface);
+}
+
 /* The lists under an opened archetype. */
 .pi-lists {
   border-top: 1px solid var(--rule);
-  margin-bottom: 4px;
+  margin: 0 0 4px 28px;
 }
 .pi-list {
   border-bottom: 1px solid var(--rule);
@@ -423,8 +440,8 @@
   grid-template-columns: 18px 78px minmax(0, 1fr) minmax(0, 1.6fr) 34px;
   gap: 10px;
   align-items: center;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  margin-left: 0;
+  padding: 8px 16px 8px 0;
   font-size: 13px;
   cursor: pointer;
   user-select: none;
@@ -528,7 +545,7 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 8px 0 6px 28px;
+  padding: 8px 0 6px;
 }
 .pi-showing {
   font-size: 12px;
@@ -544,6 +561,9 @@
   }
   .au-head.pi-arch .pi-count {
     display: none;
+  }
+  .pi-lists {
+    margin-left: 14px;
   }
   .pi-list-head {
     grid-template-columns: 60px minmax(0, 1fr) 34px;
@@ -565,8 +585,7 @@
     grid-column: 2 / 4;
     grid-row: 2;
   }
-  .pi-list-body,
-  .pi-lists-foot {
+  .pi-list-body {
     padding-left: 0;
   }
 }
