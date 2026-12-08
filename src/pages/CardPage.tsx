@@ -6,7 +6,6 @@ import {
   emptyDescription as emptyStateDescription,
   findCardInArchetypeReport,
   findConversionStat,
-  formatWholePct as fmtWholePct,
   snapshotDateLabel as formatSnapshotDate,
   isBannedCard,
   resolvePriceEntry,
@@ -52,7 +51,8 @@ import { tcgplayerAffiliateUrl } from '../utils/tcgplayer';
 import { decodeListIndex, fetchListIndex } from '../lib/data/lists';
 import { PlayedIn } from './cardPage/PlayedIn';
 import { pinReachable } from '../lib/stickyRail';
-import { type CardList, listsForCard, singleEvent } from './cardPage/playedInModel';
+import { type CardList, copyRows, listsForCard, singleEvent } from './cardPage/playedInModel';
+import { CopyStrip } from './cardPage/CopyStrip';
 
 const CONVERSION_INTRO = 'Share of the Day 1 decks playing this card that advanced to Day 2.';
 const AFFILIATE_DISCLOSURE = 'Ciphermaniac may earn a commission from purchases through this TCGplayer link.';
@@ -403,6 +403,13 @@ function CardPageBody(props: {
   const [banlist] = createResource(() => props.tournament, fetchFormatBanlist);
   const banned = () => isBannedCard(props.card, resolved(banlist) ?? [], props.db);
   const avgCopies = createMemo(() => averageCopies(props.card));
+  // A count picked in Copies per deck re-ranks Played in by lists at that count,
+  // which needs the list index.
+  const [copies, setCopies] = createSignal<number | null>(null);
+  const pickCopies = (count: number) => {
+    setCopies(c => (c === count ? null : count));
+    props.onWantLists();
+  };
 
   // Printings strip: every printing in this card's reprint cluster, with the
   // per-print prices the synonym producer scrapes — plus, on September 10th or
@@ -538,21 +545,12 @@ function CardPageBody(props: {
           <Show when={props.card.dist && props.card.dist.length > 0}>
             <div class='card-section'>
               <h3>Copies per deck</h3>
-              <div class='dist-block'>
-                <For each={props.card.dist}>
-                  {d => (
-                    <div class='dist-row'>
-                      <span class='copies-label'>{d.copies}× copies</span>
-                      <div class='bar' aria-hidden='true'>
-                        <div class='bar-fill' style={{ width: `${Math.min(100, d.percent ?? 0)}%` }} />
-                      </div>
-                      <span class='pct'>
-                        {fmtWholePct(d.percent ?? 0)} · {(d.players ?? 0).toLocaleString()} decks
-                      </span>
-                    </div>
-                  )}
-                </For>
-              </div>
+              <CopyStrip
+                rows={copyRows(props.card, true)}
+                total={props.card.total}
+                picked={copies()}
+                onPick={pickCopies}
+              />
             </div>
           </Show>
 
@@ -574,6 +572,7 @@ function CardPageBody(props: {
                 lists={props.lists}
                 listsLoading={props.listsLoading}
                 onWantLists={props.onWantLists}
+                copies={copies()}
                 oneEvent={props.oneEvent}
                 card={props.card}
                 cardUid={props.cardUid}

@@ -109,58 +109,152 @@
 .au-detail {
   padding: 2px 0 12px 28px;
 }
-.au-dist-line {
-  display: grid;
-  grid-template-columns: 68px minmax(80px, 200px) minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-  font-size: 13px;
-  padding: 2px 0;
+/* ---------- Copy strip (Copies per deck, Played in) ----------
+   One bar split by copy count over a key. Each count keeps one shade
+   everywhere: marigold deepening from 1x to 4x, 0x in the rule grey. Each
+   segment's hover area reaches halfway across the gap to the next, so a
+   pointer moving along the bar never falls between counts. */
+.copy-strip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px 16px 12px;
 }
-.au-dist-copies {
-  color: var(--muted);
+.copy-strip.is-compact {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 6px 0 2px;
 }
-.au-dist-line.is-modal .au-dist-copies {
-  color: var(--fg);
-  font-weight: 700;
+.cs-c0 {
+  --cs: var(--rule);
 }
-.au-dist-bar {
-  height: 9px;
-  background: var(--surface-2);
-  border-radius: 2px;
+.cs-c1 {
+  --cs: color-mix(in srgb, var(--accent) 38%, var(--surface));
+}
+.cs-c2 {
+  --cs: color-mix(in srgb, var(--accent) 60%, var(--surface));
+}
+.cs-c3 {
+  --cs: color-mix(in srgb, var(--accent) 80%, var(--surface));
+}
+.cs-c4 {
+  --cs: var(--accent);
+}
+.cs-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+.copy-strip.is-compact .cs-bar {
+  height: 10px;
+}
+.cs-seg {
   position: relative;
-  overflow: hidden;
+  flex: 0 0 0;
+  min-width: 3px;
+  background: var(--cs);
+  transition: opacity var(--ms-fast) var(--ease-base);
 }
-.au-dist-fill {
+.cs-seg::after {
+  content: '';
   position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--accent);
-  border-radius: 2px;
-  opacity: 0.45;
+  inset: 0 -1px;
 }
-.au-dist-line.is-modal .au-dist-fill {
-  opacity: 1;
+.cs-seg:first-child {
+  border-radius: 2px 0 0 2px;
 }
-.au-dist-stat {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.cs-seg:last-child {
+  border-radius: 0 2px 2px 0;
 }
-.au-dist-link {
-  color: var(--accent-ink-hover);
+.cs-key {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 6px 0 0 -8px;
+}
+.cs-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
   text-decoration: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
 }
-.au-dist-link:hover {
-  text-decoration: underline;
+.cs-item:is(button, a) {
+  cursor: pointer;
+}
+.cs-item.is-on {
+  background: var(--surface-2);
+}
+.cs-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--cs);
+}
+.cs-share {
+  color: var(--muted);
+}
+.cs-item.is-on .cs-share {
+  color: var(--fg);
+}
+/* Pointing at a count, in the key or the bar, fades the rest of the bar; a
+   picked count stays lit until the pointer is on another one. */
+.copy-strip.has-pick:not(:has(.cs-seg:hover, .cs-item:hover)) .cs-seg:not(.is-on),
+.copy-strip:has(.cs-c0:hover) .cs-seg:not(.cs-c0),
+.copy-strip:has(.cs-c1:hover) .cs-seg:not(.cs-c1),
+.copy-strip:has(.cs-c2:hover) .cs-seg:not(.cs-c2),
+.copy-strip:has(.cs-c3:hover) .cs-seg:not(.cs-c3),
+.copy-strip:has(.cs-c4:hover) .cs-seg:not(.cs-c4) {
+  opacity: 0.35;
+}
+.copy-strip:has(.cs-c0:hover) .cs-item.cs-c0:is(button, a),
+.copy-strip:has(.cs-c1:hover) .cs-item.cs-c1:is(button, a),
+.copy-strip:has(.cs-c2:hover) .cs-item.cs-c2:is(button, a),
+.copy-strip:has(.cs-c3:hover) .cs-item.cs-c3:is(button, a),
+.copy-strip:has(.cs-c4:hover) .cs-item.cs-c4:is(button, a) {
+  background: var(--row-hover);
+}
+/* A narrow column (a phone, or the tablet's two-column page) packs the key
+   onto one line; phones also get full-height tap targets. */
+.copy-strip {
+  container-type: inline-size;
+}
+@container (max-width: 420px) {
+  .cs-key {
+    justify-content: space-between;
+    margin: 2px -4px 0;
+  }
+  .cs-item {
+    gap: 3px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .cs-swatch {
+    width: 8px;
+    height: 8px;
+  }
+}
+@container (max-width: 440px) {
+  .au-detail:has(.copy-strip) {
+    padding-left: 0;
+  }
 }
 @media (max-width: 640px) {
-  .au-dist-line {
-    grid-template-columns: 60px minmax(60px, 1fr);
+  .copy-strip {
+    padding: 14px 12px 10px;
   }
-  .au-dist-stat {
-    grid-column: 2;
+  .cs-item:is(button, a) {
+    height: 44px;
   }
 }
 
@@ -420,9 +514,6 @@
 .pi-row.is-open:not(:first-child) {
   border-top: 1px solid var(--border);
   margin-top: -1px;
-}
-.pi-row.is-open .au-dist-bar {
-  background: var(--surface);
 }
 
 /* The lists under an opened archetype. */

@@ -10,8 +10,11 @@ import { decodeListIndex, type ListRecord } from '../../src/lib/data/lists.ts';
 import {
   buildPlayedInGroups,
   compareFinish,
+  copyRows,
   foldedCount,
+  listsAt,
   listsForCard,
+  normallyPlayed,
   singleEvent
 } from '../../src/pages/cardPage/playedInModel.ts';
 import type { ArchetypeUsageRow } from '../../src/pages/cardPage/model.ts';
@@ -51,13 +54,15 @@ function row(
   name: string,
   found: number,
   pct: number,
-  dist: { copies: number; players: number }[] = []
+  dist: { copies: number; players: number }[] = [],
+  total = found
 ): ArchetypeUsageRow {
   return {
     entry: { name, label: name, deckCount: found, percent: null, thumbnails: [] },
     item: {
       name: BOSS,
       found,
+      total,
       pct,
       dist: dist.map(d => ({ ...d, percent: (d.players / found) * 100 }))
     } as ArchetypeUsageRow['item'],
@@ -76,14 +81,15 @@ test('decoding restores names, events, tags and canonical uids', () => {
   assert.equal(nobody.cards[0].uid, '', 'a bare-name card has no uid');
 });
 
-test("a card's lists come with the copies they run, across printings", () => {
+test('every list comes with the copies of the card it runs, across printings, 0 when it skips it', () => {
   const lists = listsForCard(records(), BOSS);
   assert.deepEqual(
     lists.map(l => [l.record.player, l.copies]),
     [
       ['Mew', 3],
       ['Takumi', 2],
-      ['Ronald', 2]
+      ['Ronald', 2],
+      ['Nobody', 0]
     ]
   );
   assert.deepEqual(listsForCard(records(), null), []);
@@ -187,6 +193,52 @@ test('distribution skips incomplete and empty buckets and keeps the first modal 
   ]);
   assert.equal(group.modal, usage.item.dist[3]);
   assert.deepEqual(buildPlayedInGroups([usage], [], 'all'), []);
+});
+
+test('copy rows lead with 0x only when asked for and some decks skip the card', () => {
+  const item = { found: 3, total: 4, dist: [{ copies: 1, players: 1 }, { copies: 2, players: 2 }, { copies: 3 }] };
+  assert.deepEqual(copyRows(item, true), [
+    { copies: 0, decks: 1 },
+    { copies: 1, decks: 1 },
+    { copies: 2, decks: 2 }
+  ]);
+  assert.deepEqual(
+    copyRows(item, false).map(r => r.copies),
+    [1, 2]
+  );
+  assert.deepEqual(
+    copyRows({ ...item, found: 4 }, true).map(r => r.copies),
+    [1, 2]
+  );
+  assert.equal(normallyPlayed({ found: 2, total: 4 }), true);
+  assert.equal(normallyPlayed({ found: 1, total: 4 }), false);
+  assert.equal(normallyPlayed({ found: 0, total: 0 }), false);
+});
+
+test('a picked copy count ranks archetypes by their lists at it, and 0 brings in the lists that skip the card', () => {
+  const rows = [
+    row('Crustle', 1, 50, [{ copies: 2, players: 1 }], 2),
+    row('Dragapult', 2, 100, [
+      { copies: 2, players: 1 },
+      { copies: 3, players: 1 }
+    ])
+  ];
+  const lists = listsForCard(records(), BOSS);
+  const threes = buildPlayedInGroups(rows, lists, 'all', 3);
+  assert.deepEqual(
+    threes.map(g => [g.usage.entry.name, g.count, listsAt(g, 3).map(l => l.record.player)]),
+    [['Dragapult', 1, ['Mew']]]
+  );
+  const skips = buildPlayedInGroups(rows, lists, 'all', 0);
+  assert.deepEqual(
+    skips.map(g => [g.usage.entry.name, g.count, listsAt(g, 0).map(l => l.record.player)]),
+    [['Crustle', 1, ['Nobody']]]
+  );
+  // Before the list index loads, the usage split's decks at the count rank them.
+  assert.deepEqual(
+    buildPlayedInGroups(rows, null, 'all', 3).map(g => [g.usage.entry.name, g.count]),
+    [['Dragapult', 1]]
+  );
 });
 
 test('the fold shows six and only hides five or more', () => {

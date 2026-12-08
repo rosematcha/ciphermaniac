@@ -17,12 +17,16 @@ import { type ArchetypeUsageRow, formatWholePct as fmtWholePct } from './model';
 import {
   buildPlayedInGroups,
   type CardList,
+  copyRows,
   FINISH_OPTIONS,
   foldedCount,
   LISTS_PER_GROUP,
   LISTS_PER_GROUP_MORE,
+  listsAt,
+  normallyPlayed,
   type PlayedInGroup
 } from './playedInModel';
+import { CopyStrip } from './CopyStrip';
 
 interface PlayedInProps {
   rows: ArchetypeUsageRow[];
@@ -33,6 +37,8 @@ interface PlayedInProps {
   onWantLists: () => void;
   /** Whether the report is a single event (the rows then drop the event column). */
   oneEvent: boolean;
+  /** A copy count picked in Copies per deck: archetypes rank by their lists at it, and open filtered to it. */
+  copies: number | null;
   card: CardItem;
   cardUid: string | null;
   db: SynonymDatabase | null;
@@ -62,13 +68,13 @@ function useToggleSet<T>() {
  */
 export function PlayedIn(props: PlayedInProps) {
   const [finish, setFinish] = createSignal('all');
-  const groups = createMemo(() => buildPlayedInGroups(props.rows, props.lists, finish()));
+  const groups = createMemo(() => buildPlayedInGroups(props.rows, props.lists, finish(), props.copies));
   const [unfolded, setUnfolded] = createSignal(false);
   const shown = createMemo(() => (unfolded() ? groups() : groups().slice(0, foldedCount(groups().length))));
   const hidden = createMemo(() => groups().length - foldedCount(groups().length));
   const open = useToggleSet<string>();
   // Ranked by list counts: the usage index's when it has them, else the list index's.
-  const counted = () => props.lists !== null || props.rows.some(row => row.listCounts);
+  const counted = () => props.lists !== null || props.copies !== null || props.rows.some(row => row.listCounts);
 
   return (
     <div class='card-section'>
@@ -94,6 +100,7 @@ export function PlayedIn(props: PlayedInProps) {
               lists={props.lists && group.lists}
               listsLoading={props.listsLoading}
               oneEvent={props.oneEvent}
+              copies={props.copies}
               card={props.card}
               cardUid={props.cardUid}
               db={props.db}
@@ -122,6 +129,7 @@ interface RowProps {
   lists: CardList[] | null;
   listsLoading: boolean;
   oneEvent: boolean;
+  copies: number | null;
   card: CardItem;
   cardUid: string | null;
   db: SynonymDatabase | null;
@@ -130,6 +138,11 @@ interface RowProps {
 
 function PlayedInRow(props: RowProps) {
   const entry = () => props.group.usage.entry;
+  // The row's own pick narrows its lists, starting from the count picked in
+  // Copies per deck; 0 swaps in the lists that skip the card.
+  const [own, setOwn] = createSignal<number | null | undefined>(undefined);
+  const picked = () => (own() === undefined ? props.copies : (own() ?? null));
+  const pick = (copies: number) => setOwn(picked() === copies ? null : copies);
   const detailId = () => `pi-detail-${entry().name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   return (
     <div class='au-row pi-row' classList={{ 'is-open': props.open }}>
@@ -161,7 +174,9 @@ function PlayedInRow(props: RowProps) {
             {m => (
               <>
                 <span class='au-chip'>{m.copies}×</span>
-                <span class='au-modal-share'>in {fmtWholePct(m.percent ?? 0)}</span>
+                <span class='au-modal-share'>
+                  in {fmtWholePct((100 * (m.players ?? 0)) / (props.group.usage.item.total || 1))}
+                </span>
               </>
             )}
           </Show>
@@ -172,19 +187,24 @@ function PlayedInRow(props: RowProps) {
       </div>
       <Show when={props.open}>
         <div class='au-detail' id={detailId()}>
-          <CopySplit group={props.group} card={props.card} db={props.db} withLinks={!props.hasLists} />
+          <CopySplit
+            group={props.group}
+            card={props.card}
+            db={props.db}
+            withLinks={!props.hasLists}
+            picked={picked()}
+            onPick={pick}
+          />
         </div>
         <Show when={props.hasLists}>
           <Show when={props.lists} fallback={props.listsLoading && <Skeleton height='108px' />}>
-            {lists => (
-              <GroupLists
-                lists={lists()}
-                oneEvent={props.oneEvent}
-                cardUid={props.cardUid}
-                archetype={entry()}
-                tournament={props.tournament}
-              />
-            )}
+            <GroupLists
+              lists={listsAt(props.group, picked())}
+              oneEvent={props.oneEvent}
+              cardUid={props.cardUid}
+              archetype={entry()}
+              tournament={props.tournament}
+            />
           </Show>
         </Show>
       </Show>
@@ -193,37 +213,33 @@ function PlayedInRow(props: RowProps) {
 }
 
 /**
- * The copy-count split inside an opened row. Without a list index the buckets
- * still deep-link into the archetype builder, which is the only route to lists
- * on those reports.
+ * The copy split inside an opened row, 0× first when the archetype normally
+ * plays the card. With lists, a count filters them; without a list index each
+ * count deep-links into the archetype builder, the only route to lists there.
  */
-function CopySplit(props: { group: PlayedInGroup; card: CardItem; db: SynonymDatabase | null; withLinks: boolean }) {
+function CopySplit(props: {
+  group: PlayedInGroup;
+  card: CardItem;
+  db: SynonymDatabase | null;
+  withLinks: boolean;
+  picked: number | null;
+  onPick: (copies: number) => void;
+}) {
+  const item = () => props.group.usage.item;
   // The builder's rules key by the GLOBAL canonical printing, so resolve the
   // card's rolling print to its cluster canonical before building the id.
   const cardId = createMemo(() => (props.withLinks ? buildCanonicalCardId(props.card, props.db) : null));
+  const href = (copies: number) =>
+    `/archetypes/${encodeURIComponent(props.group.usage.entry.name)}?b=${cardId()}:${copies === 0 ? 'x:g:0' : `i:e:${copies}`}`;
   return (
-    <For each={props.group.dist}>
-      {d => (
-        <div class='au-dist-line' classList={{ 'is-modal': d.copies === props.group.modal?.copies }}>
-          <span class='au-dist-copies'>{d.copies}× copies</span>
-          <div class='au-dist-bar' aria-hidden='true'>
-            <div class='au-dist-fill' style={{ width: `${Math.min(100, d.percent ?? 0)}%` }} />
-          </div>
-          <span class='au-dist-stat'>
-            {fmtWholePct(d.percent ?? 0)} · {(d.players ?? 0).toLocaleString()} decks
-            <Show when={cardId()}>
-              {' · '}
-              <A
-                class='au-dist-link'
-                href={`/archetypes/${encodeURIComponent(props.group.usage.entry.name)}?b=${cardId()}:i:e:${d.copies}`}
-              >
-                view lists →
-              </A>
-            </Show>
-          </span>
-        </div>
-      )}
-    </For>
+    <CopyStrip
+      rows={copyRows(item(), normallyPlayed(item()))}
+      total={item().total}
+      compact
+      picked={props.picked}
+      onPick={props.withLinks ? undefined : props.onPick}
+      href={cardId() ? href : undefined}
+    />
   );
 }
 

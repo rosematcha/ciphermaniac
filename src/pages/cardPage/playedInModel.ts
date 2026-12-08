@@ -7,7 +7,7 @@
 import type { ArchetypeUsageRow } from './model';
 import type { ListRecord } from '../../lib/data/lists';
 import { normalizeArchetypeName } from '../../../shared/cardUtils.js';
-import type { CardDistributionEntry } from '../../types';
+import type { CardDistributionEntry, CardItem } from '../../types';
 
 /** The finish tiers the block offers; every tag is one the producers emit. */
 export const FINISH_OPTIONS: { value: string; label: string }[] = [
@@ -39,24 +39,46 @@ export interface PlayedInGroup {
   modal: CardDistributionEntry | null;
   /** Lists in the current finish tier, best finish first. Empty without an index or before it loads. */
   lists: CardList[];
-  /** How many lists in the current finish tier run the card: the usage index's count, else `lists.length`. */
+  /** The archetype's lists in the tier that skip the card, best finish first. */
+  without: CardList[];
+  /** How many lists the group ranks by: those in the finish tier running the card, or at the picked count. */
   count: number;
 }
 
-/** Every list running the card, with its copy count. */
+/** Every list in the report with the copies of the card it runs, 0 when it skips the card. */
 export function listsForCard(records: readonly ListRecord[], uid: string | null): CardList[] {
   if (!uid) {
     return [];
   }
-  const out: CardList[] = [];
-  for (const record of records) {
-    if (!record.uids.has(uid)) {
-      continue;
-    }
-    const copies = record.cards.reduce((sum, card) => (card.uid === uid ? sum + card.count : sum), 0);
-    out.push({ record, copies });
-  }
-  return out;
+  return records.map(record => ({
+    record,
+    copies: record.uids.has(uid)
+      ? record.cards.reduce((sum, card) => (card.uid === uid ? sum + card.count : sum), 0)
+      : 0
+  }));
+}
+
+/** One copy count's decks. */
+export interface CopyRow {
+  copies: number;
+  decks: number;
+}
+
+/** Played in at least half the decks, so skipping the card is a choice worth a 0× row. */
+export function normallyPlayed(item: Pick<CardItem, 'found' | 'total'>): boolean {
+  return item.total > 0 && item.found * 2 >= item.total;
+}
+
+/**
+ * The card's decks by copy count, 0× first when asked for and some decks skip
+ * it. Shares are over `item.total`, so with 0× the rows add up to every deck.
+ */
+export function copyRows(item: Pick<CardItem, 'dist' | 'found' | 'total'>, withZero: boolean): CopyRow[] {
+  const rows = (item.dist ?? []).flatMap(entry =>
+    entry.copies !== undefined && (entry.players ?? 0) > 0 ? [{ copies: entry.copies, decks: entry.players ?? 0 }] : []
+  );
+  const skipped = item.total - item.found;
+  return withZero && skipped > 0 ? [{ copies: 0, decks: skipped }, ...rows] : rows;
 }
 
 export function inFinish(record: ListRecord, finish: string): boolean {
@@ -105,32 +127,67 @@ function listsByArchetype(lists: readonly CardList[], finish: string): Map<strin
   return byArchetype;
 }
 
+/** The group's lists at a copy count: every list running the card for null, the ones skipping it for 0. */
+export function listsAt(group: Pick<PlayedInGroup, 'lists' | 'without'>, copies: number | null): CardList[] {
+  if (copies === null) {
+    return group.lists;
+  }
+  return copies === 0 ? group.without : group.lists.filter(list => list.copies === copies);
+}
+
+/**
+ * How many lists the group ranks by: its lists in the finish tier, or with a
+ * copy count picked, its lists at that count (its decks at that count, from the
+ * usage split, until the list index loads). 0 counts only where the archetype
+ * normally plays the card.
+ */
+function groupCount(group: PlayedInGroup, finish: string, copies: number | null, listed: boolean): number {
+  if (copies === null) {
+    return group.usage.listCounts?.[finish] ?? group.lists.length;
+  }
+  const { item } = group.usage;
+  if (copies === 0 && !normallyPlayed(item)) {
+    return 0;
+  }
+  return listed ? listsAt(group, copies).length : (copyRows(item, true).find(row => row.copies === copies)?.decks ?? 0);
+}
+
 /**
  * Join usage rows to their lists and rank them. With list counts (from the
  * usage index, or else from the list index), archetypes rank by how many of
- * their lists sit in the finish tier; without either (a snapshot, an event
- * built before `lists.json`), by how many decks run the card, so a large deck's
- * high count outweighs a tiny deck's high rate.
+ * their lists sit in the finish tier, or at the picked copy count; without
+ * either (a snapshot, an event built before `lists.json`), by how many decks
+ * run the card, so a large deck's high count outweighs a tiny deck's high rate.
  * @param rows - Usage rows for the card (from cardUsage.json)
- * @param lists - Every list running the card, or null when there is no index (or it has not loaded)
+ * @param lists - Every list in the report (see listsForCard), or null when there is no index (or it has not loaded)
  * @param finish - A {@link FINISH_OPTIONS} value
+ * @param copies - A copy count to rank and filter by, or null for every list running the card
  */
 export function buildPlayedInGroups(
   rows: readonly ArchetypeUsageRow[],
   lists: readonly CardList[] | null,
-  finish: string
+  finish: string,
+  copies: number | null = null
 ): PlayedInGroup[] {
   const byArchetype = listsByArchetype(lists ?? [], finish);
-  const counted = lists !== null || rows.some(row => row.listCounts);
+  const counted = lists !== null || copies !== null || rows.some(row => row.listCounts);
   const groups: PlayedInGroup[] = [];
   for (const usage of rows) {
-    const mine = byArchetype.get(normalizeArchetypeName(usage.entry.name)) ?? [];
-    const count = usage.listCounts?.[finish] ?? mine.length;
-    if (counted && count === 0) {
-      continue;
+    const mine = (byArchetype.get(normalizeArchetypeName(usage.entry.name)) ?? []).sort((a, b) =>
+      compareFinish(a.record, b.record)
+    );
+    const running = mine.filter(list => list.copies > 0);
+    const group = {
+      usage,
+      ...distOf(usage),
+      lists: running,
+      without: mine.filter(list => list.copies === 0),
+      count: 0
+    };
+    group.count = groupCount(group, finish, copies, lists !== null);
+    if (!counted || group.count > 0) {
+      groups.push(group);
     }
-    mine.sort((a, b) => compareFinish(a.record, b.record));
-    groups.push({ usage, ...distOf(usage), lists: mine, count });
   }
   const found = (g: PlayedInGroup) => g.usage.item.found ?? 0;
   const pct = (g: PlayedInGroup) => g.usage.item.pct ?? 0;

@@ -2037,45 +2037,6 @@
   margin-bottom: 10px;
 }
 
-.dist-block {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 10px 16px;
-}
-.dist-row {
-  display: grid;
-  grid-template-columns: 80px 1fr auto;
-  gap: 16px;
-  align-items: center;
-  padding: 8px 0;
-  font-size: 13px;
-  border-bottom: 1px solid var(--rule);
-}
-.dist-row:last-child {
-  border-bottom: 0;
-}
-.dist-row .copies-label {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.dist-row .bar {
-  height: 8px;
-  background: var(--surface-2);
-  border-radius: 2px;
-  overflow: hidden;
-  position: relative;
-}
-.dist-row .bar-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 2px;
-}
-.dist-row .pct {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ---------- Archetype Pokémon icons ----------
    Compact Limitless sprite(s) shown beside an archetype name (list view,
    trends legend, etc.). Up to two; paired icons overlap slightly. */
