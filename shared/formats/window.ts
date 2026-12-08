@@ -33,8 +33,8 @@ export function releaseGroups(today: string): string[] {
 }
 
 function startOf(window: FormatWindow, now: Date): number {
-  if (window.kind === 'all') {
-    return Date.parse(`${window.since}T00:00:00Z`);
+  if (window.kind === 'all' || window.kind === 'range') {
+    return Date.parse(`${window.kind === 'all' ? window.since : window.start}T00:00:00Z`);
   }
   const groups = releaseGroups(now.toISOString().slice(0, 10));
   const oldest = groups[Math.min(window.kind === 'sets' ? window.count : 0, groups.length) - 1];
@@ -45,8 +45,17 @@ function startOf(window: FormatWindow, now: Date): number {
 }
 
 /**
+ * When the window closes: a range's end, otherwise the run's clock.
+ * @param window - The format's window
+ * @param now - The run's clock
+ */
+export function windowEnd(window: FormatWindow, now: Date): Date {
+  return window.kind === 'range' ? new Date(`${window.end}T00:00:00Z`) : now;
+}
+
+/**
  * The window's length in whole UTC days, for `utcDayWindow`: windows end at
- * the start of the current UTC day like the Standard online meta's.
+ * the start of the UTC day they close on, like the Standard online meta's.
  * @param window - The format's window
  * @param now - The run's clock
  */
@@ -54,6 +63,6 @@ export function windowDays(window: FormatWindow, now: Date): number {
   if (window.kind === 'days') {
     return window.days;
   }
-  const today = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
-  return Math.max(1, Math.ceil((today - startOf(window, now)) / DAY_MS));
+  const end = Math.floor(windowEnd(window, now).getTime() / DAY_MS) * DAY_MS;
+  return Math.max(1, Math.ceil((end - startOf(window, now)) / DAY_MS));
 }

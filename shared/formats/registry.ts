@@ -14,7 +14,12 @@ export type FormatWindow =
   | { kind: 'days'; days: number }
   /** The newest `count` Standard release groups, counted from the oldest one's release. */
   | { kind: 'sets'; count: number }
-  | { kind: 'all'; since: string };
+  | { kind: 'all'; since: string }
+  /**
+   * A closed era, `start` up to (not including) `end`, as ISO dates. Its
+   * report is built once and rebuilt only when the format's definition changes.
+   */
+  | { kind: 'range'; start: string; end: string };
 
 /** Where a format's decks come from. */
 export type FormatSource =
@@ -155,10 +160,14 @@ export const FORMAT_SCOPES: readonly FormatScope[] = [
     }
   },
   {
+    // Standard from Paradox Rift's release until Temporal Forces' on
+    // 2024-03-22, when online play rotated. An event whose lists play a card
+    // newer than Paldean Fates ran after rotation and is left out.
     id: 'efg',
     label: 'EFG',
-    window: { kind: 'all', since: '2022-01-01' },
-    source: { kind: 'limitless-online', format: 'RMEP' },
+    window: { kind: 'range', start: '2023-11-03', end: '2024-03-22' },
+    // The era's Regionals join it too (formatMeta's FORMAT_MAJORS).
+    source: { kind: 'limitless-online', format: 'STANDARD' },
     minFieldPlayers: 4,
     minMatchupFieldPlayers: 8,
     canon: {
@@ -217,6 +226,8 @@ export interface FormatsIndexEntry {
   decks: number;
   windowStart: string;
   windowEnd: string;
+  /** A closed era's build inputs; the producer rebuilds it only when they change. */
+  fingerprint?: string;
 }
 
 export interface FormatsIndex {

@@ -1,8 +1,9 @@
 import test from 'node:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 import { formatReportScope, runFormatMetas } from '../../.github/scripts/lib/formatMeta';
+import { parseMajorDecklists } from '../../.github/scripts/lib/limitlessMajors';
 import type { OnlineMetaOptions, OnlineMetaStore } from '../../.github/scripts/lib/onlineMeta';
 import { FORMAT_SCOPES, type FormatScope, type FormatsIndex } from '../../shared/formats/registry';
 import { releaseGroups, windowDays } from '../../shared/formats/window';
@@ -121,6 +122,13 @@ function runOptions(store: OnlineMetaStore, fetchJson: OnlineMetaOptions['fetchJ
 test('a days window is its length; an all-time window counts back to its start', () => {
   assert.equal(windowDays({ kind: 'days', days: 60 }, NOW), 60);
   assert.equal(windowDays({ kind: 'all', since: '2026-10-01' }, NOW), 26);
+});
+
+test('a range window runs to the day before its end, whatever the clock', () => {
+  assert.equal(windowDays({ kind: 'range', start: '2023-11-03', end: '2024-03-22' }, NOW), 140);
+  const scope = formatReportScope(EFG, NOW);
+  assert.equal(scope.windowEnd?.toISOString(), '2024-03-22T00:00:00.000Z');
+  assert.deepEqual(scope.fetch.query, { format: 'STANDARD' });
 });
 
 test('a sets window opens at the release of the oldest of the newest release groups', () => {
@@ -427,4 +435,113 @@ test("a format's trends name cards by its own prints, as its card reports do", a
   const trends = parseArchetypeTrends(bucket.objects.get(`${folder}/trends.json`))!;
   const candy = weeklyChanges(trends, []).rows.find(row => row.name === 'Rare Candy');
   assert.deepEqual([candy?.set, candy?.number, candy?.delta], ['SS', '088', 100]);
+});
+
+const EFG = FORMAT_SCOPES.find(format => format.id === 'efg') as FormatScope;
+
+/** Limitless Play in the EFG era: one event before rotation, one after, counting every request. */
+function efgLimitless({ failStandings = '' } = {}) {
+  const requests: string[] = [];
+  const charizard = { pokemon: [{ name: 'Charizard ex', count: 3, set: 'OBF', number: '125' }] };
+  const walkingWake = { pokemon: [{ name: 'Walking Wake ex', count: 3, set: 'TEF', number: '50' }] };
+  const events = [
+    { id: 'late-night', name: 'Late Night 170', date: '2024-02-20T23:00:00.000Z', decklist: charizard },
+    { id: 'ditto-forces', name: 'Ditto Forces #1', date: '2024-03-21T22:30:00.000Z', decklist: walkingWake }
+  ];
+  const fetchJson: OnlineMetaOptions['fetchJson'] = async (path, options) => {
+    requests.push(path);
+    if (path === '/tournaments') {
+      const query = options?.searchParams as Record<string, unknown>;
+      return query.page === 1 ? events.map(({ id, name, date }) => ({ id, name, date, players: 8 })) : [];
+    }
+    if (path === '/games/PTCG/decks' || path.endsWith('/pairings')) {
+      return [];
+    }
+    if (path.endsWith('/details')) {
+      return { decklists: true, isOnline: true, format: 'STANDARD', organizer: { name: 'Organizer', id: 1 } };
+    }
+    if (failStandings && path.includes(failStandings)) {
+      throw new Error('Limitless is down');
+    }
+    const event = events.find(({ id }) => path.includes(id))!;
+    const deck = { id: 'charizard', name: 'Charizard', icons: ['charizard'] };
+    return Array.from({ length: 8 }, (_, index) => player(index + 1, deck, event.decklist));
+  };
+  return { fetchJson, requests };
+}
+
+test('EFG leaves out post-rotation events, adds its Regionals, and is built only once', async () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const pages: string[] = [];
+  const fetchPageText = async (url: string) => {
+    pages.push(url);
+    return page;
+  };
+  const bucket = memoryStore();
+  const first = efgLimitless();
+  const index = await runFormatMetas({ ...runOptions(bucket.store, first.fetchJson, [EFG]), fetchPageText });
+
+  const meta = bucket.objects.get('reports/Formats/efg/meta.json') as {
+    windowStart: string;
+    windowEnd: string;
+    deckTotal: number;
+    tournaments: Array<{ id: string; players: number }>;
+  };
+  // Every Regional is served the San Antonio page: two lists from a field of 1,985.
+  assert.deepEqual(meta.tournaments[0], { ...meta.tournaments[0], id: 'late-night', players: 8 });
+  assert.deepEqual(meta.tournaments[1], { ...meta.tournaments[1], id: 'limitless-391', players: 1985 });
+  assert.equal(meta.tournaments.length, 14);
+  assert.equal(meta.deckTotal, 8 + 13 * 2);
+  assert.deepEqual([meta.windowStart, meta.windowEnd], ['2023-11-03T00:00:00.000Z', '2024-03-22T00:00:00.000Z']);
+  assert.equal(pages.length, 13);
+  assert.equal(pages[0], 'https://limitlesstcg.com/tournaments/391/decklists');
+  assert.ok(index.formats[0].fingerprint);
+
+  const second = efgLimitless();
+  const again = await runFormatMetas({ ...runOptions(bucket.store, second.fetchJson, [EFG]), fetchPageText });
+  assert.deepEqual(second.requests, []);
+  assert.equal(pages.length, 13);
+  assert.deepEqual(again.formats, index.formats);
+});
+
+test('a parsed Regional keeps each list with its finish, player and archetype', () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const event = parseMajorDecklists(page, 393);
+  assert.deepEqual(
+    [event.id, event.name, event.date, event.players],
+    ['limitless-393', 'Regional San Antonio, TX', '2023-12-16', 1985]
+  );
+  assert.deepEqual(
+    event.lists.map(list => [list.placement, list.player, list.archetype]),
+    [
+      [1, 'Azul Garcia Griego', 'Charizard Pidgeot'],
+      [2, 'Grant Hays', 'Giratina LZ Box']
+    ]
+  );
+  for (const list of event.lists) {
+    assert.equal(
+      list.list.cards.reduce((total, card) => total + card.count, 0),
+      60
+    );
+  }
+});
+
+test('EFG built while Limitless failed is published but built again next run', async () => {
+  const fixture = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const fetchPageText = async () => fixture;
+  const bucket = memoryStore();
+  const flaky = efgLimitless({ failStandings: 'ditto-forces' });
+  const index = await runFormatMetas({ ...runOptions(bucket.store, flaky.fetchJson, [EFG]), fetchPageText });
+  assert.equal(index.formats[0].fingerprint, undefined);
+
+  const healthy = efgLimitless();
+  const again = await runFormatMetas({ ...runOptions(bucket.store, healthy.fetchJson, [EFG]), fetchPageText });
+  assert.ok(healthy.requests.length > 0);
+  assert.ok(again.formats[0].fingerprint);
+});
+
+test('a Regional page with an unreadable list is refused, and a field may carry a comma', () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  assert.equal(parseMajorDecklists(page.replace('1985', '1,985'), 393).players, 1985);
+  assert.throws(() => parseMajorDecklists(page.replace('1st Azul', 'Azul'), 393), /Unreadable list/);
 });

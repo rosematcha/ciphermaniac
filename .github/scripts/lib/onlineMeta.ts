@@ -40,6 +40,7 @@ import {
   utcDayWindow
 } from '../../../shared/onlineMeta/index.js';
 import type {
+  CardEntry,
   DiagnosticsCollector,
   FetchTournamentsOptions,
   GatheredDeck,
@@ -70,7 +71,9 @@ export interface ReportScope {
   /** `meta.json`'s `name`. */
   name: string;
   windowDays: number;
-  fetch: Pick<FetchTournamentsOptions, 'formats' | 'query' | 'nameIncludes'>;
+  /** When the window closes. Default: the run's clock, a rolling window. */
+  windowEnd?: Date;
+  fetch: Pick<FetchTournamentsOptions, 'formats' | 'query' | 'nameIncludes' | 'pageSize' | 'maxPages'>;
   minFieldPlayers: number;
   minMatchupFieldPlayers: number;
   /**
@@ -86,6 +89,17 @@ export interface ReportScope {
    * window, and its events carry no pairings, so the report has no matchups.
    */
   gather?: (cardTypesDb: CardTypesDatabase | null) => Promise<GatheredSource>;
+  /**
+   * A card the format never had. An event where any list plays one ran under
+   * the next format (a post-rotation event filed under the old one), so the
+   * whole event is left out.
+   */
+  offFormat?: (card: CardEntry) => boolean;
+  /**
+   * Decks from events off Limitless Play that join the Play events, such as a
+   * closed era's Regionals. They carry no pairings, so they add no matchups.
+   */
+  supplement?: (cardTypesDb: CardTypesDatabase | null) => Promise<DeckPopulation>;
   /** Name a deck by hand-maintained rules; null keeps the archetype Limitless gave it. */
   classify?: (deck: GatheredDeck) => string | null;
   /** The format's own print choice; Standard leaves this unset and keeps the global canonical. */
@@ -94,10 +108,14 @@ export interface ReportScope {
   archetypePages?: ArchetypePages;
 }
 
-/** What a non-Play source gathered, and the days it covered (ISO, end exclusive). */
-export interface GatheredSource {
+/** A report's events and the decks they contributed. */
+export interface DeckPopulation {
   tournaments: OnlineTournamentSummary[];
   decks: GatheredDeck[];
+}
+
+/** What a non-Play source gathered, and the days it covered (ISO, end exclusive). */
+export interface GatheredSource extends DeckPopulation {
   windowStart: string;
   windowEnd: string;
   /** Sprite icons by archetype name, for names the source gave its decks. */
@@ -322,9 +340,10 @@ async function gatherWindow(
   if (scope.gather) {
     return gatherFromSource(run, scope.gather, cardTypesDb);
   }
-  const reportWindow = utcDayWindow(now, scope.windowDays);
+  const end = scope.windowEnd ?? now;
+  const reportWindow = utcDayWindow(end, scope.windowDays);
   const fetchWindowDays = run.cleanRefresh ? Math.max(scope.windowDays, CACHE_REFRESH_LOOKBACK_DAYS) : scope.windowDays;
-  const fetchWindow = utcDayWindow(now, fetchWindowDays);
+  const fetchWindow = utcDayWindow(end, fetchWindowDays);
   const diagnostics: DiagnosticsCollector = {};
 
   run.log(`[online-meta] Gathering tournaments ${fetchWindow.start.toISOString()} .. ${fetchWindow.end.toISOString()}`);
@@ -375,7 +394,43 @@ async function gatherWindow(
     throw new Error('No decklists remained after report-window filtering');
   }
 
-  return { tournaments, decks, diagnostics, fetchWindowDays };
+  const population = await withSupplement(run, withoutOffFormatEvents(run, { tournaments, decks }), cardTypesDb);
+  return { ...population, diagnostics, fetchWindowDays };
+}
+
+/** Leave out every event where a list plays a card the format never had. */
+function withoutOffFormatEvents(run: Run, population: DeckPopulation): DeckPopulation {
+  const { offFormat } = run.scope;
+  if (!offFormat) {
+    return population;
+  }
+  const dropped = new Set(population.decks.filter(deck => deck.cards.some(offFormat)).map(deck => deck.tournamentId));
+  run.log(`[online-meta] Left out ${dropped.size} event(s) whose lists play off-format cards`);
+  return {
+    tournaments: population.tournaments.filter(tournament => !dropped.has(tournament.id)),
+    decks: population.decks.filter(deck => !dropped.has(deck.tournamentId))
+  };
+}
+
+/** Add the scope's events from off Limitless Play, in date order with the rest. */
+async function withSupplement(
+  run: Run,
+  population: DeckPopulation,
+  cardTypesDb: CardTypesDatabase | null
+): Promise<DeckPopulation> {
+  if (!run.scope.supplement) {
+    return population;
+  }
+  const extra = await run.scope.supplement(cardTypesDb);
+  return {
+    tournaments: [...population.tournaments, ...extra.tournaments].sort(
+      (first, second) => Date.parse(second.date) - Date.parse(first.date)
+    ),
+    decks: [
+      ...population.decks,
+      ...extra.decks.map(deck => reclassify({ ...deck, id: deck.id.slice(0, DECK_ID_LENGTH) }, run.scope))
+    ]
+  };
 }
 
 function buildMeta(
@@ -384,7 +439,7 @@ function buildMeta(
   archetypes: { minDecks: number; pairingsFailures: PairingsFailure[] }
 ): Record<string, unknown> {
   const { now, scope } = run;
-  const reportWindow = utcDayWindow(now, scope.windowDays);
+  const reportWindow = utcDayWindow(scope.windowEnd ?? now, scope.windowDays);
   const { diagnostics } = window;
   const fields = diagnostics.tournamentFields || {};
   const span = window.span ?? { start: reportWindow.start.toISOString(), end: reportWindow.end.toISOString() };

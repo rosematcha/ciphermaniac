@@ -8,7 +8,7 @@ import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { getArchetypeIconMap, resolveArchetypeIcons } from '../../lib/data';
 import { ONLINE } from '../../lib/data/paths';
-import type { ListRecord } from '../../lib/data/lists';
+import { isPlayEventId, type ListRecord } from '../../lib/data/lists';
 import { buildCanonicalCardId } from '../../../shared/deckCardId';
 import type { SynonymDatabase } from '../../../shared/data/cardIdentity.js';
 import { ordinal, shortDate } from '../../lib/format';
@@ -359,7 +359,7 @@ function ListFooter(props: { record: ListRecord; archetype: { name: string; labe
     <div class='pi-list-foot'>
       <CopyDeckButton cards={props.record.cards} />
       <A href={`/archetypes/${encodeURIComponent(props.archetype.name)}`}>{props.archetype.label} →</A>
-      <Show when={isLimitlessPlayScope(props.tournament, ONLINE) && props.record.event}>
+      <Show when={isLimitlessPlayScope(props.tournament, ONLINE) && isPlayEventId(props.record.event?.id ?? '')}>
         <a
           href={`https://play.limitlesstcg.com/tournament/${props.record.event!.id}/standings`}
           target='_blank'

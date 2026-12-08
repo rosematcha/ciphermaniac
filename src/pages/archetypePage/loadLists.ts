@@ -7,7 +7,7 @@
  */
 import { formatIdFromKey, isLimitlessPlayScope } from '../../../shared/formats/registry';
 import { fetchTournamentsList } from '../../lib/data/reports';
-import { decodeListIndex, fetchListIndex } from '../../lib/data/lists';
+import { decodeListIndex, fetchListIndex, isPlayEventId } from '../../lib/data/lists';
 import { ONLINE } from '../../lib/data/paths';
 import { getSynonymDatabase } from '../../utils/cardSynonyms';
 import { classifyTournament } from '../../../shared/data/tournamentKeys';
@@ -69,7 +69,8 @@ export async function fetchArchetypeLists(tournament: string, names: readonly st
     return decodeListIndex(payload, db, label => wanted.has(normalizeArchetypeName(label))).map(record => ({
       key: `${i}:${record.id}`,
       record,
-      venue: source.venue
+      // A Play-sourced format's events from off Play (EFG's Regionals) were played in person.
+      venue: source.venue === 'online' && record.event && !isPlayEventId(record.event.id) ? 'live' : source.venue
     }));
   });
 }

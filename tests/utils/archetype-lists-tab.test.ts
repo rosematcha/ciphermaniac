@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { decodeListIndex, type ListCard, type ListRecord } from '../../src/lib/data/lists.ts';
+import { decodeListIndex, isPlayEventId, type ListCard, type ListRecord } from '../../src/lib/data/lists.ts';
 import { EMPTY_DATABASE, type SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import type { ListIndexPayload } from '../../shared/data/reports/listIndex.ts';
 import {
@@ -257,4 +257,9 @@ test('marked lines cover every printing of an odd slot and only the picked ident
   const odd = [{ card: { ...a, count: 4 }, share: 5 }];
   assert.deepEqual([...markedCards(record, odd, new Set())], [a, b]);
   assert.deepEqual([...markedCards(record, [], new Set(['pikachu-b']))], [sameName]);
+});
+
+test("only Limitless Play's event ids count as Play events, not a format's Regionals", () => {
+  assert.equal(isPlayEventId('6b14867d7af758ea4ced12db'), true);
+  assert.equal(isPlayEventId('limitless-393'), false);
 });

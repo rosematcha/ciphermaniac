@@ -15,7 +15,9 @@ import {
   type FormatsIndex,
   type FormatsIndexEntry
 } from '../../../shared/formats/registry';
-import { windowDays } from '../../../shared/formats/window';
+import { windowDays, windowEnd } from '../../../shared/formats/window';
+import { SET_CATALOG } from '../../../shared/data/canonicalPrint';
+import type { CardEntry } from '../../../shared/onlineMeta/types';
 import {
   type ArchetypeRule,
   matchArchetypeRule,
@@ -29,6 +31,8 @@ import { fetchEternalBanlist } from './eternalBanlist';
 import { cityLeagueWindow, createPoliteFetcher, gatherCityLeagues } from './cityLeagues/index';
 import { loadCityLeagueRules, nameCityLeagueDecks } from './cityLeagues/archetypes';
 import { type OnlineMetaOptions, type ReportScope, runOnlineMeta } from './onlineMeta';
+import { gatherMajors } from './limitlessMajors';
+import { inputFingerprint } from './build/provenance';
 
 export interface FormatMetaOptions extends Omit<OnlineMetaOptions, 'scope' | 'exclusions' | 'thumbnails'> {
   formats?: readonly FormatScope[];
@@ -95,16 +99,59 @@ const FORMAT_ICONS: Record<string, Record<string, string[]>> = {
  */
 const CITY_LEAGUE_FETCH_BUDGET = 600;
 
+/**
+ * Paging for a closed era, which Limitless lists years deep behind newer
+ * events: about 19 pages of 500 reached 2023-11 in 2026-12. Paging stops at
+ * the era's start, so the cap is far past where a working API ends; it only
+ * bounds one that repeats pages.
+ */
+const CLOSED_ERA_PAGING = { pageSize: 500, maxPages: 1000 };
+
+/**
+ * limitlesstcg.com tournaments whose posted lists join a format, adding decks
+ * but no report of their own. EFG: its era's Regionals, LAIC São Paulo and
+ * Special Event Utrecht.
+ */
+const FORMAT_MAJORS: Record<string, readonly number[]> = {
+  efg: [391, 392, 393, 394, 395, 396, 397, 398, 399, 404, 407, 408, 418]
+};
+
+/**
+ * Bump to rebuild every closed era after a change to how reports are built.
+ * Its own definition changing rebuilds one era without this.
+ */
+const CLOSED_ERA_BUILD = 1;
+
 /** The Limitless Play query for a Play-sourced format; empty for any other source. */
-function playFetch(source: FormatScope['source']): ReportScope['fetch'] {
+function playFetch(format: FormatScope): ReportScope['fetch'] {
+  const { source } = format;
   if (source.kind !== 'limitless-online') {
     return {};
   }
   return {
     formats: [source.format],
     query: { format: source.format, ...(source.organizerId ? { organizerId: source.organizerId } : {}) },
-    ...(source.nameIncludes ? { nameIncludes: source.nameIncludes } : {})
+    ...(source.nameIncludes ? { nameIncludes: source.nameIncludes } : {}),
+    ...(format.window.kind === 'range' ? CLOSED_ERA_PAGING : {})
   };
+}
+
+/**
+ * The sets a closed era never had: those that went legal after its newest.
+ * An event playing one ran after rotation. Empty for any other format.
+ */
+function laterSets(format: FormatScope): string[] {
+  const sets = format.canon?.sets;
+  if (format.window.kind !== 'range' || typeof sets !== 'object' || !sets.newest) {
+    return [];
+  }
+  const limit = SET_CATALOG.find(entry => entry.code === sets.newest)?.legalFrom ?? '';
+  return SET_CATALOG.filter(entry => (entry.legalFrom ?? '') > limit).map(entry => entry.code);
+}
+
+function closedEraFilter(format: FormatScope): Pick<ReportScope, 'offFormat'> {
+  const later = new Set(laterSets(format));
+  return later.size ? { offFormat: (card: CardEntry) => later.has(card.set ?? '') } : {};
 }
 
 /** The City League source for a run, reading through the run's store. */
@@ -140,15 +187,17 @@ export function formatReportScope(
   format: FormatScope,
   now: Date,
   icons: Record<string, string[]> = {},
-  gather?: ReportScope['gather']
+  sources: Pick<ReportScope, 'gather' | 'supplement'> = {}
 ): ReportScope {
   const rules = FORMAT_RULES[format.id] ?? [];
   return {
     folder: formatFolder(format.id).replace(/^reports\//, ''),
     name: format.label,
     windowDays: windowDays(format.window, now),
-    fetch: playFetch(format.source),
-    ...(gather ? { gather } : {}),
+    windowEnd: windowEnd(format.window, now),
+    fetch: playFetch(format),
+    ...sources,
+    ...closedEraFilter(format),
     minFieldPlayers: format.minFieldPlayers,
     minMatchupFieldPlayers: format.minMatchupFieldPlayers,
     ...(FORMAT_BANLISTS[format.id] ? { keep: [BANLIST_FILE] } : {}),
@@ -171,7 +220,26 @@ function indexEntry(format: FormatScope, meta: Record<string, unknown>): Formats
   };
 }
 
-type FormatOutcome = { entry: FormatsIndexEntry } | { failure: { id: string; message: string } };
+type FormatOutcome = { entry: FormatsIndexEntry; complete: boolean } | { failure: { id: string; message: string } };
+
+/** Whether every event the run asked Limitless for answered. */
+function fetchedEverything(meta: Record<string, unknown>): boolean {
+  const skipped = (meta.skipped ?? {}) as Record<string, unknown[]>;
+  return ['standingsFailures', 'detailsFailures', 'pairingsFailures'].every(key => !skipped[key]?.length);
+}
+
+/** A format's decks from outside Limitless Play: City Leagues, or a closed era's majors. */
+function formatSources(format: FormatScope, options: FormatMetaOptions): Pick<ReportScope, 'gather' | 'supplement'> {
+  if (format.source.kind === 'limitless-jp') {
+    return { gather: cityLeagueGather(format, options) };
+  }
+  const majors = FORMAT_MAJORS[format.id];
+  if (!majors) {
+    return {};
+  }
+  const fetchText = options.fetchPageText ?? createPoliteFetcher().fetchText;
+  return { supplement: cardTypesDb => gatherMajors(majors, fetchText, cardTypesDb) };
+}
 
 /** Build one format's report; a failure is caught and reported rather than thrown. */
 async function runFormat(format: FormatScope, options: FormatMetaOptions): Promise<FormatOutcome> {
@@ -181,14 +249,9 @@ async function runFormat(format: FormatScope, options: FormatMetaOptions): Promi
       ...shared,
       exclusions: {},
       thumbnails: { ...ruleThumbnails(FORMAT_RULES[format.id] ?? []), ...thumbnails[format.id] },
-      scope: formatReportScope(
-        format,
-        shared.now,
-        icons[format.id],
-        format.source.kind === 'limitless-jp' ? cityLeagueGather(format, options) : undefined
-      )
+      scope: formatReportScope(format, shared.now, icons[format.id], formatSources(format, options))
     });
-    return { entry: indexEntry(format, meta) };
+    return { entry: indexEntry(format, meta), complete: fetchedEverything(meta) };
   } catch (error) {
     return { failure: { id: format.id, message: (error as Error)?.message || String(error) } };
   }
@@ -213,6 +276,48 @@ async function publishBanlist(format: FormatScope, options: FormatMetaOptions): 
 }
 
 /**
+ * What a closed era's report is built from, or null for a rolling format. A
+ * closed era's events never change, so it is rebuilt only when this does.
+ */
+function closedEraFingerprint(format: FormatScope, options: FormatMetaOptions): string | null {
+  if (format.window.kind !== 'range') {
+    return null;
+  }
+  const thumbnails = (options.thumbnails ?? FORMAT_THUMBNAILS)[format.id] ?? null;
+  return inputFingerprint({
+    build: CLOSED_ERA_BUILD,
+    format,
+    majors: FORMAT_MAJORS[format.id] ?? null,
+    laterSets: laterSets(format),
+    thumbnails,
+    icons: options.icons?.[format.id] ?? null
+  });
+}
+
+/**
+ * One format's index entry: a closed era's previous entry while its inputs
+ * are unchanged, else a fresh build, else (on failure) the previous entry.
+ */
+async function formatEntry(
+  format: FormatScope,
+  options: FormatMetaOptions,
+  kept: FormatsIndexEntry | undefined
+): Promise<{ entry?: FormatsIndexEntry; failure?: { id: string; message: string } }> {
+  const fingerprint = closedEraFingerprint(format, options);
+  if (fingerprint && kept?.fingerprint === fingerprint) {
+    return { entry: kept };
+  }
+  const outcome = await runFormat(format, options);
+  await publishBanlist(format, options);
+  if (!('entry' in outcome)) {
+    return { entry: kept, failure: outcome.failure };
+  }
+  // A closed era built while some requests failed is published but not
+  // fingerprinted, so the next run builds it again.
+  return { entry: fingerprint && outcome.complete ? { ...outcome.entry, fingerprint } : outcome.entry };
+}
+
+/**
  * Build every format, then write the index. Resolves with the index written.
  * @param options - Store, Limitless client, clock, and per-format overrides
  */
@@ -226,17 +331,17 @@ export async function runFormatMetas(options: FormatMetaOptions): Promise<Format
   const failed: NonNullable<FormatsIndex['failed']> = [];
 
   for (const format of formats) {
-    const outcome = await runFormat(format, options);
-    await publishBanlist(format, options);
-    if ('entry' in outcome) {
-      entries.push(outcome.entry);
-      continue;
+    const result = await formatEntry(
+      format,
+      options,
+      previous?.formats.find(entry => entry.id === format.id)
+    );
+    if (result.failure) {
+      warn(`[format-meta] ${format.id} failed; keeping its previous report: ${result.failure.message}`);
+      failed.push(result.failure);
     }
-    warn(`[format-meta] ${format.id} failed; keeping its previous report: ${outcome.failure.message}`);
-    failed.push(outcome.failure);
-    const kept = previous?.formats.find(entry => entry.id === format.id);
-    if (kept) {
-      entries.push(kept);
+    if (result.entry) {
+      entries.push(result.entry);
     }
   }
 

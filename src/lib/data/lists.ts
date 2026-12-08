@@ -16,6 +16,14 @@ import type { ListIndexPayload } from '../../../shared/data/reports/listIndex';
 
 const { fetchJsonOptional } = dataClient;
 
+/**
+ * Whether an event id is Limitless Play's. A Play-sourced format can also
+ * carry events from limitlesstcg.com (EFG's Regionals), which have no Play page.
+ */
+export function isPlayEventId(id: string): boolean {
+  return /^[0-9a-f]{24}$/.test(id);
+}
+
 export function fetchListIndex(tournament: string): Promise<ListIndexPayload | null> {
   return fetchJsonOptional<ListIndexPayload>(`${tournamentPath(tournament)}/lists.json`);
 }
