@@ -6,6 +6,8 @@ import type { CopyRow } from './playedInModel';
 
 interface CopyStripProps {
   rows: CopyRow[];
+  /** The rows the bar draws, when it leaves some out; the key keeps every row. */
+  bar?: CopyRow[];
   /** Decks in scope; every share is over these. */
   total: number;
   /** The picked count, while the key filters the lists below. */
@@ -34,7 +36,7 @@ export function CopyStrip(props: CopyStripProps) {
       classList={{ 'is-compact': props.compact, 'has-pick': props.picked !== null && props.picked !== undefined }}
     >
       <div class='cs-bar' aria-hidden='true'>
-        <For each={props.rows}>
+        <For each={props.bar ?? props.rows}>
           {row => (
             <span
               class={`cs-seg ${shade(row.copies)}`}

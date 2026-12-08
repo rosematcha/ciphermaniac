@@ -51,7 +51,7 @@ import { tcgplayerAffiliateUrl } from '../utils/tcgplayer';
 import { decodeListIndex, fetchListIndex } from '../lib/data/lists';
 import { PlayedIn } from './cardPage/PlayedIn';
 import { pinReachable } from '../lib/stickyRail';
-import { type CardList, copyRows, listsForCard, singleEvent } from './cardPage/playedInModel';
+import { barRows, type CardList, copyRows, listsForCard, singleEvent } from './cardPage/playedInModel';
 import { CopyStrip } from './cardPage/CopyStrip';
 
 const CONVERSION_INTRO = 'Share of the Day 1 decks playing this card that advanced to Day 2.';
@@ -406,6 +406,7 @@ function CardPageBody(props: {
   // A count picked in Copies per deck re-ranks Played in by lists at that count,
   // which needs the list index.
   const [copies, setCopies] = createSignal<number | null>(null);
+  const copyCounts = () => copyRows(props.card, true);
   const pickCopies = (count: number) => {
     setCopies(c => (c === count ? null : count));
     props.onWantLists();
@@ -546,7 +547,8 @@ function CardPageBody(props: {
             <div class='card-section'>
               <h3>Copies per deck</h3>
               <CopyStrip
-                rows={copyRows(props.card, true)}
+                rows={copyCounts()}
+                bar={barRows(copyCounts(), props.card.total)}
                 total={props.card.total}
                 picked={copies()}
                 onPick={pickCopies}

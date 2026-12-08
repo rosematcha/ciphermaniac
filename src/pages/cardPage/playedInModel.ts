@@ -81,6 +81,14 @@ export function copyRows(item: Pick<CardItem, 'dist' | 'found' | 'total'>, withZ
   return withZero && skipped > 0 ? [{ copies: 0, decks: skipped }, ...rows] : rows;
 }
 
+/** Over this share of decks, 0× would swamp the bar, so the bar shows only the decks that run the card. */
+const ZERO_BAR_CAP = 30;
+
+/** The rows a bar draws: all of them, unless 0× is over the cap. */
+export function barRows(rows: CopyRow[], total: number): CopyRow[] {
+  return rows.filter(row => row.copies > 0 || 100 * row.decks <= ZERO_BAR_CAP * total);
+}
+
 export function inFinish(record: ListRecord, finish: string): boolean {
   return finish === 'all' || record.tags.has(finish);
 }

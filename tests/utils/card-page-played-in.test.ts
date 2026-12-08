@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import { decodeListIndex, type ListRecord } from '../../src/lib/data/lists.ts';
 import {
+  barRows,
   buildPlayedInGroups,
   compareFinish,
   copyRows,
@@ -256,4 +257,13 @@ test('a single-event report is detected so rows can drop the event column', () =
   const missing = { ...all[0], event: null };
   assert.equal(singleEvent([missing, missing]), true);
   assert.equal(singleEvent([missing, all[0]]), false);
+});
+
+test('barRows drops 0x from the bar only when over 30% of decks skip the card', () => {
+  const rows = [
+    { copies: 0, decks: 31 },
+    { copies: 1, decks: 69 }
+  ];
+  assert.deepEqual(barRows(rows, 100), [{ copies: 1, decks: 69 }]);
+  assert.deepEqual(barRows(rows, 104), rows);
 });
