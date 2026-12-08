@@ -27,6 +27,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 10px 16px;
+  container-type: inline-size;
 }
 .au-row {
   border-bottom: 1px solid var(--rule);
@@ -552,16 +553,26 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 760px) {
+/* A narrow column gives up the list count, then the modal share, before the
+   archetype name. Keyed to the block, not the viewport: the tablet two-column
+   layout is as tight as a phone. */
+@container (max-width: 440px) {
+  .au-head.pi-arch {
+    grid-template-columns: 18px minmax(0, 1fr) 44px 92px;
+  }
+  .au-head.pi-arch .pi-count {
+    display: none;
+  }
+}
+@container (max-width: 344px) {
   .au-head.pi-arch {
     grid-template-columns: 14px minmax(0, 1fr) 40px 40px;
   }
   .au-head.pi-arch .au-modal-share {
     display: none;
   }
-  .au-head.pi-arch .pi-count {
-    display: none;
-  }
+}
+@media (max-width: 760px) {
   .pi-lists {
     margin-left: 14px;
   }
