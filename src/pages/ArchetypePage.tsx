@@ -454,7 +454,6 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
                       <CardList
                         title={section.title}
                         items={section.items}
-                        viewMode='grid'
                         emptyMessage='No cards in this report.'
                         cutPct={CUT_PCT}
                       />

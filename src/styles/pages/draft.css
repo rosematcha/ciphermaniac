@@ -415,7 +415,7 @@
 .dr-art.is-tile {
   background: var(--surface-2);
 }
-/* CardCropTile's Pokémon frames (archetype-tiers.css), copied so the page loads no stylesheet of
+/* The art crops' Pokémon frames (archetype-tiers.css), copied so the page loads no stylesheet of
    theirs: a pick keeps only its card's name, so it takes one of these two (cropFrame). */
 .dr-art .card-crop-art {
   position: relative;

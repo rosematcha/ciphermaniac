@@ -1,7 +1,7 @@
 import type { CardItem } from '../types';
 
 /**
- * Which part of the card a compact tile frames: the illustration window,
+ * Which part of the card an art crop frames: the illustration window,
  * measured per card type on SV and Mega era prints. A basic energy frames its
  * type symbol. Each frame's crop lives in archetype-tiers.css.
  */
