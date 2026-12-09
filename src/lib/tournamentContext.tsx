@@ -11,7 +11,7 @@ import {
 } from 'solid-js';
 import { ONLINE_META_NAME } from './constants';
 import { fetchScopeKeys } from './data/reports';
-import { isScopeAwarePath, resolveInitialScope, scopeParam, writeScopeParam } from './scopeUrl';
+import { isScopeAwarePath, rememberedScope, resolveInitialScope, scopeParam, writeScopeParam } from './scopeUrl';
 
 interface TournamentContextValue {
   /** Currently-selected tournament key (e.g. `"Online - Last 14 Days"`). */
@@ -23,17 +23,28 @@ interface TournamentContextValue {
 const TournamentContext = createContext<TournamentContextValue>();
 
 const STORAGE_KEY = 'cm:tournament';
+/** When the site was last used, so a scope chosen long ago doesn't greet a new visit. */
+const SEEN_KEY = 'cm:lastSeen';
 
 function readStored(): string | null {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    return v && v.length > 0 ? v : null;
+    return rememberedScope(v && v.length > 0 ? v : null, Number(localStorage.getItem(SEEN_KEY)), Date.now());
   } catch {
     return null;
   }
 }
 
+function markSeen(): void {
+  try {
+    localStorage.setItem(SEEN_KEY, String(Date.now()));
+  } catch {
+    /* localStorage unavailable */
+  }
+}
+
 function persist(key: string): void {
+  markSeen();
   try {
     localStorage.setItem(STORAGE_KEY, key);
   } catch {
@@ -88,6 +99,8 @@ export const TournamentProvider: ParentComponent = props => {
     if (!keys) {
       return;
     }
+    // Every navigation counts as use; it reruns this effect through location.
+    markSeen();
     const params = new URLSearchParams(location.search);
     const legacyTour = location.pathname.startsWith('/archetypes/') ? params.get('tour')?.trim() : undefined;
     if (legacyTour) {

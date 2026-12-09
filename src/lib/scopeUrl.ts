@@ -5,6 +5,17 @@ export interface InitialScope {
   removeInvalidParam: boolean;
 }
 
+/** A remembered scope lapses after this long away; the visit then opens on the online meta. */
+export const STORED_SCOPE_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * The remembered scope, if the last visit was recent enough to keep it. A
+ * missing or unreadable visit time counts as long ago.
+ */
+export function rememberedScope(stored: string | null, lastSeenMs: number, nowMs: number): string | null {
+  return lastSeenMs > 0 && nowMs - lastSeenMs <= STORED_SCOPE_TTL_MS ? stored : null;
+}
+
 export function resolveInitialScope(
   urlSlug: string | undefined,
   storedKey: string | null,

@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ONLINE_META_NAME, scopeSlug } from '../../shared/data/tournamentKeys.ts';
-import { isScopeAwarePath, resolveInitialScope, scopeParam, writeScopeParam } from '../../src/lib/scopeUrl.ts';
+import {
+  isScopeAwarePath,
+  rememberedScope,
+  resolveInitialScope,
+  scopeParam,
+  STORED_SCOPE_TTL_MS,
+  writeScopeParam
+} from '../../src/lib/scopeUrl.ts';
 
 const EVENT = '2026-05-08, Regional Championship Los Angeles';
 const STORED = '2026-06-20, North America International Championship';
@@ -25,6 +32,15 @@ test('the initial scope is the URL, then storage, then online, dropping an unres
   for (const [name, param, stored, key, removeInvalidParam] of cases) {
     assert.deepEqual(resolveInitialScope(param, stored, KEYS), { key, removeInvalidParam }, name);
   }
+});
+
+test('a remembered scope lapses two hours after the last visit', () => {
+  const now = Date.UTC(2026, 11, 9, 12);
+  assert.equal(rememberedScope(STORED, now - 60_000, now), STORED, 'a minute away keeps it');
+  assert.equal(rememberedScope(STORED, now - STORED_SCOPE_TTL_MS, now), STORED, 'exactly two hours keeps it');
+  assert.equal(rememberedScope(STORED, now - STORED_SCOPE_TTL_MS - 1, now), null, 'longer drops it');
+  assert.equal(rememberedScope(STORED, 0, now), null, 'no recorded visit drops it');
+  assert.equal(rememberedScope(STORED, Number.NaN, now), null, 'an unreadable visit time drops it');
 });
 
 test('scope-aware routes include their detail pages but exclude independent tools', () => {
