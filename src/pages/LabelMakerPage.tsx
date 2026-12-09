@@ -5,6 +5,8 @@ import { defaultConfig, type LabelConfig } from '../lib/labelmaker/types';
 import { renderLabel } from '../lib/labelmaker/renderLabel';
 import { type LabelDims } from '../lib/labelmaker/printers';
 import { buildPdf, rgbaToRgb } from '../lib/labelmaker/pdf';
+import { type Contact } from '../lib/labelmaker/contact';
+import { renderReturnLabel } from '../lib/labelmaker/returnLabel';
 import {
   buildPrintDocument,
   loadQueue,
@@ -15,17 +17,35 @@ import {
 } from '../lib/labelmaker/queue';
 import { LayoutGroup, PokemonGroup, TextGroup } from './labelMaker/DesignControls';
 import { createOutputState, OutputControls } from './labelMaker/OutputControls';
+import { ContactGroup, createContactState } from './labelMaker/ContactControls';
 import { QueueRail } from './labelMaker/QueueRail';
 import '../styles/pages/label-maker.css';
 
 type LabelJob = Pick<QueuedLabel, 'config' | 'size'>;
 
 /** Draw a label off-screen at full print resolution. */
-async function renderOffscreen(item: LabelJob) {
-  const dims = resolveDims(item.size);
-  const canvas = document.createElement('canvas');
-  await renderLabel(canvas, item.config, dims);
-  return { canvas, dims };
+/**
+ * Draw labels off-screen at full print resolution, each followed by its return
+ * label when one is going out, at the same size so the pair shares a sheet.
+ */
+async function renderJobs(items: LabelJob[], contact: Contact | null) {
+  const pages = await Promise.all(
+    items.map(async item => {
+      const dims = resolveDims(item.size);
+      const deck = document.createElement('canvas');
+      await renderLabel(deck, item.config, dims);
+      if (!contact) {
+        return [{ canvas: deck, dims }];
+      }
+      const back = document.createElement('canvas');
+      await renderReturnLabel(back, contact, dims);
+      return [
+        { canvas: deck, dims },
+        { canvas: back, dims }
+      ];
+    })
+  );
+  return pages.flat();
 }
 
 function saveFile(href: string, name: string) {
@@ -36,8 +56,8 @@ function saveFile(href: string, name: string) {
 }
 
 /** One PDF page per label, each at the label's physical size. */
-async function savePdf(items: LabelJob[], name: string) {
-  const rendered = await Promise.all(items.map(renderOffscreen));
+async function savePdf(items: LabelJob[], name: string, contact: Contact | null) {
+  const rendered = await renderJobs(items, contact);
   const pages = rendered.map(({ canvas, dims: d }) => {
     const pixels = canvas.getContext('2d')!.getImageData(0, 0, d.wDots, d.hDots);
     return { rgb: rgbaToRgb(pixels.data), w: d.wDots, h: d.hDots, wMm: d.wMm, hMm: d.hMm };
@@ -75,6 +95,7 @@ export function LabelMakerPage() {
   // at which point it's theirs and we stop touching it.
   const [titleEdited, setTitleEdited] = createSignal(false);
   const output = createOutputState();
+  const contact = createContactState();
   const [error, setError] = createSignal<string | null>(null);
   const [queue, setQueue] = createSignal<QueuedLabel[]>([]);
   // Set while the editor is standing in for a queued label rather than a new
@@ -168,12 +189,21 @@ export function LabelMakerPage() {
     win.document.close();
   }
 
-  function print() {
-    const data = snapshotPng();
-    if (data) {
-      openPrintWindow([{ dataUrl: data, dims: dims() }], fileSlug());
-    }
+  /**
+   * Render off-screen, then send the whole batch as one print job. Rendering
+   * here rather than reusing the preview or the row thumbnails keeps the output
+   * at full print resolution and puts each return label right after its label.
+   */
+  function printJobs(items: LabelJob[], title: string) {
+    const back = contact.forPrint();
+    return exporting(async () => {
+      const rendered = await renderJobs(items, back);
+      const jobs = rendered.map(({ canvas, dims: d }) => ({ dataUrl: canvas.toDataURL('image/png'), dims: d }));
+      openPrintWindow(jobs, title);
+    }, 'Could not render the labels. Reload the page and try again.');
   }
+
+  const currentJob = (): LabelJob => ({ config: snapshot(), size: output.spec() });
 
   // ---------- queue ----------
 
@@ -212,29 +242,22 @@ export function LabelMakerPage() {
     }
   }
 
-  /**
-   * Render every queued label off-screen, then send the whole batch as one
-   * print job. Rendering here rather than reusing the row thumbnails keeps the
-   * output at full print resolution regardless of what the thumbnails did.
-   */
   function printQueue() {
     const items = queue();
-    return exporting(async () => {
-      const rendered = await Promise.all(items.map(renderOffscreen));
-      const jobs = rendered.map(({ canvas, dims: d }) => ({ dataUrl: canvas.toDataURL('image/png'), dims: d }));
-      openPrintWindow(jobs, `labels-${String(jobs.length)}`);
-    }, 'Could not render the queued labels. Reload the page and try again.');
+    return printJobs(items, `labels-${String(items.length)}`);
   }
 
   function downloadPdf() {
-    const items = [{ config: snapshot(), size: output.spec() }];
+    const items = [currentJob()];
     const name = fileSlug();
-    return exporting(() => savePdf(items, name), PDF_FAILED);
+    const back = contact.forPrint();
+    return exporting(() => savePdf(items, name, back), PDF_FAILED);
   }
 
   function downloadQueuePdf() {
     const items = queue();
-    return exporting(() => savePdf(items, `labels-${String(items.length)}`), PDF_FAILED);
+    const back = contact.forPrint();
+    return exporting(() => savePdf(items, `labels-${String(items.length)}`, back), PDF_FAILED);
   }
 
   return (
@@ -280,7 +303,12 @@ export function LabelMakerPage() {
                   </Show>
                   {/* Quieter than Add to queue: printing or saving a single label
                 is the exception now that the batch is the main path. */}
-                  <button type='button' class='btn btn-ghost' onClick={print} disabled={isEmpty()}>
+                  <button
+                    type='button'
+                    class='btn btn-ghost'
+                    onClick={() => void printJobs([currentJob()], fileSlug())}
+                    disabled={isEmpty() || busy()}
+                  >
                     Print this one
                   </button>
                   <button type='button' class='btn btn-ghost' onClick={download} disabled={isEmpty()}>
@@ -321,6 +349,7 @@ export function LabelMakerPage() {
               <LayoutGroup config={config} setConfig={setConfig} />
               {/* Printer last on purpose: it's a set-once decision, and putting it
             first made every visitor scroll past it to reach the actual design. */}
+              <ContactGroup state={contact} dims={dims()} />
               <OutputControls output={output} />
             </div>
           </div>

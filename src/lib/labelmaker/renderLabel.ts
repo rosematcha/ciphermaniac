@@ -546,7 +546,7 @@ async function spriteRasters(config: LabelConfig, u: number, color: boolean): Pr
  * missing entry here shows up as one row of the label in the wrong typeface.
  * Cheap to over-request: these resolve instantly once cached.
  */
-async function loadFonts() {
+export async function loadFonts() {
   await Promise.all([
     document.fonts.load('500 23px Archivo'),
     document.fonts.load('600 24px Archivo'),

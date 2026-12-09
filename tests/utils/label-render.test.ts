@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { renderLabel } from '../../src/lib/labelmaker/renderLabel';
+import { renderReturnLabel } from '../../src/lib/labelmaker/returnLabel';
 import { defaultConfig, type LabelConfig } from '../../src/lib/labelmaker/types';
 import type { LabelDims } from '../../src/lib/labelmaker/printers';
 
@@ -113,4 +114,15 @@ test('every ticket stub reaches the canvas', async () => {
   assert.ok(progress.texts.includes('BUILT') && progress.texts.includes('42/60'));
   const count = await render({ layout: 'ticket', stubContent: 'count', pokemon2: null, duoSizing: 'equal' }, false);
   assert.ok(count.texts.includes('42') && count.texts.includes('OF 60'));
+});
+
+test('the return label prints the heading, the name, then each detail line', async () => {
+  const rec = stubDom();
+  const contact = { name: 'Sam', phone: '555 0100', email: '', discord: 'deckbox' };
+  await renderReturnLabel(document.createElement('canvas'), contact, dims(true));
+  assert.deepStrictEqual(rec.texts, ['IF FOUND, PLEASE RETURN TO', 'Sam', '555 0100', 'Discord: deckbox']);
+
+  const nameless = stubDom();
+  await renderReturnLabel(document.createElement('canvas'), { ...contact, name: '' }, dims(false));
+  assert.deepStrictEqual(nameless.texts, ['IF FOUND, PLEASE RETURN TO', '555 0100', 'Discord: deckbox']);
 });
