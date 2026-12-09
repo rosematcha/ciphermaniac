@@ -3,7 +3,7 @@
  * unusual for the archetype, which lists are the same 60, and which cards the
  * tech filter offers. Kept free of Solid and the DOM so it is unit-testable.
  */
-import { compareFinish, inFinish } from '../cardPage/playedInModel';
+import { compareFinish } from '../cardPage/playedInModel';
 import type { ListCard, ListRecord } from '../../lib/data/lists';
 
 /** Where a list was played. Online lists come from the rolling window; live ones from majors. */
@@ -221,22 +221,8 @@ export function techCandidates(lists: readonly ArchetypeList[]): TechCandidate[]
     .slice(0, TECH_CAP);
 }
 
-/** The tab's filters. */
-export interface ListFilters {
-  /** A finish tier from the card page's FINISH_OPTIONS. */
-  finish: string;
-  venue: Venue | 'all';
-  /** Cards every shown list must run, by identity (see cardIdentity). */
-  techs: ReadonlySet<string>;
-}
-
-export function inVenue(list: ArchetypeList, venue: ListFilters['venue']): boolean {
+export function inVenue(list: ArchetypeList, venue: Venue | 'all'): boolean {
   return venue === 'all' || list.venue === venue;
-}
-
-function runsAll(record: ListRecord, keys: ReadonlySet<string>): boolean {
-  const runs = new Set(record.cards.map(card => cardIdentity(card, record)));
-  return [...keys].every(key => runs.has(key));
 }
 
 /** The list's lines to mark: every printing in an unusual slot or of a picked tech. */
@@ -247,14 +233,4 @@ export function markedCards(
 ): ReadonlySet<ListCard> {
   const keys = new Set([...techs, ...odd.map(slot => cardIdentity(slot.card, record))]);
   return new Set(record.cards.filter(card => keys.has(cardIdentity(card, record))));
-}
-
-/** Lists in the finish tier and venue, before the tech filter (the filmstrip is drawn from these). */
-export function tierLists(lists: readonly ArchetypeList[], filters: ListFilters): ArchetypeList[] {
-  return lists.filter(list => inFinish(list.record, filters.finish) && inVenue(list, filters.venue));
-}
-
-/** Lists passing every filter. */
-export function filterLists(lists: readonly ArchetypeList[], filters: ListFilters): ArchetypeList[] {
-  return tierLists(lists, filters).filter(list => runsAll(list.record, filters.techs));
 }

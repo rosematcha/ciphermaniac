@@ -10,6 +10,10 @@ interface BottomSheetProps {
   ariaLabel?: string;
   /** Sticky footer row (e.g. Clear + primary action). */
   footer?: JSX.Element;
+  /** No header row: the body carries its own title and close button. */
+  bare?: boolean;
+  /** Another class beside `sheet`. */
+  class?: string;
 }
 
 /**
@@ -86,19 +90,21 @@ export const BottomSheet: ParentComponent<BottomSheetProps> = props => {
         <div class='sheet-scrim' classList={{ open: shown() }} aria-hidden='true' onClick={() => props.onClose()} />
         <div
           ref={dialogRef}
-          class='sheet'
+          class={props.class ? `sheet ${props.class}` : 'sheet'}
           classList={{ open: shown() }}
           role='dialog'
           aria-modal='true'
           aria-label={props.ariaLabel ?? props.title}
         >
           <div class='sheet-grip' aria-hidden='true' />
-          <div class='sheet-head'>
-            <h2>{props.title}</h2>
-            <button class='sheet-close' type='button' onClick={() => props.onClose()}>
-              Close
-            </button>
-          </div>
+          <Show when={!props.bare}>
+            <div class='sheet-head'>
+              <h2>{props.title}</h2>
+              <button class='sheet-close' type='button' onClick={() => props.onClose()}>
+                Close
+              </button>
+            </div>
+          </Show>
           <div class='sheet-body'>{props.children}</div>
           <Show when={props.footer}>
             <div class='sheet-foot'>{props.footer}</div>

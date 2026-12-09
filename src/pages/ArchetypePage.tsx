@@ -32,41 +32,32 @@ import { ONLINE_META_NAME } from '../lib/constants';
 import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../types';
 import { cardUid } from '../../shared/data/cardIdentity';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
-import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { EmptyState } from '../components/EmptyState';
 import { FanTranslationCredited } from '../components/FanTranslationCredit';
 import { hasJapanOnlyCard } from '../../shared/data/japanOnlyCards';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
-import { TableSkeleton } from '@ciphermaniac/design/components/TableSkeleton';
 import { ArchetypeIcons } from '../components/ArchetypeIcon';
-import { CARD_COLUMNS, CardList, type ViewMode } from '../components/CardList';
-import { AdvancedPanel } from '../components/AdvancedPanel';
+import { CardList } from '../components/CardList';
 import { MatchupsPanel } from '../components/MatchupsPanel';
-import { createPersistentSignal } from '../lib/persistentSignal';
 import { latestValue, resolved } from '../lib/resource';
 import { fetchArchetypeWinRate, type WinRateAggregate } from '../lib/archetypeWinRate';
 import { matchPointWilson, sampleTier } from '../lib/confidence';
 import { formatRange } from '../components/matchupsPanel/model';
 import { estimateDeckCost } from '../lib/deckCost';
 import { cardSections } from './archetypePage/cardSections';
-import { byUsage } from '../components/advancedPanel/model';
 import { createListsState, ListsControls } from './archetypePage/listsControls';
+import { buildPool, isFiltered, poolItems, subset } from './archetypePage/filterModel';
+import { FilterStrip } from './archetypePage/FilterStrip';
 import '../styles/pages/archetype.css';
 import '../styles/pages/archetype-tiers.css';
 
-type ArchTab = 'cards' | 'changes' | 'lists' | 'matchups' | 'advanced';
+type ArchTab = 'cards' | 'changes' | 'lists' | 'matchups';
 
 const TAB_OPTIONS: { value: ArchTab; label: string }[] = [
   { value: 'cards', label: 'All cards' },
   { value: 'changes', label: 'Changes' },
   { value: 'lists', label: 'Lists' },
-  { value: 'matchups', label: 'Matchups' },
-  { value: 'advanced', label: 'Filters' }
-];
-const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
-  { value: 'grid', label: 'Grid' },
-  { value: 'compact', label: 'Compact' },
-  { value: 'list', label: 'List' }
+  { value: 'matchups', label: 'Matchups' }
 ];
 
 /** Cards under this inclusion % wait behind each section's end cell. */
@@ -75,10 +66,6 @@ const CUT_PCT = 10;
 // The Lists tab's body (table, filmstrip, deck) loads with the tab, not the page.
 const ListsTab = lazy(() => import('./archetypePage/ListsTab'));
 const ChangesTab = lazy(() => import('./archetypePage/ChangesTab'));
-
-// View mode preference is shared with the /cards page under `cm:cardsView` — a
-// user who picks list view on /cards almost certainly wants it here too. /cards
-// has no Compact view, so it reads a stored `compact` as its default.
 
 export function ArchetypePage() {
   const params = useParams<{ slug: string }>();
@@ -126,22 +113,14 @@ export function ArchetypePage() {
     () => (report.error ? 'fallback' : undefined),
     () => fetchRotationIndex()
   );
-  // Land a shared filter link straight on the Filters tab, or a matrix deep-link
-  // straight on the Matchups tab.
-  const sharedFilters = Boolean(searchParams.b || searchParams.s || searchParams.t);
-  const TAB_VALUES: readonly ArchTab[] = ['cards', 'changes', 'lists', 'matchups', 'advanced'];
+  // Land a matrix deep-link straight on the Matchups tab.
+  const TAB_VALUES: readonly ArchTab[] = ['cards', 'changes', 'lists', 'matchups'];
   // 'core' and 'tech' were separate tabs before the card tiers were merged into
-  // one page; old links land on the combined list rather than nothing.
+  // one page, and 'advanced' was the Filters tab before its filters joined All
+  // cards and Lists; old links land on the card list rather than nothing.
   const rawTab = typeof searchParams.tab === 'string' ? searchParams.tab : '';
-  const sharedTab = (TAB_VALUES as readonly string[]).includes(rawTab)
-    ? (rawTab as ArchTab)
-    : rawTab === 'core' || rawTab === 'tech'
-      ? ('cards' as ArchTab)
-      : null;
-  const [tab, setTab] = createSignal<ArchTab>(sharedTab ?? (sharedFilters ? 'advanced' : 'cards'));
-  const [viewMode, setViewMode] = createPersistentSignal<ViewMode>('cm:cardsView', 'grid', v =>
-    v === 'grid' || v === 'compact' || v === 'list' ? v : null
-  );
+  const sharedTab = (TAB_VALUES as readonly string[]).includes(rawTab) ? (rawTab as ArchTab) : null;
+  const [tab, setTab] = createSignal<ArchTab>(sharedTab ?? 'cards');
 
   // Pre-rotation snapshot fallback. Fires when the live archetype lookup has
   // settled with an error (404 from R2) and the rotation index knows where
@@ -217,7 +196,7 @@ export function ArchetypePage() {
       <Show
         when={effectiveReport()}
         fallback={
-          <Show when={showEmpty()} fallback={<ArchetypeSkeleton list={tab() === 'cards' && viewMode() === 'list'} />}>
+          <Show when={showEmpty()} fallback={<ArchetypeSkeleton />}>
             <EmptyState
               title="Couldn't load this archetype."
               description={`The archetype "${params.slug}" doesn't exist in the current scope, or its report failed to load.`}
@@ -241,8 +220,6 @@ export function ArchetypePage() {
           snapshotDate={snapshotDate()}
           tab={tab()}
           onTabChange={setTab}
-          viewMode={viewMode()}
-          onViewChange={setViewMode}
         />
       </Show>
     </>
@@ -262,16 +239,9 @@ interface ArchetypeBodyProps {
   snapshotDate: string | null;
   tab: ArchTab;
   onTabChange: (t: ArchTab) => void;
-  viewMode: ViewMode;
-  onViewChange: (v: ViewMode) => void;
 }
 
 function ArchetypeBody(props: ArchetypeBodyProps) {
-  const sections = createMemo(() => cardSections(props.report.items as CardItem[]));
-  // The Filters tab's rule search caps its matches, so it reads the report
-  // most-used first, as it did before reports came in deck order.
-  const reportByUsage = createMemo(() => ({ ...props.report, items: byUsage(props.report.items) }));
-
   const sharePct = () => {
     const p = props.indexEntry?.percent;
     if (p === null || p === undefined || !Number.isFinite(p)) {
@@ -347,12 +317,14 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     return points.length >= 2 ? points : null;
   });
 
-  // Lists load the first time the tab opens (the online index is ~1.4 MB raw)
-  // and then stay, so switching tabs back and forth never refetches.
+  // Lists back the card filter on All cards and Lists, so they load the first
+  // time either tab shows (the online index is ~1.4 MB raw) and then stay, so
+  // switching tabs back and forth never refetches.
   const listsState = createListsState();
+  const filterTab = () => props.tab === 'cards' || props.tab === 'lists';
   const [listsWanted, setListsWanted] = createSignal(false);
   createEffect(() => {
-    if (props.tab === 'lists') {
+    if (filterTab()) {
       setListsWanted(true);
     }
   });
@@ -361,6 +333,22 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     ({ t, names }) => import('./archetypePage/loadLists').then(m => m.fetchArchetypeLists(t, names)).catch(() => [])
   );
   const listsData = () => latestValue(archetypeLists);
+  const pool = createMemo(() => {
+    const lists = listsData();
+    return lists ? buildPool(lists) : undefined;
+  });
+  // Filtered, All cards counts the lists the filters leave; otherwise it shows
+  // the report. Until the lists land, a filter has nothing to count.
+  const filtered = () => isFiltered(listsState.spec());
+  const cardItems = createMemo<CardItem[] | undefined>(() => {
+    const items = props.report.items as CardItem[];
+    if (!filtered()) {
+      return items;
+    }
+    const p = pool();
+    return p ? poolItems(p, subset(p, listsState.spec()), items) : undefined;
+  });
+  const sections = createMemo(() => cardSections(cardItems() ?? []));
 
   // Week-to-week changes need a rolling window: the online meta or a format,
   // never a single event or a frozen snapshot. The trends file is the one the
@@ -419,42 +407,42 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
       <section>
         <div class='arche-toolbar'>
           <Tabs id='archetype' options={tabOptions()} selected={props.tab} onSelect={props.onTabChange} />
-          {/* Grid/List only affects the card views; the Matchups tab has its own layout. */}
-          <Show when={props.tab === 'lists'}>
-            <div class='arche-toolbar-controls'>
+          {/* The filters narrow All cards and Lists; the other tabs have their own data. */}
+          <Show when={filterTab()}>
+            <div class='arche-toolbar-controls has-filters'>
               <ListsControls state={listsState} bothVenues={bothVenues()} />
             </div>
           </Show>
-          <Show when={props.tab === 'cards' || props.tab === 'advanced'}>
-            <div class='arche-toolbar-controls'>
-              <Segmented<ViewMode>
-                options={VIEW_OPTIONS}
-                selected={props.viewMode}
-                onSelect={props.onViewChange}
-                ariaLabel='View mode'
-              />
-            </div>
-          </Show>
         </div>
+        <Show when={filterTab()}>
+          <FilterStrip pool={pool()} state={listsState} label={props.label} />
+        </Show>
 
         <TabPanel tabs='archetype' selected={props.tab}>
           <Show when={props.tab === 'cards'}>
-            <Show when={sections().length > 0} fallback={<EmptyState title='No cards in this report.' />}>
-              <div classList={{ 'is-compact': props.viewMode === 'compact' }}>
-                <For each={sections()}>
-                  {section => (
-                    <div class='arche-tier'>
-                      <CardList
-                        title={section.title}
-                        items={section.items}
-                        viewMode={props.viewMode}
-                        emptyMessage='No cards in this report.'
-                        cutPct={CUT_PCT}
-                      />
-                    </div>
-                  )}
-                </For>
-              </div>
+            <Show when={cardItems()} fallback={<Skeleton height='320px' />}>
+              <Show
+                when={sections().length > 0}
+                fallback={
+                  <EmptyState title={filtered() ? 'No lists match these filters.' : 'No cards in this report.'} />
+                }
+              >
+                <div class='arche-cards'>
+                  <For each={sections()}>
+                    {section => (
+                      <div class='arche-tier'>
+                        <CardList
+                          title={section.title}
+                          items={section.items}
+                          viewMode='grid'
+                          emptyMessage='No cards in this report.'
+                          cutPct={CUT_PCT}
+                        />
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
             </Show>
           </Show>
 
@@ -471,7 +459,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               the app's, and a failed chunk costs the tab, not the page. */}
             <ErrorBoundary fallback={<p class='muted'>Couldn't load the lists.</p>}>
               <Suspense fallback={<Skeleton height='320px' />}>
-                <ListsTab label={props.label} lists={listsData()} state={listsState} />
+                <ListsTab label={props.label} lists={listsData()} pool={pool()} state={listsState} />
               </Suspense>
             </ErrorBoundary>
           </Show>
@@ -483,16 +471,6 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               tournament={props.tournament}
               indexEntries={props.indexEntries}
               report={props.report}
-            />
-          </Show>
-
-          <Show when={props.tab === 'advanced'}>
-            <AdvancedPanel
-              slug={props.slug}
-              label={props.label}
-              tournament={props.tournament}
-              report={reportByUsage()}
-              viewMode={props.viewMode}
             />
           </Show>
         </TabPanel>
@@ -629,7 +607,7 @@ function CostStat(props: { loading: boolean; cost: number | null }) {
   );
 }
 
-function ArchetypeSkeleton(props: { list: boolean }) {
+function ArchetypeSkeleton() {
   return (
     <>
       <section class='hero'>
@@ -643,9 +621,7 @@ function ArchetypeSkeleton(props: { list: boolean }) {
       <section>
         <Skeleton height='44px' />
         <div style={{ 'margin-top': '24px' }}>
-          <Show when={props.list} fallback={<Skeleton height='320px' />}>
-            <TableSkeleton columns={CARD_COLUMNS} />
-          </Show>
+          <Skeleton height='320px' />
         </div>
       </section>
     </>

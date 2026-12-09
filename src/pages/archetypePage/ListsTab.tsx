@@ -10,22 +10,20 @@ import type { ListsState } from './listsControls';
 import {
   type ArchetypeList,
   collapseSame60,
-  filterLists,
   markedCards,
   type OddSlot,
   oddSlots,
   type Same60Group,
   type SlotStats,
-  slotStats,
-  techCandidates,
-  tierLists
+  slotStats
 } from './listsModel';
+import { type FilterPool, isFiltered, isNone, subset } from './filterModel';
 import '../../styles/pages/archetype-lists.css';
 
 /** Builds shown before "Show more", and how many each press adds. */
 const FIRST_PAGE = 25;
 const PAGE_STEP = 50;
-/** Techs shown as art in a row before "+N". */
+/** Marked slots shown as art in a row before "+N". */
 const ROW_TECHS = 3;
 /** Same-60 pilots listed under an opened deck before their own "Show more". */
 const SAME60_FIRST = 3;
@@ -34,6 +32,7 @@ interface ListsTabProps {
   label: string;
   /** Every list of the archetype; undefined while loading. */
   lists: ArchetypeList[] | undefined;
+  pool: FilterPool | undefined;
   state: ListsState;
 }
 
@@ -46,21 +45,28 @@ interface ListsTabProps {
 // Default export for the page's lazy import.
 export default function ListsTab(props: ListsTabProps) {
   const stats = createMemo(() => slotStats(props.lists ?? []));
-  const tiered = createMemo(() => tierLists(props.lists ?? [], props.state.filters()));
-  const shown = createMemo(() => filterLists(props.lists ?? [], props.state.filters()));
+  const shown = createMemo(() => (props.pool ? subset(props.pool, props.state.spec()).map(p => p.list) : []));
   const groups = createMemo(() => collapseSame60(shown()));
   const oneEvent = createMemo(() => new Set((props.lists ?? []).map(l => l.record.event?.id ?? '')).size <= 1);
+  // Cards a filter asks lists to run are marked in each opened list.
+  const picked = createMemo<ReadonlySet<string>>(
+    () =>
+      new Set(
+        props.state
+          .rules()
+          .filter(r => !isNone(r))
+          .map(r => r.key)
+      )
+  );
 
   return (
     <Show when={props.lists} fallback={<Skeleton height='320px' />}>
-      <Show when={props.state.techsOpen()}>
-        <TechStrip lists={tiered()} state={props.state} />
-      </Show>
       <div class='lists-head'>
         <h2>
           Lists{' '}
           <span class='count'>
             {shown().length.toLocaleString()}
+            <Show when={isFiltered(props.state.spec())}> of {props.lists!.length.toLocaleString()}</Show>
             <Show when={groups().length < shown().length}> · {groups().length.toLocaleString()} distinct 60s</Show>
           </span>
         </h2>
@@ -72,7 +78,7 @@ export default function ListsTab(props: ListsTabProps) {
         when={groups().length > 0}
         fallback={<p class='lists-empty'>{emptyMessage(props.lists!.length, props.state)}</p>}
       >
-        <ListsTable groups={groups()} stats={stats()} oneEvent={oneEvent()} techs={props.state.techs()} />
+        <ListsTable groups={groups()} stats={stats()} oneEvent={oneEvent()} techs={picked()} />
       </Show>
     </Show>
   );
@@ -82,41 +88,7 @@ function emptyMessage(total: number, state: ListsState): string {
   if (total === 0) {
     return 'No published lists for this archetype in this scope.';
   }
-  return state.techs().size > 0 ? 'No lists run every picked tech.' : 'No lists in this finish tier.';
-}
-
-/** The tech filter: the cards that vary across the tier's lists, as art. Picks combine. */
-function TechStrip(props: { lists: ArchetypeList[]; state: ListsState }) {
-  const candidates = createMemo(() => {
-    const found = techCandidates(props.lists);
-    const listed = new Set(found.map(t => t.key));
-    const kept = [...props.state.picked()]
-      .filter(([key]) => !listed.has(key))
-      .map(([key, card]) => ({ key, name: card.name, card, share: 0 }));
-    return [...kept, ...found];
-  });
-  return (
-    <div class='lists-techs' id='lists-techs'>
-      <Show when={candidates().length > 0} fallback={<p class='lists-empty'>No techs in this tier.</p>}>
-        <div class='lists-frames' role='group' aria-label='Techs'>
-          <For each={candidates()}>
-            {t => (
-              <button
-                type='button'
-                class='lists-frame'
-                classList={{ 'is-picked': props.state.techs().has(t.key) }}
-                aria-pressed={props.state.techs().has(t.key)}
-                title={`${t.name} · in ${Math.round(t.share)}% of lists`}
-                onClick={() => props.state.toggleTech(t.key, t.card)}
-              >
-                <CardImage set={t.card.set} number={t.card.number} size='xs' alt={t.name} />
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
-    </div>
-  );
+  return state.rules().length > 0 ? 'No lists match these filters.' : 'No lists in this finish tier.';
 }
 
 function ListsTable(props: { groups: Same60Group[]; stats: SlotStats; oneEvent: boolean; techs: ReadonlySet<string> }) {

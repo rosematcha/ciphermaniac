@@ -416,17 +416,7 @@ test('an archetype page keeps the deck order its report was written in', async (
   ]);
 });
 
-test('List view shows no empty table for a section that is all under 10%', async ({ page }) => {
-  await gotoClean(page, '/archetypes/Dragapult');
-  await page.getByRole('radio', { name: 'List' }).click();
-  const tools = page.locator('.arche-tier', { has: page.getByRole('heading', { name: 'Tools', exact: true }) });
-  await expect(tools.getByRole('button', { name: 'Show 2 cards under 10%' })).toBeVisible();
-  await expect(tools.locator('table')).toHaveCount(0);
-  await tools.getByRole('button', { name: 'Show 2 cards under 10%' }).click();
-  await expect(tools.locator('tbody tr')).toHaveCount(2);
-});
-
-test('an archetype section holds its cards under 10% behind an end cell, in grid and compact', async ({ page }) => {
+test('an archetype section holds its cards under 10% behind an end cell', async ({ page }) => {
   await gotoClean(page, '/archetypes/Dragapult');
   const pokemon = page.locator('.arche-tier', { has: page.getByRole('heading', { name: 'Pokémon', exact: true }) });
   const cell = pokemon.locator('.card-cut-cell');
@@ -436,11 +426,8 @@ test('an archetype section holds its cards under 10% behind an end cell, in grid
   await cell.click();
   await expect(pokemon.locator('.card-tile')).toHaveCount(15);
   await expect(pokemon.locator('.cards-grid > :last-child')).toHaveText('Hide cards under 10%');
-
-  await page.getByRole('radio', { name: 'Compact' }).click();
-  await expect(pokemon.locator('.card-crop')).toHaveCount(15);
   await pokemon.locator('.card-cut-cell').click();
-  await expect(pokemon.locator('.card-crop')).toHaveCount(12);
+  await expect(pokemon.locator('.card-tile')).toHaveCount(12);
 });
 
 test('a scope deep link loads the selected tournament', async ({ page }) => {
@@ -537,27 +524,43 @@ async function expectShellKept(page: import('@playwright/test').Page, scrollY: n
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
 }
 
-test('the Filters tab loads its decks under its own skeleton, keeping the page and scroll', async ({ page }) => {
-  const release = await holdRequests(page, '**/archetypes/Dragapult/decks.json');
+test('a card filter narrows All cards and carries over to Lists', async ({ page }) => {
+  await page.route('**/lists.json', route => {
+    // The online window only; majors in the window would add their own lists.
+    if (!/\/online\//i.test(decodeURIComponent(route.request().url()))) {
+      return route.fulfill({ status: 404, body: '' });
+    }
+    return route.fulfill({
+      json: {
+        schemaVersion: 1,
+        tags: ['winner', 'top2', 'top4', 'top8', 'top16', 'top10', 'top25', 'top50'],
+        archetypes: ['Dragapult'],
+        events: [['t1', 'Weekly', '2026-10-20', 64]],
+        cards: [
+          ["Boss's Orders", 'MEG', '114', 'trainer'],
+          ['Iono', 'PAL', '185', 'trainer']
+        ],
+        decks: [
+          ['Mew', 'US', 1, 0, 0, 0b11111111, [0, 2, 1, 4]],
+          ['Ava', 'US', 2, 0, 0, 0b11111110, [0, 1, 1, 3]],
+          ['Kai', 'US', 3, 0, 0, 0b11111100, [1, 4]],
+          ['Zed', 'US', 4, 0, 0, 0b11111000, [1, 2]]
+        ]
+      }
+    });
+  });
   await gotoClean(page, '/archetypes/Dragapult');
-  const scrollY = await openArchetypeTab(page, 'Filters');
+  await page.getByRole('button', { name: 'Find a card' }).click();
+  await page.getByRole('searchbox', { name: 'Search cards' }).fill('boss');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /Without it/ }).click();
+  await expect(page.locator('.arche-chip')).toContainText("No Boss's Orders");
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.card-tile').first()).toContainText('2 / 2 decks');
 
-  await expect(page.locator('.advanced-panel .skeleton')).toBeVisible();
-  await expect(page.locator('.advanced-panel')).toContainText('Loading deck data');
-  await expectShellKept(page, scrollY);
-
-  await release();
-  await expect(page.locator('.fb-count b')).toBeVisible();
-  await expect(page.locator('.advanced-panel .skeleton')).toHaveCount(0);
-});
-
-test('a failed deck fetch costs the Filters tab, not the page', async ({ page }) => {
-  await page.route('**/archetypes/Dragapult/decks.json', route => route.fulfill({ status: 500, body: '' }));
-  await gotoClean(page, '/archetypes/Dragapult');
-  const scrollY = await openArchetypeTab(page, 'Filters');
-
-  await expect(page.locator('.advanced-panel')).toContainText('Decks unavailable for this archetype.');
-  await expectShellKept(page, scrollY);
+  await page.getByRole('tab', { name: 'Lists', exact: true }).click();
+  await expect(page.locator('.lists-head h2')).toContainText('2 of 4');
+  await expect(page.locator('.lists-pilot').first()).toHaveText('Kai');
 });
 
 test('the Matchups tab loads under its own skeleton, keeping the page and scroll', async ({ page }) => {

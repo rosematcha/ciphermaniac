@@ -11,7 +11,6 @@ import type { ListIndexPayload } from '../../shared/data/reports/listIndex.ts';
 import {
   type ArchetypeList,
   collapseSame60,
-  filterLists,
   isBasicEnergy,
   markedCards,
   mergedCards,
@@ -20,6 +19,17 @@ import {
   techCandidates
 } from '../../src/pages/archetypePage/listsModel.ts';
 import { recentMajors } from '../../src/pages/archetypePage/loadLists.ts';
+import { ANY, buildPool, subset } from '../../src/pages/archetypePage/filterModel.ts';
+
+/** Lists running every one of `techs`, through the page's shared filter. */
+function filterLists(
+  lists: ArchetypeList[],
+  f: { finish: string; venue: 'all' | 'live' | 'online'; techs: ReadonlySet<string> }
+): ArchetypeList[] {
+  const pool = buildPool(lists);
+  const rules = [...f.techs].map(key => ({ key, card: pool.faces.get(key)!, allow: ANY }));
+  return subset(pool, { finish: f.finish, venue: f.venue, rules }).map(p => p.list);
+}
 
 const card = (name: string, count: number, set = 'TWM', number = '1'): ListCard => ({
   name,
