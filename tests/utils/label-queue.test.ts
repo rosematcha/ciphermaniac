@@ -31,22 +31,27 @@ function memoryStorage(seed: Record<string, string> = {}): Storage {
 const item = (over: Partial<QueuedLabel> = {}): QueuedLabel => ({
   id: 'a',
   config: { ...defaultConfig, title: 'Gardevoir ex' },
-  size: { printerId: 'ql800', labelId: 'dk1209', custom: null },
+  size: { printerId: 'ql800', labelId: 'dk1209', custom: null, color: false },
   ...over
 });
 
 test('resolveDims follows the preset, and clamps nonsense custom geometry', () => {
-  const preset = resolveDims({ printerId: 'ql800', labelId: 'dk2205-29', custom: null });
+  const preset = resolveDims({ printerId: 'ql800', labelId: 'dk2205-29', custom: null, color: false });
   assert.strictEqual(preset.wDots, 696);
   assert.strictEqual(preset.hMm, 29);
 
   // A half-typed number field must not produce a zero-dot canvas.
-  const clamped = resolveDims({ printerId: 'ql800', labelId: 'dk1209', custom: { wMm: 0, hMm: 0, dpi: 0 } });
+  const clamped = resolveDims({
+    printerId: 'ql800',
+    labelId: 'dk1209',
+    custom: { wMm: 0, hMm: 0, dpi: 0 },
+    color: false
+  });
   assert.deepStrictEqual({ wMm: clamped.wMm, hMm: clamped.hMm, dpi: clamped.dpi }, { wMm: 62, hMm: 29, dpi: 300 });
 });
 
 test('an unknown printer or label falls back rather than throwing', () => {
-  const dims = resolveDims({ printerId: 'nope', labelId: 'also-nope', custom: null });
+  const dims = resolveDims({ printerId: 'nope', labelId: 'also-nope', custom: null, color: false });
   assert.ok(dims.wDots > 0 && dims.hDots > 0);
 });
 
@@ -92,8 +97,8 @@ test('a batch of one prints one page at its exact physical size', () => {
 });
 
 test('a mixed-size batch gets one named page per distinct geometry', () => {
-  const small = resolveDims({ printerId: 'ql800', labelId: 'dk1209', custom: null });
-  const tall = resolveDims({ printerId: 'ql800', labelId: 'dk2205-100', custom: null });
+  const small = resolveDims({ printerId: 'ql800', labelId: 'dk1209', custom: null, color: false });
+  const tall = resolveDims({ printerId: 'ql800', labelId: 'dk2205-100', custom: null, color: false });
   const doc = buildPrintDocument(
     [
       { dataUrl: 'data:1', dims: small },
@@ -115,4 +120,28 @@ test('the document title is escaped', () => {
   const doc = buildPrintDocument([{ dataUrl: 'data:1', dims: resolveDims(item().size) }], '<script>x</script>');
   assert.ok(!doc.includes('<script>'));
   assert.match(doc, /&lt;script&gt;/);
+});
+
+test('color stickers size from the sticker list at 300 dpi, whatever the printer says', () => {
+  const sticker = resolveDims({ printerId: 'zebra203', labelId: 's3x1', custom: null, color: true });
+  assert.deepStrictEqual(sticker, { color: true, dpi: 300, wMm: 76.2, hMm: 25.4, wDots: 900, hDots: 300 });
+  const custom = resolveDims({
+    printerId: 'zebra203',
+    labelId: 's3x1',
+    custom: { wMm: 50, hMm: 20, dpi: 203 },
+    color: true
+  });
+  assert.strictEqual(custom.dpi, 300);
+  assert.strictEqual(custom.color, true);
+});
+
+test('parseQueue keeps the color flag and treats older entries as thermal', () => {
+  const [colored, legacy] = parseQueue(
+    JSON.stringify([
+      { id: 'c', config: {}, size: { printerId: 'ql800', labelId: 's4x2', custom: null, color: true } },
+      { id: 'l', config: {}, size: { printerId: 'ql800', labelId: 'dk1209', custom: null } }
+    ])
+  );
+  assert.strictEqual(colored.size.color, true);
+  assert.strictEqual(legacy.size.color, false);
 });

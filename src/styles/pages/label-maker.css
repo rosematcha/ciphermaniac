@@ -290,7 +290,7 @@
   gap: var(--space-2);
   flex-wrap: wrap;
 }
-.lm-pair input {
+.lm-pair input[type='number'] {
   width: 76px;
   flex: none;
 }
@@ -364,11 +364,15 @@
     padding-bottom: var(--space-2);
     background: var(--bg);
   }
+  /* Two outputs side by side; Clear takes its own row so three labels never
+     squeeze onto two lines each in the narrow rail. */
   .lm-queue-head .lm-actions {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
     gap: var(--space-2);
+  }
+  .lm-queue-head .lm-actions > :last-child {
+    grid-column: 1 / -1;
   }
 }
 

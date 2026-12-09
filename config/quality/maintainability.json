@@ -149,10 +149,7 @@
     "max-params:56fb6afca548387f232032fd6b408e929c8fbfcea7c22971ba70074959c77467:Function 'drawStars' has too many parameters (7). Maximum allowed is 4.",
     "max-params:99ae5aeb20719d3f063a4633e2ee692be10c207f85a77db33d568af693ba7ae3:Function 'drawProgress' has too many parameters (8). Maximum allowed is 4.",
     "max-params:9c1dd2ee1432ac13034f618700dd9f76087d44dfcc5e140f2da62ff3aa79d8e2:Function 'fitText' has too many parameters (7). Maximum allowed is 4.",
-    "max-lines-per-function:862c6980d8fdab4fb2cd19d428a8075db3a53065786400d180615f444ca4d235:Function 'rasterize' has too many lines (105). Maximum allowed is 100.",
-    "complexity:862c6980d8fdab4fb2cd19d428a8075db3a53065786400d180615f444ca4d235:Function 'rasterize' has a complexity of 23. Maximum allowed is 12.",
-    "complexity:da693aaae45bb74850b76e36d61d18fcd23e3b85dd0bba616f8d9527da516747:Function 'drawTextBlock' has a complexity of 19. Maximum allowed is 12.",
-    "complexity:9933333b38842df574eb09352bb17188efa12e1962aa35dba0c9da3e842e440d:Async function 'renderLabel' has a complexity of 32. Maximum allowed is 12."
+    "complexity:da693aaae45bb74850b76e36d61d18fcd23e3b85dd0bba616f8d9527da516747:Function 'drawTextBlock' has a complexity of 19. Maximum allowed is 12."
   ],
   "src/lib/majorsTrends.ts": [
     "complexity:7f76814cb5516e4df514ea939f269294f54985d5179245a7d85024129fff8821:Function 'computeMajorsMovers' has a complexity of 16. Maximum allowed is 12.",
@@ -173,9 +170,6 @@
   ],
   "src/lib/tierList/rowSortable.ts": [
     "max-lines-per-function:36ca0164f47d31e788d107fbdee3d2b89fb538508e381195a23a64f13cecaf11:Function 'installRowSortable' has too many lines (177). Maximum allowed is 100."
-  ],
-  "src/pages/LabelMakerPage.tsx": [
-    "max-lines-per-function:35e49a3f84436d04ac765971d9bf884be1f943fad7f1029708ec3dafd960dbdf:Function 'LabelMakerPage' has too many lines (553). Maximum allowed is 250."
   ],
   "src/pages/socialGraphics/model.ts": [
     "complexity:ef17683d80b0001d52123f5bf2cc5ae3b127eb085f4e97166ecf85afa6e6ec89:Function 'collapseEvolutions' has a complexity of 13. Maximum allowed is 12."

@@ -4,7 +4,7 @@
  * this module owns the shape, the storage round-trip, and the print document.
  */
 import { defaultConfig, type LabelConfig } from './types';
-import { dimsForLabel, type LabelDims, mmToDots, PRINTERS } from './printers';
+import { dimsForLabel, type LabelDims, mmToDots, PRINTERS, STICKER_DPI, STICKER_SIZES } from './printers';
 import { isRecord } from '../../../shared/data/validate';
 
 export const QUEUE_STORAGE_KEY = 'cm:labelmaker:queue:v1';
@@ -25,6 +25,8 @@ export interface LabelSizeSpec {
   printerId: string;
   labelId: string;
   custom: CustomSize | null;
+  /** color sticker rather than thermal; picks from STICKER_SIZES at STICKER_DPI */
+  color: boolean;
 }
 
 export interface QueuedLabel {
@@ -35,11 +37,15 @@ export interface QueuedLabel {
 
 /** Resolve a size spec to printable geometry, clamping nonsense custom input. */
 export function resolveDims(size: LabelSizeSpec): LabelDims {
+  const { color } = size;
   if (size.custom) {
-    const dpi = Math.max(72, size.custom.dpi || 300);
+    const dpi = color ? STICKER_DPI : Math.max(72, size.custom.dpi || 300);
     const wMm = Math.max(10, size.custom.wMm || 62);
     const hMm = Math.max(10, size.custom.hMm || 29);
-    return { dpi, wMm, hMm, wDots: mmToDots(wMm, dpi), hDots: mmToDots(hMm, dpi) };
+    return { dpi, wMm, hMm, wDots: mmToDots(wMm, dpi), hDots: mmToDots(hMm, dpi), color };
+  }
+  if (color) {
+    return dimsForLabel(STICKER_DPI, STICKER_SIZES.find(l => l.id === size.labelId) ?? STICKER_SIZES[0], true);
   }
   const printer = PRINTERS.find(p => p.id === size.printerId) ?? PRINTERS[0];
   const label = printer.labels.find(l => l.id === size.labelId) ?? printer.labels[0];
@@ -48,7 +54,7 @@ export function resolveDims(size: LabelSizeSpec): LabelDims {
 
 /** Human-readable size, for the queue rows. */
 export function describeSize(dims: LabelDims): string {
-  return `${dims.wMm} × ${dims.hMm} mm`;
+  return `${dims.wMm} × ${dims.hMm} mm${dims.color ? ' · color' : ''}`;
 }
 
 /** The label the queue row shows. Falls back so a row is never blank. */
@@ -113,22 +119,30 @@ export function sanitizeConfig(raw: unknown): LabelConfig {
 }
 
 function sanitizeSize(raw: unknown): LabelSizeSpec {
-  const fallback: LabelSizeSpec = { printerId: PRINTERS[0].id, labelId: PRINTERS[0].labels[0].id, custom: null };
+  const fallback: LabelSizeSpec = {
+    printerId: PRINTERS[0].id,
+    labelId: PRINTERS[0].labels[0].id,
+    custom: null,
+    color: false
+  };
   if (!isRecord(raw)) {
     return fallback;
   }
   const { custom } = raw;
+  // Labels queued before color existed have no flag and were all thermal.
+  const color = raw.color === true;
   if (isRecord(custom)) {
     const { wMm, hMm, dpi } = custom;
     const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
     if (finite(wMm) && finite(hMm) && finite(dpi)) {
-      return { printerId: fallback.printerId, labelId: fallback.labelId, custom: { wMm, hMm, dpi } };
+      return { printerId: fallback.printerId, labelId: fallback.labelId, custom: { wMm, hMm, dpi }, color };
     }
   }
   return {
     printerId: typeof raw.printerId === 'string' ? raw.printerId : fallback.printerId,
     labelId: typeof raw.labelId === 'string' ? raw.labelId : fallback.labelId,
-    custom: null
+    custom: null,
+    color
   };
 }
 

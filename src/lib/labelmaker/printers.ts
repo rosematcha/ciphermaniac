@@ -68,20 +68,35 @@ export const PRINTERS: PrinterPreset[] = [
   }
 ];
 
+// Color stickers aren't tied to a printer: they go out as a PDF at the label's
+// physical size, and 300 dpi is what print shops ask for.
+export const STICKER_DPI = 300;
+
+export const STICKER_SIZES: LabelSize[] = [
+  { id: 's62x29', name: '62 × 29 mm', wMm: 62, hMm: 29 },
+  { id: 's3x1', name: '3 × 1 in (76 × 25 mm)', wMm: 76.2, hMm: 25.4 },
+  { id: 's3x1.5', name: '3 × 1.5 in (76 × 38 mm)', wMm: 76.2, hMm: 38.1 },
+  { id: 's3.5x2', name: '3.5 × 2 in (89 × 51 mm)', wMm: 88.9, hMm: 50.8 },
+  { id: 's4x2', name: '4 × 2 in (102 × 51 mm)', wMm: 101.6, hMm: 50.8 }
+];
+
 export interface LabelDims {
   wDots: number;
   hDots: number;
   wMm: number;
   hMm: number;
   dpi: number;
+  /** full-color output; otherwise 1-bit for thermal ink */
+  color: boolean;
 }
 
 export function mmToDots(mm: number, dpi: number): number {
   return Math.round((mm / 25.4) * dpi);
 }
 
-export function dimsForLabel(dpi: number, label: LabelSize): LabelDims {
+export function dimsForLabel(dpi: number, label: LabelSize, color = false): LabelDims {
   return {
+    color,
     wDots: label.wDots ?? mmToDots(label.wMm, dpi),
     hDots: label.hDots ?? mmToDots(label.hMm, dpi),
     wMm: label.wMm,

@@ -2,9 +2,10 @@
  * Canvas renderer for deck box labels. Framework-free on purpose — the page
  * just hands it a canvas, a config, and the target label geometry.
  *
- * Everything here is written for 1-bit thermal output: pure #000/#fff, hard
- * sprite edges, Bayer-dithered midtones. That's a deliberate exception to the
- * site palette — it's physical ink, not UI.
+ * Thermal output is 1-bit: pure #000/#fff, hard sprite edges, Bayer-dithered
+ * midtones. Color stickers keep the sprites' own colors and the same black
+ * type. Either way it's a deliberate exception to the site palette — it's
+ * physical ink, not UI.
  */
 import { type LabelConfig } from './types';
 import { type LabelDims } from './printers';
@@ -152,31 +153,18 @@ export function buildToneCurve(hist: Uint32Array, total: number): Uint8Array {
   return lut;
 }
 
-/** Rasterize a sprite: scale, dither to 1-bit, and trim transparent padding. */
-function rasterize(img: HTMLImageElement, scale: number): Raster | null {
-  const w = Math.round(img.naturalWidth * scale);
-  const h = Math.round(img.naturalHeight * scale);
-  // Upscale smoothly to the final print size BEFORE dithering, so each dither
-  // dot is one printer dot instead of a scale-x-scale block.
-  const off = document.createElement('canvas');
-  off.width = w;
-  off.height = h;
-  const octx = off.getContext('2d', { willReadFrequently: true });
-  if (!octx) {
-    return null;
-  }
-  octx.imageSmoothingEnabled = true;
-  octx.imageSmoothingQuality = 'high';
-  octx.drawImage(img, 0, 0, w, h);
-  const data = octx.getImageData(0, 0, w, h);
-  const px = data.data;
-
-  // Tone mapping is per sprite, not a fixed curve. A single global gamma has to
-  // be tuned for one kind of sprite and wrecks the other: pale Pokemon
-  // (Alakazam) wash out, and dark ones (Dragapult) fall entirely under the
-  // black cutoff and print as a silhouette. Instead, read each sprite's own
-  // luminance distribution and stretch it onto the printable range.
-  const lum = new Uint8Array(w * h);
+/**
+ * Map a sprite's pixels to 1-bit: per-sprite tone curve, then solid black
+ * outlines, clean white highlights, and Bayer-dithered midtones.
+ *
+ * Tone mapping is per sprite, not a fixed curve. A single global gamma has to
+ * be tuned for one kind of sprite and wrecks the other: pale Pokemon
+ * (Alakazam) wash out, and dark ones (Dragapult) fall entirely under the
+ * black cutoff and print as a silhouette. Instead, read each sprite's own
+ * luminance distribution and stretch it onto the printable range.
+ */
+function ditherToMono(px: Uint8ClampedArray, w: number): Uint8ClampedArray {
+  const lum = new Uint8Array(px.length / 4);
   const hist = new Uint32Array(256);
   let opaque = 0;
   for (let i = 0; i < px.length; i += 4) {
@@ -190,60 +178,88 @@ function rasterize(img: HTMLImageElement, scale: number): Raster | null {
   }
   const TONE = buildToneCurve(hist, opaque);
 
+  // Starts fully transparent, so pixels below the alpha cut need no write.
+  const out = new Uint8ClampedArray(px.length);
   for (let i = 0; i < px.length; i += 4) {
-    const p = i / 4;
-    const sx = p % w;
-    const sy = Math.floor(p / w);
     if (px[i + 3]! < 128) {
-      px[i + 3] = 0;
       continue;
     }
+    const p = i / 4;
     const gray = TONE[lum[p]!]!;
-    // Hybrid: outlines/dark pixels go solid black, near-white goes clean white,
-    // and only the midtones are Bayer-dithered for shading.
     let v: number;
     if (gray < BLACK_CUT) {
       v = 0;
     } else if (gray > WHITE_CUT) {
       v = 255;
     } else {
-      const threshold = BLACK_CUT + ((BAYER[sy % 4]![sx % 4]! + 0.5) / 16) * (WHITE_CUT - BLACK_CUT);
+      const threshold =
+        BLACK_CUT + ((BAYER[Math.floor(p / w) % 4]![(p % w) % 4]! + 0.5) / 16) * (WHITE_CUT - BLACK_CUT);
       v = gray > threshold ? 255 : 0;
     }
-    px[i] = px[i + 1] = px[i + 2] = v;
-    px[i + 3] = v === 255 ? 0 : 255; // white becomes transparent so bg shows through
+    out[i] = out[i + 1] = out[i + 2] = v;
+    out[i + 3] = v === 255 ? 0 : 255; // white becomes transparent so bg shows through
   }
-  octx.putImageData(data, 0, 0);
+  return out;
+}
 
-  // Trim transparent padding so layout math uses real ink extents, not the
-  // sprite sheet's empty margins.
-  let minX = w;
-  let minY = h;
-  let maxX = -1;
-  let maxY = -1;
+/** Color keeps the sprite's own pixels; only soft alpha is snapped to hard edges. */
+function hardenAlpha(px: Uint8ClampedArray): Uint8ClampedArray {
+  return px.map((v, i) => (i % 4 !== 3 ? v : v < 128 ? 0 : 255));
+}
+
+interface InkBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const isInk = (px: Uint8ClampedArray, w: number, x: number, y: number) => px[(y * w + x) * 4 + 3]! > 0;
+
+/** The sprite's ink bounding box, or null when it is fully transparent. */
+function inkBounds(px: Uint8ClampedArray, w: number, h: number): InkBounds | null {
+  const b = { minX: w, minY: h, maxX: -1, maxY: -1 };
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (px[(y * w + x) * 4 + 3]! > 0) {
-        if (x < minX) {
-          minX = x;
-        }
-        if (x > maxX) {
-          maxX = x;
-        }
-        if (y < minY) {
-          minY = y;
-        }
-        if (y > maxY) {
-          maxY = y;
-        }
+      if (isInk(px, w, x, y)) {
+        b.minX = Math.min(b.minX, x);
+        b.maxX = Math.max(b.maxX, x);
+        b.minY = Math.min(b.minY, y);
+        b.maxY = Math.max(b.maxY, y);
       }
     }
   }
-  if (maxX < 0) {
-    return null;
+  return b.maxX < 0 ? null : b;
+}
+
+/** Per-row ink extents (bottom row first), which drive content-aware nesting. */
+function rowProfiles(px: Uint8ClampedArray, w: number, b: InkBounds) {
+  const th = b.maxY - b.minY + 1;
+  const leftProfile = new Int32Array(th);
+  const rightProfile = new Int32Array(th);
+  for (let i = 0; i < th; i++) {
+    const y = b.minY + (th - 1 - i);
+    let l = EMPTY_ROW;
+    let r = EMPTY_ROW;
+    for (let x = b.minX; x <= b.maxX; x++) {
+      if (isInk(px, w, x, y)) {
+        l = l === EMPTY_ROW ? x - b.minX : l;
+        r = x - b.minX;
+      }
+    }
+    leftProfile[i] = l;
+    rightProfile[i] = r;
   }
-  const tw = maxX - minX + 1;
-  const th = maxY - minY + 1;
+  return { leftProfile, rightProfile };
+}
+
+/**
+ * Trim transparent padding so layout math uses real ink extents, not the
+ * sprite sheet's empty margins.
+ */
+function trimRaster(off: HTMLCanvasElement, px: Uint8ClampedArray, b: InkBounds): Raster | null {
+  const tw = b.maxX - b.minX + 1;
+  const th = b.maxY - b.minY + 1;
   const trimmed = document.createElement('canvas');
   trimmed.width = tw;
   trimmed.height = th;
@@ -252,27 +268,32 @@ function rasterize(img: HTMLImageElement, scale: number): Raster | null {
     return null;
   }
   tctx.imageSmoothingEnabled = false;
-  tctx.drawImage(off, minX, minY, tw, th, 0, 0, tw, th);
+  tctx.drawImage(off, b.minX, b.minY, tw, th, 0, 0, tw, th);
+  return { canvas: trimmed, w: tw, h: th, ...rowProfiles(px, off.width, b) };
+}
 
-  // Per-row ink extents (bottom row first) drive content-aware nesting.
-  const leftProfile = new Int32Array(th);
-  const rightProfile = new Int32Array(th);
-  for (let i = 0; i < th; i++) {
-    const y = minY + (th - 1 - i);
-    let l = EMPTY_ROW;
-    let r = EMPTY_ROW;
-    for (let x = minX; x <= maxX; x++) {
-      if (px[(y * w + x) * 4 + 3]! > 0) {
-        if (l === EMPTY_ROW) {
-          l = x - minX;
-        }
-        r = x - minX;
-      }
-    }
-    leftProfile[i] = l;
-    rightProfile[i] = r;
+/** Rasterize a sprite: scale, reduce to the output's ink, and trim transparent padding. */
+function rasterize(img: HTMLImageElement, scale: number, color: boolean): Raster | null {
+  const w = Math.round(img.naturalWidth * scale);
+  const h = Math.round(img.naturalHeight * scale);
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d', { willReadFrequently: true });
+  if (!octx) {
+    return null;
   }
-  return { canvas: trimmed, w: tw, h: th, leftProfile, rightProfile };
+  // Thermal upscales smoothly BEFORE dithering, so each dither dot is one
+  // printer dot instead of a scale-x-scale block. Color keeps the pixel art's
+  // hard edges, since nothing downstream re-quantizes it.
+  octx.imageSmoothingEnabled = !color;
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(img, 0, 0, w, h);
+  const data = octx.getImageData(0, 0, w, h);
+  data.data.set(color ? hardenAlpha(data.data) : ditherToMono(data.data, w));
+  octx.putImageData(data, 0, 0);
+  const bounds = inkBounds(data.data, w, h);
+  return bounds ? trimRaster(off, data.data, bounds) : null;
 }
 
 /** Draw a white halo around a sprite so it reads clearly over the one behind it. */
@@ -474,6 +495,126 @@ function drawTextBlock(ctx: CanvasRenderingContext2D, opts: TextBlockOpts) {
   }
 }
 
+// Width of the ticket's tear-off stub, in design units.
+const STUB_W = 156;
+
+interface SpriteBox {
+  x: number;
+  w: number;
+  midY: number;
+  u: number;
+}
+
+/**
+ * Nest the pair by their real silhouettes rather than a fixed fraction, so a
+ * tall narrow sprite and a long low one each sit correctly against the other.
+ * Bottom-aligned on real ink, centered as a group in the box.
+ */
+function drawSpritePair(ctx: CanvasRenderingContext2D, r1: Raster, r2: Raster, box: SpriteBox) {
+  const offset2 = nestOffset(r1, r2, -4 * box.u);
+  const groupX = box.x + (box.w - Math.max(r1.w, offset2 + r2.w)) / 2;
+  const bottom = box.midY + Math.max(r1.h, r2.h) / 2;
+  drawRaster(ctx, r2, groupX + offset2, bottom - r2.h);
+  // Knock the partner back with a white outline, then draw the primary on top.
+  drawHalo(ctx, r1, groupX, bottom - r1.h, Math.max(2, 3 * box.u));
+  drawRaster(ctx, r1, groupX, bottom - r1.h);
+}
+
+function drawSprites(ctx: CanvasRenderingContext2D, rasters: (Raster | null)[], box: SpriteBox) {
+  const [r1, r2] = rasters;
+  if (r1 && r2) {
+    drawSpritePair(ctx, r1, r2, box);
+  } else if (r1) {
+    drawRaster(ctx, r1, box.x + (box.w - r1.w) / 2, box.midY - r1.h / 2);
+  }
+}
+
+const loadOptional = (name: string | null) => (name ? loadSprite(name).catch(() => null) : Promise.resolve(null));
+
+async function spriteRasters(config: LabelConfig, u: number, color: boolean): Promise<(Raster | null)[]> {
+  const [img1, img2] = await Promise.all([loadOptional(config.pokemon1), loadOptional(config.pokemon2)]);
+  // Sprite scales stay integer multiples of the source pixels for crisp edges.
+  const primary = config.pokemon2 && config.duoSizing === 'equal' ? 3 : 4;
+  const s1 = Math.max(1, Math.round(primary * u));
+  const s2 = Math.max(1, Math.round(3 * u));
+  return [img1 ? rasterize(img1, s1, color) : null, img2 ? rasterize(img2, s2, color) : null];
+}
+
+/**
+ * Every weight this renderer can draw with. Canvas has no font-loading
+ * fallback — an unloaded face silently rasterizes as the browser default, so a
+ * missing entry here shows up as one row of the label in the wrong typeface.
+ * Cheap to over-request: these resolve instantly once cached.
+ */
+async function loadFonts() {
+  await Promise.all([
+    document.fonts.load('500 23px Archivo'),
+    document.fonts.load('600 24px Archivo'),
+    document.fonts.load('700 15px Archivo'),
+    document.fonts.load('800 54px Archivo'),
+    document.fonts.load('italic 500 23px Archivo'),
+    document.fonts.load('600 19px "IBM Plex Mono"')
+  ]);
+}
+
+/**
+ * Format is optional; with it omitted the stars sit centred in the stub
+ * instead of leaving a hole where the format block would have been.
+ */
+function drawStubStars(ctx: CanvasRenderingContext2D, config: LabelConfig, cx: number, u: number) {
+  const format = config.formatText.trim();
+  const labelY = (format ? 78 : 100) * u;
+  const starsY = (format ? 118 : 140) * u;
+  ctx.font = `700 ${15 * u}px Archivo`;
+  ctx.fillText(config.stubLabel.toUpperCase(), cx, labelY);
+  const starSize = 21 * u;
+  const starsW = config.starsMax * starSize + (config.starsMax - 1) * starSize * 0.4;
+  drawStars(ctx, cx - starsW / 2, starsY, config.stars, config.starsMax, starSize, u);
+  if (format) {
+    ctx.font = `700 ${15 * u}px Archivo`;
+    ctx.fillText('FORMAT', cx, 152 * u);
+    ctx.font = `600 ${25 * u}px "IBM Plex Mono"`;
+    ctx.fillText(format, cx, 174 * u);
+  }
+}
+
+function drawStubProgress(ctx: CanvasRenderingContext2D, config: LabelConfig, cx: number, u: number) {
+  ctx.font = `700 ${15 * u}px Archivo`;
+  ctx.fillText('BUILT', cx, 84 * u);
+  drawProgress(ctx, cx - 50 * u, 122 * u, 100 * u, 18 * u, config.progressCurrent, config.progressTotal, u);
+  ctx.font = `600 ${25 * u}px "IBM Plex Mono"`;
+  ctx.fillText(`${config.progressCurrent}/${config.progressTotal}`, cx, 146 * u);
+}
+
+function drawStubCount(ctx: CanvasRenderingContext2D, config: LabelConfig, cx: number, u: number) {
+  ctx.font = `600 ${56 * u}px "IBM Plex Mono"`;
+  ctx.fillText(String(config.progressCurrent), cx, 84 * u);
+  ctx.font = `700 ${15 * u}px Archivo`;
+  ctx.fillText(`OF ${config.progressTotal}`, cx, 152 * u);
+}
+
+const STUB_DRAWERS = { stars: drawStubStars, progress: drawStubProgress, count: drawStubCount };
+
+/** The ticket's tear-off stub: a dashed perforation, then the stub content centred in it. */
+function drawStub(ctx: CanvasRenderingContext2D, config: LabelConfig, geo: { W: number; H: number; u: number }) {
+  const { W, H, u } = geo;
+  const stubW = STUB_W * u;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 2 * u;
+  ctx.setLineDash([10 * u, 8 * u]);
+  ctx.beginPath();
+  ctx.moveTo(W - stubW, 0);
+  ctx.lineTo(W - stubW, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#000';
+  STUB_DRAWERS[config.stubContent](ctx, config, W - stubW / 2, u);
+  ctx.textAlign = 'left';
+}
+
 export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig, dims: LabelDims): Promise<void> {
   const W = dims.wDots;
   const H = dims.hDots;
@@ -484,69 +625,27 @@ export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig
   if (!ctx) {
     return;
   }
-
-  // Every weight this renderer can draw with. Canvas has no font-loading
-  // fallback — an unloaded face silently rasterizes as the browser default, so
-  // a missing entry here shows up as one row of the label in the wrong
-  // typeface. Cheap to over-request: these resolve instantly once cached.
-  await Promise.all([
-    document.fonts.load('500 23px Archivo'),
-    document.fonts.load('600 24px Archivo'),
-    document.fonts.load('700 15px Archivo'),
-    document.fonts.load('800 54px Archivo'),
-    document.fonts.load('italic 500 23px Archivo'),
-    document.fonts.load('600 19px "IBM Plex Mono"')
-  ]);
-
-  const img1 = config.pokemon1 ? await loadSprite(config.pokemon1).catch(() => null) : null;
-  const img2 = config.pokemon2 ? await loadSprite(config.pokemon2).catch(() => null) : null;
+  await loadFonts();
+  const rasters = await spriteRasters(config, u, dims.color);
 
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, W, H);
 
-  const stubW = 156 * u;
   const pad = 38 * u;
-  const rightEdge = config.layout === 'ticket' ? W - stubW : W;
-  const spriteBottom = H / 2;
-
-  // Sprite scales stay integer multiples of the source pixels for crisp edges.
-  const s1 = Math.max(1, Math.round((config.pokemon2 ? (config.duoSizing === 'primary-larger' ? 4 : 3) : 4) * u));
-  const s2 = Math.max(1, Math.round(3 * u));
-  const r1 = img1 ? rasterize(img1, s1) : null;
-  const r2 = img2 ? rasterize(img2, s2) : null;
-
-  // Nest the pair by their real silhouettes rather than a fixed fraction, so a
-  // tall narrow sprite and a long low one each sit correctly against the other.
-  const nestGap = -4 * u;
-  const offset2 = r1 && r2 ? nestOffset(r1, r2, nestGap) : 0;
-  const groupW = r1 && r2 ? Math.max(r1.w, offset2 + r2.w) : (r1?.w ?? 0);
+  const rightEdge = config.layout === 'ticket' ? W - STUB_W * u : W;
 
   // Fixed-width sprite column: the group centers inside it so the text block
   // always starts at the same x, whether there are two sprites, one, or none.
   const iconBox = 230 * u;
-  const boxX = config.spriteSide === 'left' ? pad : rightEdge - pad - iconBox;
-  const groupX = boxX + (iconBox - groupW) / 2;
-  // Bottom-align on real ink, centered as a group in the label height.
-  const groupH = Math.max(r1?.h ?? 0, r2?.h ?? 0);
-  const groupBottom = spriteBottom + groupH / 2;
-
-  if (r1 && r2) {
-    const x2 = groupX + offset2;
-    drawRaster(ctx, r2, x2, groupBottom - r2.h);
-    // Knock the partner back with a white outline, then draw the primary on top.
-    drawHalo(ctx, r1, groupX, groupBottom - r1.h, Math.max(2, 3 * u));
-    drawRaster(ctx, r1, groupX, groupBottom - r1.h);
-  } else if (r1) {
-    drawRaster(ctx, r1, groupX, groupBottom - r1.h);
-  }
+  const left = config.spriteSide === 'left';
+  const boxX = left ? pad : rightEdge - pad - iconBox;
+  drawSprites(ctx, rasters, { x: boxX, w: iconBox, midY: H / 2, u });
 
   const gap = 24 * u;
-  const textX = config.spriteSide === 'left' ? boxX + iconBox + gap : pad;
-  const textMax = config.spriteSide === 'left' ? rightEdge - pad - textX : boxX - gap - pad;
-
+  const textX = left ? boxX + iconBox + gap : pad;
   drawTextBlock(ctx, {
     x: textX,
-    maxWidth: textMax,
+    maxWidth: left ? rightEdge - pad - textX : boxX - gap - pad,
     config,
     titleSize: (config.pokemon2 ? 44 : 54) * u,
     labelH: H,
@@ -554,48 +653,6 @@ export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig
   });
 
   if (config.layout === 'ticket') {
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 2 * u;
-    ctx.setLineDash([10 * u, 8 * u]);
-    ctx.beginPath();
-    ctx.moveTo(W - stubW, 0);
-    ctx.lineTo(W - stubW, H);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    const cx = W - stubW / 2;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#000';
-    if (config.stubContent === 'stars') {
-      // Format is optional; with it omitted the stars sit centred in the stub
-      // instead of leaving a hole where the format block would have been.
-      const format = config.formatText.trim();
-      const labelY = (format ? 78 : 100) * u;
-      const starsY = (format ? 118 : 140) * u;
-      ctx.font = `700 ${15 * u}px Archivo`;
-      ctx.fillText(config.stubLabel.toUpperCase(), cx, labelY);
-      const starSize = 21 * u;
-      const starsW = config.starsMax * starSize + (config.starsMax - 1) * starSize * 0.4;
-      drawStars(ctx, cx - starsW / 2, starsY, config.stars, config.starsMax, starSize, u);
-      if (format) {
-        ctx.font = `700 ${15 * u}px Archivo`;
-        ctx.fillText('FORMAT', cx, 152 * u);
-        ctx.font = `600 ${25 * u}px "IBM Plex Mono"`;
-        ctx.fillText(format, cx, 174 * u);
-      }
-    } else if (config.stubContent === 'progress') {
-      ctx.font = `700 ${15 * u}px Archivo`;
-      ctx.fillText('BUILT', cx, 84 * u);
-      drawProgress(ctx, cx - 50 * u, 122 * u, 100 * u, 18 * u, config.progressCurrent, config.progressTotal, u);
-      ctx.font = `600 ${25 * u}px "IBM Plex Mono"`;
-      ctx.fillText(`${config.progressCurrent}/${config.progressTotal}`, cx, 146 * u);
-    } else {
-      ctx.font = `600 ${56 * u}px "IBM Plex Mono"`;
-      ctx.fillText(String(config.progressCurrent), cx, 84 * u);
-      ctx.font = `700 ${15 * u}px Archivo`;
-      ctx.fillText(`OF ${config.progressTotal}`, cx, 152 * u);
-    }
-    ctx.textAlign = 'left';
+    drawStub(ctx, config, { W, H, u });
   }
 }
