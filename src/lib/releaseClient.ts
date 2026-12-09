@@ -50,6 +50,7 @@ const SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: ReleaseScope]> = [
 /** Single report files, by path, with the scope they live in. */
 const SCOPE_FILES: Readonly<Record<string, { scope: ReleaseScope; rel: string }>> = {
   'reports/tournaments.json': { scope: 'catalogs', rel: 'tournaments.json' },
+  'reports/winners.json': { scope: 'catalogs', rel: 'winners.json' },
   'reports/prices.json': { scope: 'prices', rel: 'prices.json' },
   'reports/prices-meta.json': { scope: 'prices', rel: 'prices-meta.json' },
   'reports/price-movers.json': { scope: 'prices', rel: 'price-movers.json' },

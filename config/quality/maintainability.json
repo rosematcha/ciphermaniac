@@ -185,19 +185,11 @@
   "src/lib/persistentSignal.ts": [
     "max-params:956cc8c8d9a7e9452083c10a1332af219b64857ab1793a9110c0bbb4d304dc1e:Function 'createStoredSignal' has too many parameters (5). Maximum allowed is 4."
   ],
-  "src/lib/storylines.ts": [
-    "complexity:74e6d28a29daf9e32c9ccaa6a562850b4154a68194de8f3761726a94257099fa:Arrow function has a complexity of 13. Maximum allowed is 12.",
-    "complexity:deaaf5506e2ff57fe7aae7c8d1fa4e44ad447a3481f63da25ffede4fd9d50fd4:Arrow function has a complexity of 15. Maximum allowed is 12."
-  ],
   "src/lib/tierList/itemSortable.ts": [
     "max-lines-per-function:95cdf8951109c924f7825b2e9d8c2d99870bf678fbb66593d968907f3c843b43:Function 'installItemSortable' has too many lines (269). Maximum allowed is 100."
   ],
   "src/lib/tierList/rowSortable.ts": [
     "max-lines-per-function:36ca0164f47d31e788d107fbdee3d2b89fb538508e381195a23a64f13cecaf11:Function 'installRowSortable' has too many lines (177). Maximum allowed is 100."
-  ],
-  "src/pages/HomePage.tsx": [
-    "complexity:b104f095892157eed023b5fa9d73312a5a4d87cc1877ecde786b576a2eb6c3ea:Arrow function has a complexity of 13. Maximum allowed is 12.",
-    "complexity:d60426ddfd918a06254bdbd7da0a3c60643ea1a4666cf06e9a197400da361cd8:Arrow function has a complexity of 23. Maximum allowed is 12."
   ],
   "src/pages/LabelMakerPage.tsx": [
     "max-lines-per-function:35e49a3f84436d04ac765971d9bf884be1f943fad7f1029708ec3dafd960dbdf:Function 'LabelMakerPage' has too many lines (553). Maximum allowed is 250."

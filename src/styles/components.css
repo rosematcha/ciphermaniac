@@ -1176,21 +1176,21 @@
 }
 
 /* On hover, the stack reacts. Triggered by any hoverable parent that
-   wraps a CardStack — `.arche`, `.story-card`, anything else we add later.
+   wraps a CardStack — `.arche`, anything else we add later.
    Multi-card stacks fan wider; single-card stacks tilt + lift slightly. */
-:is(.arche, .story-card):hover .card-stack-1 .card-stack-slot {
+.arche:hover .card-stack-1 .card-stack-slot {
   transform: translate(0, -3%) rotate(-4deg);
 }
-:is(.arche, .story-card):hover .card-stack-3 .card-stack-slot:nth-child(1) {
+.arche:hover .card-stack-3 .card-stack-slot:nth-child(1) {
   transform: translate(-26%, 9%) rotate(-11deg);
 }
-:is(.arche, .story-card):hover .card-stack-3 .card-stack-slot:nth-child(3) {
+.arche:hover .card-stack-3 .card-stack-slot:nth-child(3) {
   transform: translate(26%, 5%) rotate(10deg);
 }
-:is(.arche, .story-card):hover .card-stack-2 .card-stack-slot:nth-child(1) {
+.arche:hover .card-stack-2 .card-stack-slot:nth-child(1) {
   transform: translate(-20%, 5%) rotate(-9deg);
 }
-:is(.arche, .story-card):hover .card-stack-2 .card-stack-slot:nth-child(2) {
+.arche:hover .card-stack-2 .card-stack-slot:nth-child(2) {
   transform: translate(20%, -3%) rotate(8deg);
 }
 .arche-name {
@@ -1444,396 +1444,117 @@
   margin-top: 6px;
 }
 
-/* ---------- Tournament row list ---------- */
-.tournament-list {
+/* ---------- Home ---------- */
+.home {
   display: grid;
-  gap: 8px;
+  gap: var(--section-gap);
+  min-width: 0;
 }
-.tournament-row {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 12px;
-  align-items: baseline;
-  padding: 10px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: 13px;
+.home > * {
+  min-width: 0;
 }
-.tournament-row .date {
+.home-label,
+.home-country {
   font-size: 11px;
+  font-weight: 600;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
-.tournament-row .name {
-  color: var(--fg);
-  font-weight: 500;
-}
-.tournament-row .players {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.tournament-row-link {
-  text-decoration: none;
-  color: var(--fg);
-  transition: border-color var(--ms-base) var(--ease-base);
-}
-.tournament-row-link:hover {
-  text-decoration: none;
-  border-color: var(--fg);
-}
-/* Loading rows are real rows with the ink taken out: each keeps placeholder
-   text, so it is exactly as tall as the row it stands in for at any width. */
-.tournament-row.is-skeleton :is(.mon, .day, .name > span, .players > span) {
-  color: transparent;
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-}
-/* Home event rows on phones: the date becomes a month-over-day column and the
-   name and type stack beside it. The name gets the rest of the row to itself,
-   so rows stay two lines, and the same height, whatever the event is called. */
-@media (max-width: 640px) {
-  .tournament-row-dated {
-    grid-template-columns: 38px 1fr;
-    grid-template-areas: 'date name' 'date type';
-    column-gap: 12px;
-    row-gap: 2px;
-    align-items: center;
-  }
-  .tournament-row-dated .date {
-    grid-area: date;
-    display: grid;
-    justify-items: center;
-    line-height: 1.1;
-  }
-  .tournament-row-dated .day {
-    font-size: 17px;
-    font-weight: 700;
-    color: var(--fg);
-    letter-spacing: 0;
-  }
-  .tournament-row-dated .name {
-    grid-area: name;
-  }
-  .tournament-row-dated .players {
-    grid-area: type;
-  }
 }
 
-/* ---------- Home: latest-event callout ----------
-   Appears at the very top of the home page when a major has finished within
-   the last 14 days. Built from the same surface primitives as the rest of
-   Stamp: 1px border on a surface fill, no fancy effects. Identity comes from
-   the typographic hierarchy + the winning deck's archetype card stack as a
-   visual anchor. */
-.home-callout-wrap {
-  margin-bottom: var(--section-gap, 42px);
-}
-/* Open, not boxed: the cards inside carry the drawn edge, and an edged box
-   never sits inside another. */
-.callout {
-  padding: 0;
+/* Event band: the champion beside the rest of the Top 8 in one card, the
+   stories as rows under it. */
+.home-event {
   display: grid;
-  gap: 0;
+  gap: 12px;
 }
-.callout-head {
-  padding: 0 28px 18px;
-  border-bottom: 1px solid var(--rule);
+.home-event-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px 16px;
-}
-.callout-title {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-  margin: 0;
-  color: var(--fg);
-}
-.callout-meta {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.callout-meta .dot {
-  margin: 0 8px;
-  opacity: 0.5;
-}
-
-/* Skeleton slot while participants load; same inset as the stories block. */
-.callout-loading {
-  padding: 22px 28px 26px;
-}
-
-/* Top cut roster strip (shared by A/C/D) */
-.callout-cut-strip {
-  padding: 18px 28px 22px;
-  border-top: 1px solid var(--rule);
-}
-.callout-cut-strip-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
-  margin: 0 0 8px;
-  font-variant-numeric: tabular-nums;
-}
-.callout-cut-strip-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 4px 16px;
 }
-.callout-cut-strip-row {
-  display: grid;
-  grid-template-columns: 36px 34px 1fr auto;
-  gap: 8px;
-  align-items: center;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--rule);
-  font-size: 13px;
-  min-width: 0;
-}
-.callout-cut-strip-row .cut-country {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 1px 4px;
-  text-align: center;
-  font-variant: small-caps;
-}
-.callout-cut-strip-row .cut-country-empty {
-  background: transparent;
-  border: 0;
-}
-.callout-cut-strip-row:last-child {
-  border-bottom: 0;
-}
-.callout-cut-strip-row .cut-place {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  color: var(--muted);
-}
-.callout-cut-strip-row .cut-name {
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.callout-cut-strip-row .cut-deck {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--accent-ink);
-  text-decoration: none;
-  max-width: 180px;
-}
-.callout-cut-strip-row .cut-deck-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.callout-cut-strip-row .cut-deck:hover .cut-deck-name {
-  text-decoration: underline;
-}
-@media (max-width: 640px) {
-  .callout-head,
-  .callout-cut-strip,
-  .callout-stories,
-  .callout-loading {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
-  }
-  .callout-head {
-    padding-bottom: var(--space-3);
-  }
-  .callout-title {
-    font-size: 22px;
-  }
-  .callout-cut-strip-list {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-  .callout-cut-strip-row {
-    grid-template-columns: 36px auto minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    row-gap: 2px;
-    padding: 6px 0;
-  }
-  .callout-cut-strip-row .cut-place {
-    grid-row: 1 / span 2;
-    align-self: start;
-  }
-  .callout-cut-strip-row .cut-name {
-    grid-column: 2 / span 2;
-    grid-row: 1;
-  }
-  .callout-cut-strip-row .cut-country {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .callout-cut-strip-row .cut-country-empty {
-    display: none;
-  }
-  .callout-cut-strip-row .cut-deck {
-    grid-column: 3;
-    grid-row: 2;
-    max-width: none;
-  }
-  .callout-cut-strip-row .cut-country-empty + .cut-name + .cut-deck {
-    grid-column: 2 / span 2;
-  }
-}
-
-/* =====================================================================
-   Latest Event callout — Story layout (Stamp design system)
-   ===================================================================== */
-
-.callout-stories {
-  padding: 22px 28px 26px;
-}
-.callout-stories-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-@media (max-width: 900px) {
-  .callout-stories-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 640px) {
-  .callout-stories-grid {
-    gap: 10px;
-  }
-  /* Two to a row leaves no room beside the subject for the tag. */
-  .callout-stories-grid .story-card {
-    padding: 10px 10px 12px;
-  }
-  .callout-stories-grid .story-card-head {
-    flex-direction: column;
-    gap: 6px;
-  }
-  .callout-stories-grid .story-card-value {
-    font-size: 19px;
-  }
-}
-
-/* Story card — mirrors `.arche` from the design system: thumb on top,
-   bordered, hover darkens the edge to `--fg`. */
-.story-card {
-  display: grid;
-  grid-template-rows: auto auto auto 1fr;
-  align-content: start;
-  gap: 8px;
-  padding: 14px 16px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  text-decoration: none;
-  color: var(--fg);
-  transition: border-color var(--ms-base) var(--ease-base);
-  min-width: 0;
-}
-.story-card:hover {
-  border-color: var(--fg);
-}
-
-.story-card-art {
-  aspect-ratio: 4 / 3;
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  display: block;
-}
-
-.story-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-.story-card-tag {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  font-size: 10.5px;
-  letter-spacing: 0.02em;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.story-card-symbol {
-  font-size: 11px;
-  line-height: 1;
-  color: var(--fg);
-}
-.story-card-surged .story-card-tag,
-.story-card-surged .story-card-symbol {
-  color: var(--positive);
-}
-.story-card-faded .story-card-tag,
-.story-card-faded .story-card-symbol {
-  color: var(--negative);
-}
-.story-card-climbed .story-card-tag,
-.story-card-climbed .story-card-symbol {
-  color: var(--accent-ink);
-}
-
-.story-card-subject {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
+.home-event-title {
   margin: 0;
-  color: var(--fg);
-}
-.story-card-figure {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 0;
-}
-.story-card-value {
-  font-size: 22px;
+  font-size: clamp(22px, 3vw, 28px);
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: var(--fg);
+  line-height: 1.1;
 }
-.story-card-measure {
-  font-size: 12px;
-  color: var(--muted);
-}
-.story-card-detail {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.home-event-meta {
   margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Recent and upcoming majors, side by side: one ruled row each. */
+.home-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 32px;
+}
+.home-split .section-head {
+  margin-bottom: 6px;
+}
+.home-majors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.home-major {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto 64px;
+  gap: 10px;
+  align-items: center;
+  min-height: 40px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  color: var(--fg);
+  text-decoration: none;
+}
+a.home-major:hover {
+  text-decoration: none;
+}
+a.home-major:hover .home-major-name {
+  text-decoration: underline;
+}
+.home-major.is-skeleton {
+  color: transparent;
+}
+.home-major-date {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.home-major-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-major-type {
+  font-size: 12px;
+  color: var(--muted);
+}
+.home-major-end {
+  display: flex;
+  justify-content: flex-end;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Side by side needs the full desktop width; at tablet width the names truncate. */
+@media (max-width: 900px) {
+  .home-split {
+    grid-template-columns: 1fr;
+    gap: var(--section-gap);
+  }
+}
+@media (max-width: 420px) {
+  .home-major {
+    grid-template-columns: 48px minmax(0, 1fr) 64px;
+    min-height: 44px;
+  }
+  .home-major-type {
+    display: none;
+  }
 }
 
 /* ---------- Card detail page ---------- */
@@ -2974,22 +2695,22 @@
     transform: none;
   }
   /* Re-apply the base CardStack fan so :hover doesn't leave slots reshuffled. */
-  :is(.arche, .story-card):hover .card-stack-1 .card-stack-slot {
+  .arche:hover .card-stack-1 .card-stack-slot {
     transform: translate(0, 0) rotate(-1.5deg);
   }
-  :is(.arche, .story-card):hover .card-stack-2 .card-stack-slot:nth-child(1) {
+  .arche:hover .card-stack-2 .card-stack-slot:nth-child(1) {
     transform: translate(-16%, 4%) rotate(-7deg);
   }
-  :is(.arche, .story-card):hover .card-stack-2 .card-stack-slot:nth-child(2) {
+  .arche:hover .card-stack-2 .card-stack-slot:nth-child(2) {
     transform: translate(16%, -2%) rotate(6deg);
   }
-  :is(.arche, .story-card):hover .card-stack-3 .card-stack-slot:nth-child(1) {
+  .arche:hover .card-stack-3 .card-stack-slot:nth-child(1) {
     transform: translate(-22%, 8%) rotate(-9deg);
   }
-  :is(.arche, .story-card):hover .card-stack-3 .card-stack-slot:nth-child(2) {
+  .arche:hover .card-stack-3 .card-stack-slot:nth-child(2) {
     transform: translate(0, -2%) rotate(0);
   }
-  :is(.arche, .story-card):hover .card-stack-3 .card-stack-slot:nth-child(3) {
+  .arche:hover .card-stack-3 .card-stack-slot:nth-child(3) {
     transform: translate(22%, 4%) rotate(8deg);
   }
 }

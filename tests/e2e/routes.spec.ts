@@ -76,11 +76,37 @@ test('home reads the published upcoming schedule without invoking the API @mobil
 test('a recent major on home opens that event', async ({ page }) => {
   await gotoClean(page, '/');
   await page
-    .locator('.tournament-list')
+    .locator('.home-majors')
     .getByRole('link', { name: /New Orleans/ })
     .click();
   await expect(page).toHaveURL(/[?&]scope=/);
-  await expect(page.locator('.callout-title')).toContainText('New Orleans');
+  await expect(page.locator('.home-event-title')).toContainText('New Orleans');
+});
+
+test("this week's online share arrows stay off an event's tiles", async ({ page }) => {
+  await page.route('**/trends.json', route =>
+    route.fulfill({
+      json: {
+        weekly: {
+          archetypes: [{ base: 'Dragapult', displayName: 'Dragapult', delta: 3 }],
+          movers: { rising: [], falling: [] }
+        }
+      }
+    })
+  );
+  // The fixture event has no meta.json, and a missing release body reloads the
+  // page, which would start it clean; switching in place is what this tests.
+  await page.route(
+    url => decodeURIComponent(url.pathname).includes('New Orleans') && url.pathname.endsWith('/meta.json'),
+    route => route.fulfill({ json: { name: 'International Championship New Orleans' } })
+  );
+  await gotoClean(page, '/');
+  await expect(page.locator('.top-archetypes .trend')).toHaveCount(1);
+  await page.locator('.t-selector-trigger').click();
+  await page.getByRole('button', { name: /New Orleans Internationals/ }).click();
+  await expect(page.locator('.home-event-title')).toContainText('New Orleans');
+  await expect(page.locator('.top-archetypes .arche-name').first()).toBeVisible();
+  await expect(page.locator('.top-archetypes .trend')).toHaveCount(0);
 });
 
 test('cards index lists cards from the fixture master report @mobile', async ({ page }) => {

@@ -16,6 +16,7 @@ import {
   type FormatsIndex,
   type FormatsIndexEntry
 } from '../../../shared/formats/registry';
+import { isNonEmptyString, isRecord } from '../../../shared/data/validate';
 import { BANLIST_FILE, type BannedPrint, type FormatBanlist } from '../../../shared/formats/banlist';
 
 const { fetchJson, fetchJsonOptional } = dataClient;
@@ -45,6 +46,30 @@ export async function fetchTournamentsList(): Promise<string[]> {
     return [ONLINE, ...list];
   }
   return list;
+}
+
+export interface MajorWinner {
+  player: string;
+  deck: string | null;
+}
+
+/**
+ * Winners of the newest majors, keyed by tournament. Empty when the release
+ * predates `winners.json` or the file can't be read; entries that aren't a
+ * player name and an optional deck are dropped.
+ */
+export async function fetchMajorWinners(): Promise<Record<string, MajorWinner>> {
+  const raw = await fetchJsonOptional<unknown>('/reports/winners.json').catch(() => null);
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const out: Record<string, MajorWinner> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (isRecord(value) && isNonEmptyString(value.player)) {
+      out[key] = { player: value.player, deck: isNonEmptyString(value.deck) ? value.deck : null };
+    }
+  }
+  return out;
 }
 
 /**

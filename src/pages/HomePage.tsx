@@ -1,67 +1,41 @@
 import { formatIdFromKey } from '../../shared/formats/registry';
-import { createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
+import { createMemo, createResource, For, lazy, onMount, Show, Suspense } from 'solid-js';
 import { A } from '@solidjs/router';
 import {
   fetchArchetypes,
   fetchMeta,
   fetchOnlineArchetypes,
-  fetchParticipants,
+  fetchOnlineWeeklyReport,
   fetchTournamentsList,
   fetchUpcomingTournaments,
-  getArchetypeIconMap,
   majorTournaments,
-  prettyTournamentName,
-  resolveArchetypeIcons,
-  tournamentDate
+  tournamentDate,
+  type WeeklyArchetype,
+  type WeeklyReport
 } from '../lib/data';
-import type { FieldRow, Story } from '../lib/storylines';
-import type { ArchetypeIndexEntry, TournamentParticipant } from '../types';
+import type { ArchetypeIndexEntry } from '../types';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { Section } from '../components/Section';
 import { ArchetypeCard, ArchetypeCardSkeleton } from '../components/ArchetypeCard';
-import { ArchetypeIcons } from '../components/ArchetypeIcon';
-import { CardStack } from '../components/CardImage';
 import { EmptyState } from '../components/EmptyState';
-import { formatPercent, nameFromTournamentKey, parseISODate, shortDateParts } from '../lib/format';
+import { formatPercent } from '../lib/format';
 import { latestValue, resolved } from '../lib/resource';
-import type { UpcomingEvent } from '../../shared/upcomingTypes.js';
 import { useTournament } from '../lib/tournamentContext';
-import { scopeHref } from '../lib/scopeUrl';
 import { ONLINE_META_NAME } from '../lib/constants';
+import { MajorsSplit } from './home/MajorsSplit';
 
-/**
- * storylines.ts (~25KB source) is home-only, but HomePage is deliberately
- * eager in the entry chunk (see main.tsx). Loading storylines dynamically
- * keeps it out of that chunk, so deep-link landings (/cards/…, /players/…)
- * never download or parse it. Module-scope signal + one-shot import: every
- * component in this file shares the same load, and Vite's module cache
- * dedupes the request.
- */
-type StorylinesModule = typeof import('../lib/storylines');
-const [storylinesModule, setStorylinesModule] = createSignal<StorylinesModule>();
-let storylinesRequested = false;
-function useStorylines(): () => StorylinesModule | undefined {
-  if (!storylinesRequested) {
-    storylinesRequested = true;
-    import('../lib/storylines').then(
-      m => setStorylinesModule(() => m),
-      () => {
-        // Let a later mount retry; the sections below just stay hidden.
-        storylinesRequested = false;
-      }
-    );
-  }
-  return storylinesModule;
-}
+// The event band and the movers sit below the gallery, and HomePage is in the
+// entry chunk (see main.tsx), so their code and styles load as their own chunks.
+// Both start loading on mount, alongside the data they wait for.
+const EventBand = lazy(() => import('./home/EventBand').then(m => ({ default: m.EventBand })));
+const CardMovers = lazy(() => import('./home/CardMovers').then(m => ({ default: m.CardMovers })));
 
 const LATEST_EVENT_WINDOW_DAYS = 14;
 // Majors whose dates fall within this many days of each other count as the
 // same "weekend cluster" — covers back-to-back Sat/Sun events in different
 // regions (e.g. Utrecht + Campinas on the same weekend).
 const LATEST_EVENT_CLUSTER_DAYS = 3;
-const RECENT_MAJORS_COUNT = 6;
 const TOP_ARCHETYPES_COUNT = 10;
-const UPCOMING_COUNT = 6;
 
 /**
  * Majors that finished within the callout's window, newest-first eligible set.
@@ -90,16 +64,17 @@ function majorsInWindow(list: string[] | undefined): { t: string; date: Date }[]
  * Home page.
  *
  * Follows the global tournament selector. On the default online-meta scope
- * the page is a site-wide overview: the callout auto-picks the most recent
- * major and Top archetypes reads the rolling online meta. When a specific
- * event is selected, the callout shows that event (no recency gate) and
- * Top archetypes reads that event's field.
+ * the page is a site-wide overview: Top archetypes reads the rolling online
+ * meta with this week's change on each tile, card movers follow, and the
+ * event band auto-picks the most recent major. When a specific event is
+ * selected, Top archetypes reads that event's field, the movers drop out,
+ * and the band shows that event (no recency gate).
  *
  * Sections:
- *   1. Event callout (latest major within 14 days, or the selected event)
- *   2. Top archetypes gallery (scope's archetype index)
- *   3. Recent major tournaments (regional + international + special)
- *   4. Upcoming tournaments (scraped from Limitless)
+ *   1. Top archetypes gallery (scope's archetype index)
+ *   2. Card movers this week (online scope only)
+ *   3. Event band (latest major within 14 days, or the selected event)
+ *   4. Recent and upcoming majors, side by side
  */
 export function HomePage() {
   const { tournament } = useTournament();
@@ -116,7 +91,10 @@ export function HomePage() {
   // in place rather than flashing the skeleton.
   const archetypesData = () => latestValue(scopeArchetypes);
   const tournamentsListData = () => resolved(tournamentsList);
-  const upcomingData = () => resolved(upcoming);
+  const [weekly] = createResource(isOnlineScope, online => (online ? fetchOnlineWeeklyReport() : null));
+  // A resource keeps its last value when its source turns false, so gate on the
+  // scope too: an event's tiles must not wear the online week's arrows.
+  const weeklyData = () => (isOnlineScope() ? resolved(weekly) : undefined);
 
   // Find the headline major tournament for the callout. We start from majors
   // in the latest-event window, then within the most recent "weekend cluster"
@@ -151,6 +129,8 @@ export function HomePage() {
   });
 
   onMount(() => {
+    void EventBand.preload();
+    void CardMovers.preload();
     document.title = 'Ciphermaniac — Pokémon TCG meta analysis';
   });
 
@@ -181,42 +161,27 @@ export function HomePage() {
   const otherEntry = () => (archetypesData() ?? []).find(isOtherEntry);
   const topArchetypes = () => rankedArchetypes().slice(0, TOP_ARCHETYPES_COUNT);
 
-  const recentMajors = () => {
-    const list = tournamentsListData();
-    if (!list) {
-      return [];
+  // This week's share change per archetype, online scope only. A change that
+  // rounds to zero shows nothing rather than a flat arrow.
+  const weeklyByName = createMemo(() => {
+    const m = new Map<string, WeeklyArchetype>();
+    for (const a of weeklyData()?.archetypes ?? []) {
+      m.set(normalize(a.base), a);
+      m.set(normalize(a.displayName), a);
     }
-    return majorTournaments(list).slice(0, RECENT_MAJORS_COUNT);
+    return m;
+  });
+  const trendFor = (a: ArchetypeIndexEntry) => {
+    const w = weeklyByName().get(normalize(a.name)) ?? weeklyByName().get(normalize(a.label || a.name));
+    const delta = w ? Math.round(w.delta) : 0;
+    return delta === 0
+      ? undefined
+      : { direction: delta > 0 ? ('up' as const) : ('down' as const), delta: `${Math.abs(delta)}%` };
   };
 
   return (
-    <>
-      {/* Picking the headline event costs two round trips: the tournaments list,
-          then a size comparison across the weekend cluster. Mounting the whole
-          callout at the end of that inserted a tall article above everything
-          else. The shell goes in as soon as the list proves an event is coming
-          — after the first trip, before the second — so only the smaller of the
-          two waits is unreserved, and the slot is never held for a callout that
-          turns out not to exist. */}
-      <Show
-        when={calloutKey()}
-        keyed
-        fallback={
-          <Show when={calloutPending()} fallback={<h1 class='sr-only'>Ciphermaniac</h1>}>
-            <section class='home-callout-wrap'>
-              <h1 class='sr-only'>Ciphermaniac</h1>
-              <CalloutSkeleton />
-            </section>
-          </Show>
-        }
-      >
-        {key => (
-          <section class='home-callout-wrap'>
-            <LatestEventCallout tournamentKey={key} onlineArchetypes={onlineArchetypesData()} />
-          </section>
-        )}
-      </Show>
-
+    <div class='home'>
+      <h1 class='sr-only'>Ciphermaniac</h1>
       <Section title='Top archetypes' right={<A href='/archetypes'>View all →</A>}>
         <div class='arche-gallery top-archetypes'>
           <Show
@@ -237,7 +202,7 @@ export function HomePage() {
               }
             >
               <div class='gallery-grid'>
-                <For each={topArchetypes()}>{a => <ArchetypeCard entry={a} />}</For>
+                <For each={topArchetypes()}>{a => <ArchetypeCard entry={a} trend={trendFor(a)} />}</For>
               </div>
               <Show when={otherEntry()}>
                 <p class='gallery-other'>
@@ -250,489 +215,59 @@ export function HomePage() {
         </div>
       </Section>
 
-      <Section title='Recent major tournaments'>
-        <Show when={tournamentsListData()} fallback={<TournamentRowsSkeleton count={RECENT_MAJORS_COUNT} />}>
-          <Show when={recentMajors().length > 0} fallback={<EmptyState title='No recent majors.' />}>
-            <div class='tournament-list'>
-              <For each={recentMajors()}>{t => <RecentMajorRow tournamentKey={t} />}</For>
-            </div>
-          </Show>
-        </Show>
-      </Section>
-
-      <Section title='Upcoming tournaments'>
-        <Show
-          when={upcomingData()}
-          fallback={
-            <Show
-              when={upcoming.loading}
-              fallback={
-                <EmptyState
-                  title="Couldn't load upcoming tournaments."
-                  description="The Limitless scraper isn't reachable right now. Try again later."
-                />
-              }
-            >
-              <TournamentRowsSkeleton count={UPCOMING_COUNT} />
-            </Show>
-          }
-        >
-          <Show
-            when={(upcomingData()!.events ?? []).length > 0}
-            fallback={
-              upcomingData()!.parseWarning ? (
-                <EmptyState
-                  title='Upcoming tournaments are temporarily unavailable.'
-                  description="We couldn't read the latest list from Limitless. This is usually brief — check back soon."
-                />
-              ) : (
-                <EmptyState title='No upcoming tournaments listed.' />
-              )
-            }
-          >
-            <div class='tournament-list'>
-              <For each={upcomingData()!.events.slice(0, UPCOMING_COUNT)}>{e => <UpcomingRow event={e} />}</For>
-            </div>
-          </Show>
-        </Show>
-      </Section>
-    </>
-  );
-}
-
-/**
- * Reserved shell for the event callout. Mirrors `.callout`'s own head and body
- * insets so the space it holds is the space the real article takes.
- */
-function CalloutSkeleton() {
-  return (
-    <article class='callout' aria-hidden='true'>
-      <header class='callout-head'>
-        <Skeleton width='min(420px, 70%)' height='29px' />
-        <Skeleton width='180px' height='17px' />
-      </header>
-      <div class='callout-loading'>
-        <Skeleton height='240px' />
-      </div>
-    </article>
-  );
-}
-
-/* ---------- Latest event callout ---------- */
-
-function LatestEventCallout(props: { tournamentKey: string; onlineArchetypes: ArchetypeIndexEntry[] | undefined }) {
-  const storylines = useStorylines();
-  const [meta] = createResource(() => props.tournamentKey, fetchMeta);
-  const [participants] = createResource(() => props.tournamentKey, fetchParticipants);
-  const [tournamentArchetypes] = createResource(() => props.tournamentKey, fetchArchetypes);
-
-  // Non-suspending reads (see lib/resource.ts): keyed on the headline event,
-  // so on a key change show the loading gate rather than stale event data.
-  const metaData = () => resolved(meta);
-  const participantsData = () => resolved(participants);
-  const tournamentArchetypesData = () => resolved(tournamentArchetypes);
-
-  const winner = createMemo<TournamentParticipant | undefined>(() => {
-    const list = participantsData() ?? [];
-    return list.find(p => p.placement === 1);
-  });
-
-  /**
-   * Lookup tiers for one archetype index, mirroring the original fallback
-   * priority: exact label → exact name → normalized label → normalized name.
-   * First entry in list order wins within each tier, matching `.find`.
-   */
-  function buildArchetypeLookup(list: ArchetypeIndexEntry[]) {
-    const byLabel = new Map<string, ArchetypeIndexEntry>();
-    const byName = new Map<string, ArchetypeIndexEntry>();
-    const byNormLabel = new Map<string, ArchetypeIndexEntry>();
-    const byNormName = new Map<string, ArchetypeIndexEntry>();
-    for (const a of list) {
-      if (!byLabel.has(a.label)) {
-        byLabel.set(a.label, a);
-      }
-      if (!byName.has(a.name)) {
-        byName.set(a.name, a);
-      }
-      const normLabel = normalize(a.label);
-      if (!byNormLabel.has(normLabel)) {
-        byNormLabel.set(normLabel, a);
-      }
-      const normName = normalize(a.name);
-      if (!byNormName.has(normName)) {
-        byNormName.set(normName, a);
-      }
-    }
-    return { byLabel, byName, byNormLabel, byNormName };
-  }
-
-  const onlineLookup = createMemo(() => buildArchetypeLookup(props.onlineArchetypes ?? []));
-  const tournamentLookup = createMemo(() => buildArchetypeLookup(tournamentArchetypesData() ?? []));
-
-  /**
-   * Find an archetype entry by name across either the per-tournament index
-   * or the online-meta index, preferring whichever has thumbnails populated.
-   * Called per participant, so it reads precomputed maps instead of doing
-   * linear `.find`s with regex normalization on every call.
-   */
-  function lookupArchetype(deckName: string | null | undefined): ArchetypeIndexEntry | undefined {
-    if (!deckName) {
-      return undefined;
-    }
-    const target = normalize(deckName);
-    const online = onlineLookup();
-    const onlineHit =
-      online.byLabel.get(deckName) ??
-      online.byName.get(deckName) ??
-      online.byNormLabel.get(target) ??
-      online.byNormName.get(target);
-    if (onlineHit) {
-      return onlineHit;
-    }
-    const tournament = tournamentLookup();
-    return (
-      tournament.byLabel.get(deckName) ??
-      tournament.byName.get(deckName) ??
-      tournament.byNormLabel.get(target) ??
-      tournament.byNormName.get(target)
-    );
-  }
-
-  const topCutParticipants = createMemo<TournamentParticipant[]>(() =>
-    (participantsData() ?? []).filter(p => p.madeTopCut)
-  );
-
-  const day2Participants = createMemo<TournamentParticipant[]>(() =>
-    (participantsData() ?? []).filter(p => p.madePhase2)
-  );
-
-  // Winner's archetype is still used as an exclusion subject for the story
-  // generators (we don't want the winner's deck to dominate every storyline)
-  // even though the winner block itself no longer renders.
-  const winnerArchetype = createMemo<ArchetypeIndexEntry | undefined>(() => lookupArchetype(winner()?.deckName));
-
-  const eventMeta = createMemo(() => {
-    return metaData() as unknown as { name?: string; players?: number } | undefined;
-  });
-
-  /**
-   * The canonical field-vs-top-cut crossover. One row per archetype with
-   * non-zero presence (either in field, top cut, or online meta). Sorted by
-   * descending field share.
-   */
-  const totalTopCut = createMemo(() => topCutParticipants().length);
-  const totalDay2 = createMemo(() => day2Participants().length);
-
-  const fieldRows = createMemo<FieldRow[]>(() => {
-    const sl = storylines();
-    if (!sl) {
-      return [];
-    }
-    const tournamentList = tournamentArchetypesData() ?? [];
-    if (tournamentList.length === 0) {
-      return [];
-    }
-    const online = onlineLookup();
-
-    function bucket(list: TournamentParticipant[]): Map<string, number> {
-      const m = new Map<string, number>();
-      for (const p of list) {
-        const a = lookupArchetype(p.deckName);
-        const key = a ? normalize(a.label || a.name) : normalize(p.deckName ?? '—');
-        m.set(key, (m.get(key) ?? 0) + 1);
-      }
-      return m;
-    }
-    const topCounts = bucket(topCutParticipants());
-    const d2Counts = bucket(day2Participants());
-    const totalCut = totalTopCut();
-    const totalD2 = totalDay2();
-
-    /** Per-archetype perf aggregates over every participant with a placement. */
-    type PerfAgg = { count: number; sumWins: number; sumPlace: number; best: number };
-    const perfByArch = new Map<string, PerfAgg>();
-    for (const p of participantsData() ?? []) {
-      const a = lookupArchetype(p.deckName);
-      const key = a ? normalize(a.label || a.name) : normalize(p.deckName ?? '—');
-      if (!perfByArch.has(key)) {
-        perfByArch.set(key, { count: 0, sumWins: 0, sumPlace: 0, best: Infinity });
-      }
-      const slot = perfByArch.get(key)!;
-      slot.count++;
-      if (typeof p.wins === 'number') {
-        slot.sumWins += p.wins;
-      }
-      if (typeof p.placement === 'number') {
-        slot.sumPlace += p.placement;
-        if (p.placement < slot.best) {
-          slot.best = p.placement;
-        }
-      }
-    }
-
-    // Compute field share from raw deck counts rather than trusting the
-    // upstream `.percent` field. Upstream uses two different unit conventions
-    // (online: 0..1 fractions; per-tournament: 0..100) which our previous
-    // heuristic mis-classified — anything <1% in per-tournament was being
-    // multiplied by 100, producing e.g. "Hydrapple 87%". Deriving share from
-    // counts is unambiguous.
-    const totalDecklists = tournamentList.reduce((acc, a) => acc + (a.deckCount ?? 0), 0);
-
-    return tournamentList
-      .map<FieldRow>(a => {
-        const key = normalize(a.label || a.name);
-        const onlineHit = online.byNormLabel.get(key) ?? online.byNormName.get(key);
-        const fieldDecks = a.deckCount ?? 0;
-        const fieldPct = totalDecklists > 0 ? (fieldDecks / totalDecklists) * 100 : 0;
-        const topCutCount = topCounts.get(key) ?? 0;
-        const day2Count = d2Counts.get(key) ?? 0;
-        const onlinePct =
-          onlineHit && typeof onlineHit.percent === 'number' && Number.isFinite(onlineHit.percent)
-            ? onlineHit.percent
-            : null;
-        const delta = onlinePct === null ? null : fieldPct - onlinePct;
-        const conversionPct = fieldDecks > 0 ? (topCutCount / fieldDecks) * 100 : null;
-        const day2Pct = totalD2 > 0 ? (day2Count / totalD2) * 100 : null;
-        const cutPct = totalCut > 0 ? (topCutCount / totalCut) * 100 : null;
-        const day2Conversion = totalD2 > 0 && fieldDecks > 0 ? (day2Count / fieldDecks) * 100 : null;
-        const perf = perfByArch.get(key);
-        const avgWins = perf && perf.count > 0 ? perf.sumWins / perf.count : null;
-        const bestPlacement = perf && perf.best !== Infinity ? perf.best : null;
-        return {
-          rawName: a.label || a.name,
-          label: a.label || a.name,
-          archetype: onlineHit ?? a,
-          thumbnails: sl.resolveArchetypeThumbnails(onlineHit, a),
-          fieldPct,
-          fieldDecks,
-          day2Count,
-          day2Pct,
-          day2Conversion,
-          topCutCount,
-          cutPct,
-          avgWins,
-          bestPlacement,
-          onlinePct,
-          delta,
-          conversionPct
-        };
-      })
-      .sort((a, b) => b.fieldPct - a.fieldPct);
-  });
-
-  /** Placement-ordered standings, unsliced — story computation needs the whole
-   * cut (32-player cuts would be truncated by the display slice below). */
-  const fullStandings = createMemo<TournamentParticipant[]>(() => {
-    return (participantsData() ?? [])
-      .filter(p => typeof p.placement === 'number')
-      .sort((a, b) => (a.placement ?? 9999) - (b.placement ?? 9999));
-  });
-
-  /**
-   * Placement-ordered standings, near and around the cut line. Covers the
-   * top ~20 finishers and the cut line so we can show "what was #11."
-   */
-  const standingsList = createMemo<TournamentParticipant[]>(() => fullStandings().slice(0, 24));
-
-  const cutLine = createMemo<number | null>(() => {
-    const cut = topCutParticipants();
-    if (cut.length === 0) {
-      return null;
-    }
-    let max = 0;
-    for (const p of cut) {
-      if (typeof p.placement === 'number' && p.placement > max) {
-        max = p.placement;
-      }
-    }
-    return max || null;
-  });
-
-  const playerCount = () => eventMeta()?.players ?? participantsData()?.length ?? 0;
-
-  return (
-    <article class='callout'>
-      <header class='callout-head'>
-        <h1 class='callout-title'>{eventMeta()?.name ?? prettyTournamentName(props.tournamentKey)}</h1>
-        <p class='callout-meta'>
-          <Show when={playerCount() > 0}>
-            <span>{playerCount().toLocaleString()} players</span>
-          </Show>
-          <Show when={totalDay2() > 0}>
-            <span class='dot'>·</span>
-            <span>{totalDay2().toLocaleString()} to Day 2</span>
-          </Show>
-        </p>
-      </header>
-
-      {/* Gate on loading, not on winner() — players.json can be absent or
-          carry no placement===1, and that must not leave an eternal skeleton. */}
-      <Show
-        when={!participants.loading}
-        fallback={
-          <div class='callout-loading'>
-            <Skeleton height='240px' />
-          </div>
-        }
-      >
-        <StoryBody
-          winner={winner()}
-          winnerArchetype={winnerArchetype()}
-          totalTopCut={totalTopCut()}
-          fieldRows={fieldRows()}
-          standings={standingsList()}
-          topCutParticipants={fullStandings().filter(p => p.madeTopCut)}
-          cutLine={cutLine()}
-          lookupArchetype={lookupArchetype}
-          hasDay2={totalDay2() > 0}
-        />
-      </Show>
-
-      <TopCutStrip participants={topCutParticipants()} lookupArchetype={lookupArchetype} />
-    </article>
-  );
-}
-
-/* ---------- Top cut roster ---------- */
-
-type LookupArchetype = (name: string | null | undefined) => ArchetypeIndexEntry | undefined;
-
-function TopCutStrip(props: { participants: TournamentParticipant[]; lookupArchetype: LookupArchetype }) {
-  const sorted = createMemo(() => props.participants.slice().sort((a, b) => (a.placement ?? 99) - (b.placement ?? 99)));
-  return (
-    <Show when={sorted().length > 0}>
-      <div class='callout-cut-strip'>
-        <h2 class='callout-cut-strip-label' id='callout-cut-heading'>
-          Top cut · {sorted().length}
-        </h2>
-        <ul class='callout-cut-strip-list' aria-labelledby='callout-cut-heading'>
-          <For each={sorted()}>{p => <TopCutRow participant={p} lookupArchetype={props.lookupArchetype} />}</For>
-        </ul>
-      </div>
-    </Show>
-  );
-}
-
-function TopCutRow(props: { participant: TournamentParticipant; lookupArchetype: LookupArchetype }) {
-  const storylines = useStorylines();
-  const p = () => props.participant;
-  const entry = () => props.lookupArchetype(p().deckName);
-  const icons = () => resolveArchetypeIcons(entry() ?? { label: p().deckName }, getArchetypeIconMap());
-  return (
-    <li class='callout-cut-strip-row'>
-      <span class='cut-place'>#{p().placement ?? '—'}</span>
-      <Show when={storylines()?.countryLabel(p().country)} fallback={<span class='cut-country cut-country-empty' />}>
-        {label => <span class='cut-country'>{label()}</span>}
-      </Show>
-      <span class='cut-name'>{p().name}</span>
-      <Show
-        when={entry()}
-        fallback={
-          <span class='cut-deck'>
-            <ArchetypeIcons slugs={icons()} size={18} />
-            <span class='cut-deck-name'>{p().deckName ?? '—'}</span>
-          </span>
-        }
-      >
-        {e => (
-          <A class='cut-deck' href={`/archetypes/${encodeURIComponent(e().name)}`}>
-            <ArchetypeIcons slugs={icons()} size={18} />
-            <span class='cut-deck-name'>{p().deckName}</span>
-          </A>
+      <Show when={hasMovers(weeklyData())}>
+        {w => (
+          <Suspense>
+            <CardMovers weekly={w()} />
+          </Suspense>
         )}
       </Show>
-    </li>
-  );
-}
 
-/* ---------- Story body (the locked-in callout layout) ---------- */
-
-function StoryBody(props: {
-  winner: TournamentParticipant | undefined;
-  winnerArchetype: ArchetypeIndexEntry | undefined;
-  totalTopCut: number;
-  fieldRows: FieldRow[];
-  standings: TournamentParticipant[];
-  topCutParticipants: TournamentParticipant[];
-  cutLine: number | null;
-  lookupArchetype: (name: string | null | undefined) => ArchetypeIndexEntry | undefined;
-  hasDay2: boolean;
-}) {
-  const storylines = useStorylines();
-  // Deck-level stories (conversion, cut mirror) join players to archetypes by
-  // deckName. An event whose players.json lacks it reads as one "—" deck, so
-  // those stories stay off rather than show nonsense.
-  const deckNamesKnown = () => props.standings.some(p => p.deckName);
-  const stories = createMemo(() => {
-    const sl = storylines();
-    if (!sl) {
-      return [];
-    }
-    const known = deckNamesKnown();
-    return sl.buildStories({
-      rows: props.fieldRows,
-      excludeArchetype: props.winnerArchetype,
-      hasDay2: known && props.hasDay2,
-      winner: props.winner,
-      standings: props.standings,
-      topCutParticipants: known ? props.topCutParticipants : [],
-      cutLine: props.cutLine,
-      totalTopCut: props.totalTopCut,
-      lookupArchetype: props.lookupArchetype
-    });
-  });
-  return (
-    <Show when={stories().length > 0}>
-      <div class='callout-stories'>
-        <div class='callout-stories-grid'>
-          <For each={stories()}>{story => <StoryCard story={story} hasDay2={props.hasDay2} />}</For>
-        </div>
-      </div>
-    </Show>
-  );
-}
-
-function StoryCard(props: { story: Story; hasDay2: boolean }) {
-  const storylines = useStorylines();
-  const r = () => props.story.row;
-  // StoryCard only renders from a non-empty stories() list, which requires the
-  // storylines module to be loaded — the fallback never shows in practice.
-  const meta = () => storylines()?.ARC_TAG_META[props.story.tag] ?? { label: '', symbol: '' };
-  const href = () =>
-    props.story.href ?? (r().archetype ? `/archetypes/${encodeURIComponent(r().archetype!.name)}` : '#');
-  const thumbnails = createMemo<string[]>(() => {
-    if (props.story.thumbnails && props.story.thumbnails.length > 0) {
-      return props.story.thumbnails;
-    }
-    return r().thumbnails ?? [];
-  });
-  return (
-    <A class={`story-card story-card-${props.story.tag}`} href={href()}>
-      <div class='story-card-art'>
-        <Show when={thumbnails().length > 0}>
-          {/* Slots run 80-123px. At 1x this and the archetype tiles both pick
-              XS, at 2x both SM, so the same art is one download, not two. */}
-          <CardStack thumbnails={thumbnails()} size='sm' sizes='124px' />
-        </Show>
-      </div>
-      <div class='story-card-head'>
-        <h3 class='story-card-subject'>{props.story.subject}</h3>
-        <span class='story-card-tag'>
-          <span class='story-card-symbol' aria-hidden='true'>
-            {meta().symbol}
-          </span>
-          <span>{props.story.tagLabel}</span>
-        </span>
-      </div>
-      <p class='story-card-figure'>
-        <span class='story-card-value'>{props.story.figure}</span>
-        <span class='story-card-measure'>{props.story.measure}</span>
-      </p>
-      <Show when={props.story.detail}>
-        <p class='story-card-detail'>{props.story.detail}</p>
+      {/* Picking the headline event costs two round trips: the tournaments list,
+          then a size comparison across the weekend cluster. The shell goes in
+          as soon as the list proves an event is coming, so only the second
+          wait is unreserved, and the slot is never held for a band that turns
+          out not to exist. */}
+      <Show
+        when={calloutKey()}
+        keyed
+        fallback={
+          <Show when={calloutPending()}>
+            <EventSkeleton />
+          </Show>
+        }
+      >
+        {key => (
+          <Suspense fallback={<EventSkeleton />}>
+            <EventBand tournamentKey={key} onlineArchetypes={onlineArchetypesData()} onlineScope={isOnlineScope()} />
+          </Suspense>
+        )}
       </Show>
-    </A>
+
+      <MajorsSplit
+        tournaments={tournamentsListData()}
+        upcoming={resolved(upcoming)}
+        upcomingLoading={upcoming.loading}
+      />
+    </div>
   );
+}
+
+/** Reserved shell for the event band: its heading line and the band's height. */
+function EventSkeleton() {
+  return (
+    <section class='home-event' aria-hidden='true'>
+      <header class='home-event-head'>
+        <Skeleton width='min(420px, 70%)' height='29px' />
+      </header>
+      <Skeleton height='300px' />
+    </section>
+  );
+}
+
+/** Movers show only with at least one card to show; right after a rotation both lists can be empty. */
+function hasMovers(weekly: WeeklyReport | null | undefined): WeeklyReport | undefined {
+  return weekly && weekly.movers.rising.length + weekly.movers.falling.length > 0 ? weekly : undefined;
 }
 
 function normalize(s: string): string {
@@ -742,104 +277,4 @@ function normalize(s: string): string {
 /** Normalize-safe match for the residual "Other" bucket. */
 function isOtherEntry(a: ArchetypeIndexEntry): boolean {
   return normalize(a.label || a.name) === 'other';
-}
-
-/* ---------- Recent major row ---------- */
-
-function RecentMajorRow(props: { tournamentKey: string }) {
-  return (
-    <A class='tournament-row tournament-row-dated tournament-row-link' href={scopeHref(props.tournamentKey)}>
-      <DateCell date={tournamentDate(props.tournamentKey)} />
-      <span class='name'>{nameFromTournamentKey(props.tournamentKey)}</span>
-      <span class='players'>{classifyByName(props.tournamentKey)}</span>
-    </A>
-  );
-}
-
-/** Month and day in their own spans, so phones can stack them as a column. */
-function DateCell(props: { date: Date | null }) {
-  const parts = () => shortDateParts(props.date);
-  return (
-    <span class='date'>
-      <Show when={parts()} fallback='—'>
-        {p => (
-          <>
-            <span class='mon'>{p().month}</span> <span class='day'>{p().day}</span>
-          </>
-        )}
-      </Show>
-    </span>
-  );
-}
-
-/**
- * Loading rows for the two event lists: real dated rows with placeholder text
- * and the ink taken out, so each is exactly as tall as the row it stands in
- * for, at every width.
- */
-function TournamentRowsSkeleton(props: { count: number }) {
-  return (
-    <div class='tournament-list' aria-hidden='true'>
-      <For each={Array.from({ length: props.count })}>
-        {() => (
-          <div class='tournament-row tournament-row-dated is-skeleton'>
-            <span class='date'>
-              <span class='mon'>Jun</span> <span class='day'>12</span>
-            </span>
-            <span class='name'>
-              <span>Regional Championship Stuttgart</span>
-            </span>
-            <span class='players'>
-              <span>Regional</span>
-            </span>
-          </div>
-        )}
-      </For>
-    </div>
-  );
-}
-
-/**
- * Upcoming row: an external link when Limitless gives us one, otherwise a
- * plain row — never a `#` anchor that opens an empty tab.
- *
- * The organizer's own event page (venue, schedule, registration) is more use
- * than the Limitless tournament stub, so it wins when both exist.
- */
-function UpcomingRow(props: { event: UpcomingEvent }) {
-  const href = () => props.event.externalUrl ?? props.event.limitlessUrl ?? null;
-  const cells = (
-    <>
-      <DateCell date={parseISODate(props.event.date)} />
-      <span class='name'>{props.event.name}</span>
-      <span class='players'>
-        {labelType(props.event.type)} · {props.event.country}
-      </span>
-    </>
-  );
-  return (
-    <Show when={href()} fallback={<div class='tournament-row tournament-row-dated'>{cells}</div>}>
-      <a class='tournament-row tournament-row-dated tournament-row-link' href={href()!} target='_blank' rel='noopener'>
-        {cells}
-      </a>
-    </Show>
-  );
-}
-
-function classifyByName(key: string): string {
-  const lower = key.toLowerCase();
-  if (lower.includes('international')) {
-    return 'International';
-  }
-  if (lower.includes('regional')) {
-    return 'Regional';
-  }
-  if (lower.includes('special event')) {
-    return 'Special';
-  }
-  return 'Other';
-}
-
-function labelType(t: string): string {
-  return t.charAt(0).toUpperCase() + t.slice(1);
 }

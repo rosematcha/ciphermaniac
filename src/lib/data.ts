@@ -22,9 +22,23 @@ export { snapshotSourceKey } from './data/paths';
 export { fetchRotationIndex, snapshotDateForArchetype, snapshotDateForCard } from './data/snapshots';
 export { fetchPlayerDecks, fetchPlayerIndexSlim, fetchPlayerProfile, fetchPlayerTop } from './data/players';
 export { fetchEarnings, fetchEarningsEvents } from './data/earnings';
-export { fetchMajorsTrendReport, fetchOnlineTrendReport } from './data/trends';
-export type { TrendTimelinePoint, WeeklyDeck, WeeklyDeckCard, WeeklyMover, WeeklyReport } from './data/trends';
-export { fetchFormatBanlist, fetchFormatsList, fetchMaster, fetchMeta, fetchTournamentsList } from './data/reports';
+export { fetchMajorsTrendReport, fetchOnlineTrendReport, fetchOnlineWeeklyReport } from './data/trends';
+export type {
+  TrendTimelinePoint,
+  WeeklyArchetype,
+  WeeklyDeck,
+  WeeklyDeckCard,
+  WeeklyMover,
+  WeeklyReport
+} from './data/trends';
+export {
+  fetchFormatBanlist,
+  fetchFormatsList,
+  fetchMajorWinners,
+  fetchMaster,
+  fetchMeta,
+  fetchTournamentsList
+} from './data/reports';
 export type { MasterPayload } from './data/reports';
 export {
   fetchArchetype,

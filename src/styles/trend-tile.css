@@ -1,0 +1,98 @@
+/* Mover tiles: the cards-page tile with a week's change over the art, laid out
+   rising beside falling. Shared by /trends and the home page, so it loads with
+   TrendTile rather than with either page. */
+.trends-dir {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.trends-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 32px;
+}
+@media (max-width: 760px) {
+  .trends-two {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+}
+
+/* ---- The tile: the cards-page tile with the change over the art ---- */
+.trend-tile {
+  content-visibility: visible;
+}
+.trend-tile .card-tile-card {
+  border-radius: 8px;
+}
+.trend-tile .card-tile-shade {
+  height: 60%;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.45) 45%, rgba(0, 0, 0, 0) 100%);
+}
+.trend-tile .card-tile-overlay {
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 6px;
+}
+.trend-tile-change {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+/* Over art the light-mode positive/negative inks vanish; the dark-mode values
+   are the ones that read on a shaded photograph in either mode. */
+.trend-tile-change.up .trend-tile-arrow {
+  color: #84c479;
+}
+.trend-tile-change.down .trend-tile-arrow {
+  color: #e07a5e;
+}
+.trend-tile-level {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  opacity: 0.85;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+.trend-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.trend-tile-meta .arche-icon {
+  width: 14px;
+  height: 14px;
+}
+.trends-driver {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* On a phone the tiles are 80px wide and the set code eats the name. */
+@media (max-width: 640px) {
+  .trend-tile .card-tile-set {
+    display: none;
+  }
+}
+
+/* ---- Movers: rising beside falling, four tiles each ---- */
+.trends-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 480px) {
+  .trends-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -12,6 +12,7 @@ import { canonicalizeCardTrendEntries } from './compat';
 import { getSynonymDatabase } from '../../utils/cardSynonyms';
 import type { MajorsTrendsPayload } from '../majorsTrends';
 import type { WeeklyReport } from '../../../shared/onlineMeta/types';
+import { isRecord } from '../../../shared/data/validate';
 
 export type {
   WeeklyArchetype,
@@ -112,6 +113,26 @@ export async function fetchOnlineTrendReport(): Promise<OnlineTrendsPayload | nu
       falling: canonicalizeCardTrendEntries(raw.cardTrends.falling ?? [], db)
     }
   };
+}
+
+/**
+ * Only this week's report from the trends file, for pages that need neither the
+ * daily series nor the canonicalized card lists (and so skip the synonym
+ * database). Null when the file is missing or predates the weekly report.
+ */
+export async function fetchOnlineWeeklyReport(): Promise<WeeklyReport | null> {
+  const raw = await fetchJsonOptional<unknown>(`/reports/${encodeURIComponent(TRENDS_FOLDER)}/trends.json`).catch(
+    () => null
+  );
+  const weekly = isRecord(raw) ? raw.weekly : null;
+  const movers = isRecord(weekly) ? weekly.movers : null;
+  const usable =
+    isRecord(weekly) &&
+    Array.isArray(weekly.archetypes) &&
+    isRecord(movers) &&
+    Array.isArray(movers.rising) &&
+    Array.isArray(movers.falling);
+  return usable ? (weekly as unknown as WeeklyReport) : null;
 }
 
 /**

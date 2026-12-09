@@ -1,0 +1,269 @@
+/* Home's event band, stories and card movers. Loaded with their lazy chunks
+   (src/pages/home/EventBand.tsx, CardMovers.tsx); the page frame and the
+   majors split stay in components.css. */
+.home-band,
+.home-story {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  min-width: 0;
+}
+.home-band {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 24px;
+  padding: 16px;
+}
+.home-band .card-stack-slot,
+.home-story .card-stack-slot {
+  box-shadow: none;
+}
+.home-champ {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  color: var(--fg);
+  text-decoration: none;
+}
+.home-champ:hover {
+  text-decoration: none;
+}
+.home-champ:hover .home-champ-name {
+  text-decoration: underline;
+}
+/* The fan fills the band's height, so the champion lines up with the Top 8;
+   smaller slots keep its rotated corners inside the box. */
+.home-champ-art {
+  align-self: stretch;
+  min-height: 200px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.home-champ-art .card-stack-slot {
+  height: 78%;
+}
+.home-champ-body {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.home-champ-name {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.home-champ-record {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.home-champ-deck {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.home-champ-deck .home-country {
+  margin-left: 4px;
+}
+.home-cut-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.home-cut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.home-cut-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 34px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14px;
+}
+.home-cut-row:last-child {
+  border-bottom: 0;
+}
+.home-place {
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.home-player {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-deck {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg);
+}
+.home-deck span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-stories {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.home-story {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 16px 10px 10px;
+  text-decoration: none;
+  transition: border-color var(--ms-base) var(--ease-base);
+}
+a.home-story:hover {
+  border-color: var(--fg);
+  text-decoration: none;
+}
+.home-story-art {
+  height: 88px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.home-story-art .card-stack {
+  padding: 4px;
+}
+.home-story-art .card-stack-slot {
+  height: 94%;
+}
+.home-story-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.home-story-subject {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.home-story-line {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.home-story-value {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.home-bar {
+  position: relative;
+  display: block;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+.home-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.home-bar-tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--fg);
+}
+@media (max-width: 900px) {
+  .home-band {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .home-champ {
+    grid-column: auto;
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+  .home-champ-art {
+    min-height: 165px;
+  }
+  .home-cut {
+    border-top: 1px solid var(--rule);
+    padding-top: 12px;
+  }
+  .home-stories {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Phones: the Top 8 keeps every row, tighter and without rules. */
+@media (max-width: 560px) {
+  .home-band {
+    padding: 12px;
+    gap: 12px;
+  }
+  .home-champ {
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .home-champ-art {
+    min-height: 0;
+  }
+  .home-cut-title {
+    margin-bottom: 2px;
+  }
+  .home-cut-row {
+    min-height: 30px;
+    border-bottom: 0;
+    font-size: 13px;
+  }
+}
+
+/* Rising over falling below desktop width: side by side, a tablet's tiles are
+   too narrow for the name and the change over the art. */
+@media (max-width: 900px) {
+  /* Doubled class: trend-tile.css can load after this file. */
+  .trends-two.home-movers {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+}
+
+/* Card movers: four across on phones too, so the section stays two short rows. */
+@media (max-width: 480px) {
+  .home-movers .trends-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .home-movers .trend-tile .card-tile-overlay {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 4px;
+  }
+  .home-movers .trend-tile-change {
+    font-size: 14px;
+  }
+  .home-movers .trend-tile .card-tile-set,
+  .home-movers .trend-tile-meta {
+    display: none;
+  }
+  .home-movers .trend-tile .card-tile-name {
+    font-size: 11px;
+  }
+}

@@ -3,6 +3,7 @@ import { type JSX, Show } from 'solid-js';
 import { CardImage } from '../../components/CardImage';
 import { prefetchCardPage } from '../../lib/prefetch';
 import { signedPercent, wholePercent } from './weekly';
+import '../../styles/trend-tile.css';
 
 interface TrendTileProps {
   name: string;

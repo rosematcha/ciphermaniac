@@ -23,6 +23,7 @@ import { composeRelease, type ReleaseRoots, type ReleaseScope } from '../../shar
 import { canonicalStringify } from '../../shared/data/canonicalJson.ts';
 import { sha256HexString } from '../../shared/data/hash.ts';
 import { buildTournamentCatalog } from './event-cli.ts';
+import { majorTournaments } from '../../shared/data/tournamentKeys.ts';
 import { createR2Client, getJsonResult, putJson, runR2Batch, withR2Retry } from './lib/r2.mjs';
 import { listR2Objects } from './lib/r2Inventory.mjs';
 import { decimalBoundaries, listR2ObjectsInRanges } from './lib/build/rangedListing';
@@ -185,6 +186,63 @@ export async function assertNoEventRegression(
     );
   }
   console.log(`[build-loop] regression guard: ${previous.length} served event(s) all present`);
+}
+
+/** How many of the newest majors get a winner in `winners.json`; the home page lists fewer. */
+const WINNER_MAJORS = 12;
+
+export interface CatalogWinner {
+  player: string;
+  deck: string | null;
+}
+
+/**
+ * Winners of the newest majors, keyed by event folder, so the home page can show each
+ * winner's deck without downloading every event's players.json. Reads one players.json
+ * per listed major; an event without a first place, or whose file can't be read, is left out.
+ */
+export async function buildWinnersCatalog(
+  catalog: string[],
+  events: Record<string, string>,
+  load: <T>(key: string) => Promise<T | null>
+): Promise<Record<string, CatalogWinner>> {
+  const majors = majorTournaments(catalog).slice(0, WINNER_MAJORS);
+  const entries = await Promise.all(
+    majors.map(async folder => {
+      const root = events[folder]?.replace(/^\/+|\/+$/g, '');
+      // A failed read leaves that winner out; the list is a convenience and
+      // must not stop a release.
+      const players = root
+        ? await load<Array<{ placement?: number; name?: string; deckName?: string | null }>>(
+            `${root}/players.json`
+          ).catch(() => null)
+        : null;
+      const first = Array.isArray(players) ? players.find(p => p.placement === 1) : undefined;
+      return first?.name ? ([folder, { player: first.name, deck: first.deckName ?? null }] as const) : null;
+    })
+  );
+  return Object.fromEntries(entries.filter(e => e !== null));
+}
+
+/**
+ * Publish the event catalog and the newest majors' winners under one immutable root, named
+ * for their content, and return that root. A root already complete is reused as is.
+ */
+async function publishCatalog(
+  events: Record<string, string>,
+  load: <T>(key: string) => Promise<T | null>,
+  publish: (key: string, body: unknown) => Promise<void>,
+  gen: (obj: unknown) => string
+): Promise<string> {
+  const catalog = buildTournamentCatalog(Object.keys(events));
+  const winners = await buildWinnersCatalog(catalog, events, load);
+  const catalogRoot = `releases/v1/catalogs/${gen({ catalog, winners })}`;
+  if (!(await load(`${catalogRoot}/_complete.json`))) {
+    await publish(`${catalogRoot}/tournaments.json`, catalog);
+    await publish(`${catalogRoot}/winners.json`, winners);
+    await publish(`${catalogRoot}/_complete.json`, { objectCount: 2 });
+  }
+  return `/${catalogRoot}`;
 }
 
 /** The events production serves, with an existence probe for their bodies. */
@@ -520,15 +578,7 @@ async function main(): Promise<void> {
     await assertNoEventRegression(Object.keys(events), load);
   }
 
-  // ---- Catalog (fresh) ----
-  const catalog = buildTournamentCatalog(Object.keys(events));
-  const catalogRoot = `releases/v1/catalogs/${gen(catalog)}`;
-  const catalogMarker = await load(`${catalogRoot}/_complete.json`);
-  if (!catalogMarker) {
-    await publish(`${catalogRoot}/tournaments.json`, catalog);
-    await publish(`${catalogRoot}/_complete.json`, { objectCount: 1 });
-  }
-  roots.catalogs = `/${catalogRoot}`;
+  roots.catalogs = await publishCatalog(events, load, publish, gen);
 
   // ---- Complete captured scopes ----
   const captures = await discoverCapturedScopes(client, bucket);
