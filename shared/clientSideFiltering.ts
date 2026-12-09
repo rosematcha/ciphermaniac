@@ -12,7 +12,6 @@ import { assignRanks, calculatePercentage, createDistFromHistogram, sortReportIt
 import { listedDeckCount } from './data/reports/cardReport.js';
 import { computeSuccessTags, SUCCESS_TAG_NAMES } from './data/contracts.js';
 import type { Deck, DeckCard, Filter, Operator } from './deckTypes.js';
-import type { CardPresence, CooccurrenceContext } from './cardCooccurrenceTypes';
 
 export type { Deck };
 
@@ -263,32 +262,20 @@ interface AggregateOptions {
    * the pipeline; this flag only governs the client-side aggregation.
    */
   deckInstances?: boolean;
-  /**
-   * Also build a co-occurrence presence index in the SAME pass (which decks run
-   * each card, deduped per deck, copies>0 only). Lets a caller that needs both
-   * the report and the co-occurrence analysis avoid a second full walk over the
-   * filtered decks. Mirrors `buildCooccurrence` exactly so the output matches.
-   */
-  cooccurrence?: boolean;
 }
 
 interface AggregateResult {
   report: FilteredReport;
-  cooccurrence?: CooccurrenceContext;
 }
 
 /**
- * Aggregate a deck subset into a report, optionally also producing a
- * co-occurrence presence index in the same pass.
+ * Aggregate a deck subset into a report.
  * @param decks
  * @param options
  */
 function aggregateDecks(decks: Deck[], options: AggregateOptions = {}): AggregateResult {
   const wantDeckInstances = options.deckInstances ?? false;
-  const wantCooccurrence = options.cooccurrence ?? false;
   const cardUsage = new Map<string, CardUsage>();
-  // Co-occurrence presence: cardId → decks running it (deduped, copies>0).
-  const presence = wantCooccurrence ? new Map<string, CardPresence>() : null;
 
   decks.forEach((deck, deckIndex) => {
     const cards = getDeckCards(deck);
@@ -299,7 +286,7 @@ function aggregateDecks(decks: Deck[], options: AggregateOptions = {}): Aggregat
     // Collapse duplicate printings within THIS deck before counting: two
     // printings of the same card canonicalized to one cardId must credit
     // `usage.found` once (never >100% playrate) with their copies summed for
-    // the count distribution. Mirrors buildCooccurrence's per-deck dedupe.
+    // the count distribution.
     const perDeck = new Map<string, number>();
     cards.forEach(card => {
       const cardId = buildCardKeyFromCard(card);
@@ -342,20 +329,6 @@ function aggregateDecks(decks: Deck[], options: AggregateOptions = {}): Aggregat
         });
       }
       usage.histogram.set(totalCount, (usage.histogram.get(totalCount) || 0) + 1);
-
-      // Presence ignores zero-copy entries; perDeck already dedupes per deck.
-      if (presence && totalCount > 0) {
-        let entry = presence.get(cardId);
-        if (!entry) {
-          entry = {
-            ref: { cardId, name: usage.name, set: usage.set, number: usage.number, category: usage.category },
-            deckIds: new Set<string>(),
-            count: 0
-          };
-          presence.set(cardId, entry);
-        }
-        entry.deckIds.add(deckId);
-      }
     }
   });
 
@@ -399,13 +372,7 @@ function aggregateDecks(decks: Deck[], options: AggregateOptions = {}): Aggregat
   const rankedItems = assignRanks(sortedItems);
 
   const report: FilteredReport = { deckTotal, items: rankedItems };
-  if (!presence) {
-    return { report };
-  }
-  for (const entry of presence.values()) {
-    entry.count = entry.deckIds.size;
-  }
-  return { report, cooccurrence: { totalDecks: deckTotal, presence } };
+  return { report };
 }
 
 function deriveSuccessTags(
@@ -557,50 +524,5 @@ export function generateReportForFilters(decks: Deck[], archetypeBase: string, f
       generatedClientSide: true,
       filterCount: normalizedFilters.length
     }
-  };
-}
-
-export interface FilteredReportWithCooccurrence {
-  report: FilteredReport;
-  cooccurrence: CooccurrenceContext;
-}
-
-/**
- * Aggregate the report AND the co-occurrence presence index for a filter set in
- * a single pass over the matching decks. The archetype "filters" panel needs
- * both — deriving them separately walks every (deck × card) twice. The
- * co-occurrence output matches a standalone `buildCooccurrence(matchingDecks,
- * report.items)` because refs are stamped from the same per-card metadata and
- * the per-deck dedupe / copies>0 rules are mirrored.
- * @param decks
- * @param archetypeBase
- * @param filters
- */
-export function generateReportAndCooccurrence(
-  decks: Deck[],
-  archetypeBase: string,
-  filters: any[]
-): FilteredReportWithCooccurrence {
-  const normalizedFilters = normalizeFilters(filters);
-  const matchingDecks = filterDecks(decks, archetypeBase, filters);
-
-  logger.info('Generated client-side report + co-occurrence for filters', {
-    archetypeBase,
-    totalDecks: decks.length,
-    matchingDeckCount: matchingDecks.length,
-    filters: summarizeFilters(normalizedFilters)
-  });
-
-  const { report, cooccurrence } = aggregateDecks(matchingDecks, { cooccurrence: true });
-  return {
-    report: {
-      ...report,
-      raw: {
-        generatedClientSide: true,
-        filterCount: normalizedFilters.length
-      }
-    },
-    // aggregateDecks always returns `cooccurrence` when requested.
-    cooccurrence: cooccurrence as CooccurrenceContext
   };
 }

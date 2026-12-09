@@ -142,4 +142,4 @@ export interface MetaReport {
   tournaments: MetaTournamentEntry[];
 }
 
-export type { Deck, DeckCard } from '../../shared/deckTypes.js';
+export type { DeckCard } from '../../shared/deckTypes.js';
