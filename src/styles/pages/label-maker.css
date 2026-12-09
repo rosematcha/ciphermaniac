@@ -373,8 +373,8 @@
     padding-bottom: var(--space-2);
     background: var(--bg);
   }
-  /* Two outputs side by side; Clear takes its own row so three labels never
-     squeeze onto two lines each in the narrow rail. */
+  /* Two columns, so four actions sit as a 2 x 2 grid instead of squeezing
+     their labels onto two lines each in the narrow rail. */
   .lm-queue-head .lm-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;

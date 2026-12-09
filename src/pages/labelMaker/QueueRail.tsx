@@ -31,31 +31,38 @@ interface QueueRailProps {
   busy: boolean;
   onPrintAll: () => void;
   onDownloadPdf: () => void;
+  onExport: () => void;
+  onImport: () => void;
   onEdit: (item: QueuedLabel) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
 }
 
-export function QueueRail(props: QueueRailProps) {
-  const [clearArmed, setClearArmed] = createSignal(false);
-  let clearTimer = 0;
-  onCleanup(() => window.clearTimeout(clearTimer));
-
-  /**
-   * Two-step rather than a confirm dialog: twelve queued labels is real work to
-   * lose, and the second click re-arms itself after a few seconds so a stray
-   * first click doesn't leave a loaded gun on the page.
-   */
-  function clearQueue() {
-    if (!clearArmed()) {
-      setClearArmed(true);
-      clearTimer = window.setTimeout(() => setClearArmed(false), 4000);
-      return;
+/**
+ * Two-step rather than a confirm dialog: twelve queued labels is real work to
+ * lose, and the second click re-arms itself after a few seconds so a stray
+ * first click doesn't leave a loaded gun on the page.
+ */
+function createArmed(onFire: () => void) {
+  const [armed, setArmed] = createSignal(false);
+  let timer = 0;
+  onCleanup(() => window.clearTimeout(timer));
+  function click() {
+    window.clearTimeout(timer);
+    setArmed(!armed());
+    if (armed()) {
+      timer = window.setTimeout(() => setArmed(false), 4000);
+    } else {
+      onFire();
     }
-    window.clearTimeout(clearTimer);
-    setClearArmed(false);
-    props.onClear();
   }
+  return { armed, click };
+}
+
+export function QueueRail(props: QueueRailProps) {
+  const clear = createArmed(() => props.onClear());
+  // Importing replaces the queue, so it asks the same way Clear does.
+  const replace = createArmed(() => props.onImport());
 
   return (
     <section class='lm-queue'>
@@ -70,13 +77,24 @@ export function QueueRail(props: QueueRailProps) {
           <button type='button' class='btn btn-secondary' onClick={() => props.onDownloadPdf()} disabled={props.busy}>
             Download PDF
           </button>
+          <button type='button' class='btn btn-secondary' onClick={() => props.onExport()}>
+            Export list
+          </button>
           <button
             type='button'
             class='btn btn-secondary'
-            classList={{ 'lm-danger': clearArmed() }}
-            onClick={clearQueue}
+            classList={{ 'lm-danger': replace.armed() }}
+            onClick={() => replace.click()}
           >
-            {clearArmed() ? 'Click again to clear' : 'Clear queue'}
+            {replace.armed() ? 'Replace queue?' : 'Import list'}
+          </button>
+          <button
+            type='button'
+            class='btn btn-secondary'
+            classList={{ 'lm-danger': clear.armed() }}
+            onClick={() => clear.click()}
+          >
+            {clear.armed() ? 'Click again to clear' : 'Clear queue'}
           </button>
         </div>
       </div>

@@ -10,6 +10,7 @@ import { renderReturnLabel } from '../lib/labelmaker/returnLabel';
 import {
   buildPrintDocument,
   loadQueue,
+  parseQueue,
   type PrintJob,
   type QueuedLabel,
   resolveDims,
@@ -65,6 +66,31 @@ async function savePdf(items: LabelJob[], name: string, contact: Contact | null)
   const url = URL.createObjectURL(new Blob([await buildPdf(pages)], { type: 'application/pdf' }));
   saveFile(url, `${name}.pdf`);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The queue exactly as stored, so it reads straight back through parseQueue. Contact details stay out. */
+function exportQueueFile(items: QueuedLabel[]) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }));
+  saveFile(url, 'deck-box-labels.json');
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Asks for an exported list and hands back its labels, or reports a file with none in it. */
+function pickQueueFile(onRead: (items: QueuedLabel[]) => void, onEmpty: () => void) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'application/json,.json';
+  input.addEventListener('change', () => {
+    void input.files?.[0]?.text().then(text => {
+      const items = parseQueue(text);
+      if (items.length > 0) {
+        onRead(items);
+      } else {
+        onEmpty();
+      }
+    });
+  });
+  input.click();
 }
 
 function newId(): string {
@@ -140,26 +166,13 @@ export function LabelMakerPage() {
     return effectiveTitle().trim().replace(/\s+/g, '-').toLowerCase() || 'label';
   }
 
-  /** Canvas → data URL, with the taint failure spelled out rather than swallowed. */
-  function snapshotPng(): string | null {
-    const canvas = canvasRef;
-    if (!canvas) {
-      return null;
-    }
+  /** Canvas → PNG, with the taint failure spelled out rather than swallowed. */
+  function download() {
     try {
-      const url = canvas.toDataURL('image/png');
+      saveFile(canvasRef?.toDataURL('image/png') ?? '', `${fileSlug()}.png`);
       setError(null);
-      return url;
     } catch {
       setError('Could not read the label image. Reload the page and try again.');
-      return null;
-    }
-  }
-
-  function download() {
-    const data = snapshotPng();
-    if (data) {
-      saveFile(data, `${fileSlug()}.png`);
     }
   }
 
@@ -260,6 +273,18 @@ export function LabelMakerPage() {
     return exporting(() => savePdf(items, `labels-${String(items.length)}`, back), PDF_FAILED);
   }
 
+  /** Replaces the queue with an exported list. The rail asks first when that would drop labels. */
+  function importQueue() {
+    pickQueueFile(
+      items => {
+        commitQueue(items);
+        resetEditor();
+        setError(null);
+      },
+      () => setError('That file has no labels in it.')
+    );
+  }
+
   return (
     <div class='lm-page'>
       <section class='hero'>
@@ -322,6 +347,11 @@ export function LabelMakerPage() {
                   >
                     Download PDF
                   </button>
+                  <Show when={queue().length === 0}>
+                    <button type='button' class='btn btn-ghost' onClick={importQueue}>
+                      Import list
+                    </button>
+                  </Show>
                 </div>
                 <span class='lm-dims num'>
                   {dims().wDots} × {dims().hDots} dots · {dims().wMm} × {dims().hMm} mm at {dims().dpi} dpi ·{' '}
@@ -363,6 +393,8 @@ export function LabelMakerPage() {
               busy={busy()}
               onPrintAll={() => void printQueue()}
               onDownloadPdf={() => void downloadQueuePdf()}
+              onExport={() => exportQueueFile(queue())}
+              onImport={importQueue}
               onEdit={editQueued}
               onRemove={removeQueued}
               onClear={() => {

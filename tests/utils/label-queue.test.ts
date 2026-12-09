@@ -145,3 +145,19 @@ test('parseQueue keeps the color flag and treats older entries as thermal', () =
   assert.strictEqual(colored.size.color, true);
   assert.strictEqual(legacy.size.color, false);
 });
+
+test('an exported list imports back unchanged', () => {
+  const queue: QueuedLabel[] = [
+    {
+      id: 'a',
+      config: { ...defaultConfig, pokemon1: 'dragapult-ex', title: 'Dragapult' },
+      size: { printerId: 'ql800', labelId: 's4x2', custom: null, color: true }
+    },
+    {
+      id: 'b',
+      config: { ...defaultConfig, pokemon1: 'gardevoir-ex' },
+      size: { printerId: 'ql800', labelId: 'dk1209', custom: null, color: false }
+    }
+  ];
+  assert.deepStrictEqual(parseQueue(JSON.stringify(queue, null, 2)), queue);
+});
