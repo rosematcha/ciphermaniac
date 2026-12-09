@@ -14,6 +14,8 @@ interface BottomSheetProps {
   bare?: boolean;
   /** Another class beside `sheet`. */
   class?: string;
+  /** Focus the sheet itself on open, not its first control, so a search box doesn't raise the keyboard. */
+  focusSheet?: boolean;
 }
 
 /**
@@ -74,8 +76,8 @@ export const BottomSheet: ParentComponent<BottomSheetProps> = props => {
       if (!dialog) {
         return;
       }
-      const nodes = focusableIn(dialog);
-      (nodes[0] ?? dialog).focus();
+      const first = props.focusSheet ? undefined : focusableIn(dialog)[0];
+      (first ?? dialog).focus();
     });
 
     onCleanup(() => {
@@ -93,6 +95,7 @@ export const BottomSheet: ParentComponent<BottomSheetProps> = props => {
           class={props.class ? `sheet ${props.class}` : 'sheet'}
           classList={{ open: shown() }}
           role='dialog'
+          tabIndex={-1}
           aria-modal='true'
           aria-label={props.ariaLabel ?? props.title}
         >

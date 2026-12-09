@@ -7,7 +7,6 @@
 import { inFinish } from '../cardPage/playedInModel';
 import type { ListCard } from '../../lib/data/lists';
 import type { CardItem } from '../../types';
-import { cardUid } from '../../../shared/data/cardIdentity';
 import { foldSearch } from '../../utils/searchFold';
 import {
   type ArchetypeList,
@@ -339,8 +338,8 @@ export interface SearchGroup {
 const copiesTag = (counts: readonly number[]): string =>
   `${counts[0]} to ${counts[counts.length - 1] === 4 ? '4+' : counts[counts.length - 1]} copies`;
 
-/** Each card's share of the lists the other filters leave. */
-function sharesFor(pool: FilterPool, spec: FilterSpec): Map<string, number> {
+/** Each card's share of the lists the other filters leave. Independent of the search text. */
+export function sharesFor(pool: FilterPool, spec: FilterSpec): Map<string, number> {
   const shares = new Map<string, number>();
   const base = spec.rules.length ? null : subset(pool, spec);
   for (const key of pool.faces.keys()) {
@@ -354,8 +353,12 @@ function sharesFor(pool: FilterPool, spec: FilterSpec): Map<string, number> {
  * cards, then what the filters make more common, then every card, the staples whose count splits
  * first and the near-certain ones last.
  */
-export function searchGroups(pool: FilterPool, spec: FilterSpec, query: string): SearchGroup[] {
-  const shares = sharesFor(pool, spec);
+export function searchGroups(
+  pool: FilterPool,
+  spec: FilterSpec,
+  query: string,
+  shares: ReadonlyMap<string, number> = sharesFor(pool, spec)
+): SearchGroup[] {
   const row = (key: string, extra: Partial<SearchRow> = {}): SearchRow => ({
     key,
     card: pool.faces.get(key)!,
@@ -411,19 +414,16 @@ function idleGroups(pool: FilterPool, spec: FilterSpec, { shares, row, byShare }
 
 /**
  * The cards a filtered set of lists plays, as report items: inclusion and copy counts over these
- * lists, in the report's own order, with cards the report lacks after the rest.
+ * lists, in the report's own order, with cards the report lacks after the rest. A card the report
+ * has keeps the report's printing and type fields, so it lands in the same section and links to
+ * the same page as it does unfiltered.
  * @param lists - The lists the filters leave
- * @param order - The report's cards, whose order the result keeps
+ * @param report - The report's cards, whose order and fields the result keeps
  */
-export function poolItems(pool: FilterPool, lists: readonly PoolList[], order: readonly CardItem[]): CardItem[] {
+export function poolItems(pool: FilterPool, lists: readonly PoolList[], report: readonly CardItem[]): CardItem[] {
   const total = lists.length;
-  const rank = new Map<string, number>();
-  order.forEach((item, i) => {
-    if (!rank.has(item.name)) {
-      rank.set(item.name, i);
-    }
-  });
-  const items: CardItem[] = [];
+  const rank = new Map(report.map((item, i) => [item, i]));
+  const items: { item: CardItem; at: number }[] = [];
   for (const [key, card] of pool.faces) {
     const tally = new Map<number, number>();
     for (const list of lists) {
@@ -434,20 +434,37 @@ export function poolItems(pool: FilterPool, lists: readonly PoolList[], order: r
     }
     const found = [...tally.values()].reduce((a, b) => a + b, 0);
     if (found > 0) {
-      items.push(poolItem(card, found, total, tally));
+      const face = reportFace(card, report);
+      items.push({
+        item: { ...face, ...poolStats(found, total, tally) },
+        at: rank.get(face) ?? Number.MAX_SAFE_INTEGER
+      });
     }
   }
-  const at = (item: CardItem) => rank.get(item.name) ?? Number.MAX_SAFE_INTEGER;
-  return items.sort((a, b) => at(a) - at(b) || b.pct - a.pct);
+  return items.sort((a, b) => a.at - b.at || b.item.pct - a.item.pct).map(entry => entry.item);
 }
 
-function poolItem(card: ListCard, found: number, total: number, tally: ReadonlyMap<number, number>): CardItem {
+/** The report's own item for a list card (by canonical UID, then name), or the card as the list has it. */
+function reportFace(card: ListCard, report: readonly CardItem[]): CardItem {
+  const named = report.filter(item => item.name === card.name);
+  const match = named.find(item => card.uid && item.uid === card.uid) ?? named[0];
+  if (match) {
+    return match;
+  }
   return {
     name: card.name,
     set: card.set || undefined,
     number: card.number || undefined,
-    uid: (card.set && card.number ? cardUid(card.name, card.set, card.number) : null) ?? undefined,
+    uid: card.uid || undefined,
     category: card.category,
+    found: 0,
+    total: 0,
+    pct: 0
+  };
+}
+
+function poolStats(found: number, total: number, tally: ReadonlyMap<number, number>) {
+  return {
     found,
     total,
     pct: (100 * found) / Math.max(1, total),

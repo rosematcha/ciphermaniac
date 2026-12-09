@@ -189,6 +189,25 @@ test('filtered card items count the pool, in the report order', () => {
   );
 });
 
+test('a filtered card keeps the report printing and type, so it stays in its section', () => {
+  const pool = box();
+  const boss = {
+    name: 'Boss',
+    set: 'PAL',
+    number: '172',
+    trainerType: 'supporter',
+    category: 'trainer/supporter',
+    found: 1,
+    total: 1,
+    pct: 100
+  };
+  const [first] = poolItems(pool, subset(pool, spec()), [boss]);
+  assert.deepEqual(
+    [first.name, first.set, first.number, first.trainerType, first.category, first.found],
+    ['Boss', 'PAL', '172', 'supporter', 'trainer/supporter', 12]
+  );
+});
+
 test('rule text and badges', () => {
   const pool = box();
   assert.equal(ruleText(rule(pool, 'Boss', ANY)), 'Boss');

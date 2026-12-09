@@ -12,6 +12,7 @@ import {
   ruleText,
   searchGroups,
   type SearchRow,
+  sharesFor,
   stripCards,
   subset
 } from './filterModel';
@@ -25,7 +26,15 @@ const SEARCH_MENU_WIDTH = 400;
 const MENU_GAP = 8;
 
 type Menu =
-  | { kind: 'card'; key: string; prev: string | null; fromSearch: boolean; x: number; y: number }
+  | {
+      kind: 'card';
+      key: string;
+      /** Cards stepped through to get here (via Often with), oldest first. */
+      trail: string[];
+      fromSearch: boolean;
+      x: number;
+      y: number;
+    }
   | { kind: 'search'; x: number; y: number };
 
 const pct = (n: number): string => `${Math.round(n)}%`;
@@ -86,7 +95,7 @@ export function FilterStrip(props: FilterStripProps) {
       return;
     }
     setQuery('');
-    setMenu({ kind: 'card', key, prev: null, fromSearch: false, ...placeUnder(el, CARD_MENU_WIDTH) });
+    setMenu({ kind: 'card', key, trail: [], fromSearch: false, ...placeUnder(el, CARD_MENU_WIDTH) });
   };
   const openSearch = (el: Element) => {
     if (menu()?.kind === 'search') {
@@ -98,31 +107,42 @@ export function FilterStrip(props: FilterStripProps) {
   };
   /** Move within an open menu, keeping its place on the page. */
   const nav = {
-    card: (key: string, from: { prev?: string; fromSearch?: boolean }) => {
-      const open = menu();
-      if (!open) {
-        return;
-      }
-      if (from.fromSearch) {
-        lastQuery = query();
-      }
-      setQuery('');
-      setMenu({
-        kind: 'card',
-        key,
-        prev: from.prev ?? null,
-        fromSearch: Boolean(from.fromSearch),
-        x: open.x,
-        y: open.y
-      });
-    },
-    search: () => {
+    /** A card picked in the search; Back returns to the search as it was. */
+    fromSearch: (key: string) => {
       const open = menu();
       if (open) {
-        setQuery(lastQuery);
-        setMenu({ kind: 'search', x: open.x, y: open.y });
+        lastQuery = query();
+        setQuery('');
+        setMenu({ kind: 'card', key, trail: [], fromSearch: true, x: open.x, y: open.y });
       }
+    },
+    /** An Often with card; Back returns to this one. */
+    partner: (key: string) => {
+      const open = menu();
+      if (open?.kind === 'card') {
+        setMenu({ ...open, key, trail: [...open.trail, open.key] });
+      }
+    },
+    back: () => {
+      const open = menu();
+      if (open?.kind !== 'card') {
+        return;
+      }
+      if (open.trail.length > 0) {
+        setMenu({ ...open, key: open.trail[open.trail.length - 1], trail: open.trail.slice(0, -1) });
+        return;
+      }
+      setQuery(lastQuery);
+      setMenu({ kind: 'search', x: open.x, y: open.y });
     }
+  };
+  /** Where Back goes from a card menu, if anywhere. */
+  const backLabel = (open: Extract<Menu, { kind: 'card' }>): string | null => {
+    const prev = open.trail[open.trail.length - 1];
+    if (prev) {
+      return props.pool?.faces.get(prev)?.name ?? null;
+    }
+    return open.fromSearch ? 'Search' : null;
   };
 
   onMount(() => {
@@ -185,8 +205,7 @@ export function FilterStrip(props: FilterStripProps) {
               pool={props.pool!}
               state={props.state}
               cardKey={open().key}
-              prev={open().prev}
-              fromSearch={open().fromSearch}
+              backLabel={backLabel(open())}
               phone={phone()}
               count={count()}
               nav={nav}
@@ -205,7 +224,7 @@ export function FilterStrip(props: FilterStripProps) {
             onQuery={setQuery}
             scrollTop={searchScroll}
             onScrolled={top => (searchScroll = top)}
-            onPick={key => nav.card(key, { fromSearch: true })}
+            onPick={nav.fromSearch}
             onClose={close}
           />
         </Match>
@@ -262,6 +281,7 @@ export function FilterStrip(props: FilterStripProps) {
           open={menu() !== null}
           onClose={close}
           bare
+          focusSheet={menu()?.kind === 'search'}
           class='arche-menu-sheet'
           title={menu()?.kind === 'search' ? 'Find a card' : 'Filter by this card'}
         >
@@ -331,16 +351,16 @@ const TICK = (
 );
 
 interface Nav {
-  card: (key: string, from: { prev?: string; fromSearch?: boolean }) => void;
-  search: () => void;
+  partner: (key: string) => void;
+  back: () => void;
 }
 
 interface CardMenuProps {
   pool: FilterPool;
   state: ListsState;
   cardKey: string;
-  prev: string | null;
-  fromSearch: boolean;
+  /** Where Back goes ("Search" or the previous card's name); none on a menu opened from the page. */
+  backLabel: string | null;
   phone: boolean;
   count: number;
   nav: Nav;
@@ -355,7 +375,6 @@ function CardMenu(props: CardMenuProps) {
   const face = () => props.pool.faces.get(props.cardKey);
   const rows = createMemo(() => menuRows(props.pool, props.state.spec(), props.cardKey));
   const often = createMemo(() => partners(props.pool, props.state.spec(), props.cardKey));
-  const prevName = () => (props.prev ? props.pool.faces.get(props.prev)?.name : undefined);
   return (
     <Show when={face()}>
       {card => (
@@ -365,21 +384,12 @@ function CardMenu(props: CardMenuProps) {
           </div>
           <div class='arche-menu-head'>
             <div class='arche-menu-title'>
-              <Show when={props.prev}>
-                {prev => (
-                  <button
-                    type='button'
-                    class='lists-linkbtn arche-menu-back'
-                    onClick={() => props.nav.card(prev(), {})}
-                  >
-                    ‹ {prevName()}
+              <Show when={props.backLabel}>
+                {label => (
+                  <button type='button' class='lists-linkbtn arche-menu-back' onClick={() => props.nav.back()}>
+                    ‹ {label()}
                   </button>
                 )}
-              </Show>
-              <Show when={!props.prev && props.fromSearch}>
-                <button type='button' class='lists-linkbtn arche-menu-back' onClick={() => props.nav.search()}>
-                  ‹ Search
-                </button>
               </Show>
               <h2 class='arche-cmenu-name'>{card().name}</h2>
               <Show when={props.phone}>
@@ -415,11 +425,7 @@ function CardMenu(props: CardMenuProps) {
                   <>
                     {i() > 0 ? ', ' : ''}
                     <span class='arche-cmenu-often-i'>
-                      <button
-                        type='button'
-                        class='lists-linkbtn'
-                        onClick={() => props.nav.card(p.key, { prev: props.cardKey })}
-                      >
+                      <button type='button' class='lists-linkbtn' onClick={() => props.nav.partner(p.key)}>
                         {p.card.name}
                       </button>{' '}
                       {pct(p.inside * 100)}
@@ -454,7 +460,9 @@ interface SearchMenuProps {
 function SearchMenu(props: SearchMenuProps) {
   let input: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
-  const groups = createMemo(() => searchGroups(props.pool, props.state.spec(), props.query));
+  // Shares hang on the filters alone, so typing only re-filters names.
+  const shares = createMemo(() => sharesFor(props.pool, props.state.spec()));
+  const groups = createMemo(() => searchGroups(props.pool, props.state.spec(), props.query, shares()));
   onMount(() => {
     if (!props.phone) {
       input?.focus();
@@ -506,9 +514,11 @@ function SearchMenu(props: SearchMenuProps) {
         <For
           each={groups()}
           fallback={
-            <p class='arche-smenu-none'>
-              No card called “{props.query.trim()}” in {props.label} lists.
-            </p>
+            <Show when={props.query.trim()}>
+              <p class='arche-smenu-none'>
+                No card called “{props.query.trim()}” in {props.label} lists.
+              </p>
+            </Show>
           }
         >
           {group => (

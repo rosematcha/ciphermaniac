@@ -69,6 +69,7 @@ export async function fetchArchetypeLists(tournament: string, names: readonly st
     return decodeListIndex(payload, db, label => wanted.has(normalizeArchetypeName(label))).map(record => ({
       key: `${i}:${record.id}`,
       record,
+      ...(i > 0 ? { secondary: true as const } : {}),
       // A Play-sourced format's events from off Play (EFG's Regionals) were played in person.
       venue: source.venue === 'online' && record.event && !isPlayEventId(record.event.id) ? 'live' : source.venue
     }));

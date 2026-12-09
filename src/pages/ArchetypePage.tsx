@@ -337,16 +337,25 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     const lists = listsData();
     return lists ? buildPool(lists) : undefined;
   });
-  // Filtered, All cards counts the lists the filters leave; otherwise it shows
-  // the report. Until the lists land, a filter has nothing to count.
-  const filtered = () => isFiltered(listsState.spec());
+  // A scope without a list index (a snapshot, an event built before lists.json)
+  // has nothing to filter, so it keeps the report and shows no filter controls.
+  const filterable = () => (pool()?.lists.length ?? 1) > 0;
+  const showFilters = () => filterTab() && filterable();
+  // Filtered, All cards counts the lists the filters leave, from the report's
+  // own source (not the majors the online scope's Lists add); otherwise it
+  // shows the report. Until the lists land, a filter has nothing to count.
+  const filtered = () => filterable() && isFiltered(listsState.spec());
   const cardItems = createMemo<CardItem[] | undefined>(() => {
     const items = props.report.items as CardItem[];
     if (!filtered()) {
       return items;
     }
     const p = pool();
-    return p ? poolItems(p, subset(p, listsState.spec()), items) : undefined;
+    if (!p) {
+      return undefined;
+    }
+    const own = subset(p, listsState.spec()).filter(l => !l.list.secondary);
+    return poolItems(p, own, items);
   });
   const sections = createMemo(() => cardSections(cardItems() ?? []));
 
@@ -408,13 +417,13 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
         <div class='arche-toolbar'>
           <Tabs id='archetype' options={tabOptions()} selected={props.tab} onSelect={props.onTabChange} />
           {/* The filters narrow All cards and Lists; the other tabs have their own data. */}
-          <Show when={filterTab()}>
+          <Show when={showFilters()}>
             <div class='arche-toolbar-controls has-filters'>
               <ListsControls state={listsState} bothVenues={bothVenues()} />
             </div>
           </Show>
         </div>
-        <Show when={filterTab()}>
+        <Show when={showFilters()}>
           <FilterStrip pool={pool()} state={listsState} label={props.label} />
         </Show>
 

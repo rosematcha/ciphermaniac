@@ -15,6 +15,8 @@ export interface ArchetypeList {
   key: string;
   record: ListRecord;
   venue: Venue;
+  /** From a source beside the scope's own report: a recent major on the online scope. */
+  secondary?: true;
 }
 
 /**
