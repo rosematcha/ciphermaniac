@@ -3384,7 +3384,9 @@ a.home-major:hover .home-major-name {
   inset: 0;
   background: var(--fg);
   opacity: 0;
-  z-index: 40;
+  /* Over the sticky top nav (50) and page popovers (60), so a tap at the top
+     of the screen closes the sheet instead of following a nav link. */
+  z-index: 70;
   pointer-events: none;
   transition: opacity var(--ms-base) var(--ease-base);
 }
@@ -3392,12 +3394,19 @@ a.home-major:hover .home-major-name {
   opacity: 0.32;
   pointer-events: auto;
 }
+/* --fg is light in dark mode, which would grey the page out, not dim it. */
+body[data-mode='dark'] .sheet-scrim {
+  background: #000;
+}
+body[data-mode='dark'] .sheet-scrim.open {
+  opacity: 0.5;
+}
 .sheet {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 50;
+  z-index: 80;
   max-height: 80vh;
   display: flex;
   flex-direction: column;
@@ -3453,6 +3462,7 @@ a.home-major:hover .home-major-name {
 }
 .sheet-body {
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px 16px 18px;
   flex: 1 1 auto;
 }

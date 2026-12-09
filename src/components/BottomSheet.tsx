@@ -70,6 +70,10 @@ export const BottomSheet: ParentComponent<BottomSheetProps> = props => {
     };
 
     document.addEventListener('keydown', onKey);
+    // The page stays put under an open sheet, so closing it lands where the reader left off.
+    const root = document.documentElement;
+    const { overflow } = root.style;
+    root.style.overflow = 'hidden';
 
     queueMicrotask(() => {
       const dialog = dialogRef;
@@ -82,6 +86,7 @@ export const BottomSheet: ParentComponent<BottomSheetProps> = props => {
 
     onCleanup(() => {
       document.removeEventListener('keydown', onKey);
+      root.style.overflow = overflow;
       previouslyFocused?.focus?.();
     });
   });
