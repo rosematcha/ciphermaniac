@@ -49,6 +49,8 @@ export interface PoolList {
 export interface FilterPool {
   lists: PoolList[];
   faces: ReadonlyMap<string, ListCard>;
+  /** Each card's name, with its set code when another card shares the name. */
+  labels: ReadonlyMap<string, string>;
 }
 
 /** Floors for "Often with" and "More common in these lists". */
@@ -97,7 +99,20 @@ export function buildPool(lists: readonly ArchetypeList[]): FilterPool {
       .join('|');
     return { list, counts, sig };
   });
-  return { lists: pooled, faces };
+  return { lists: pooled, faces, labels: labelsFor(faces) };
+}
+
+function labelsFor(faces: ReadonlyMap<string, ListCard>): Map<string, string> {
+  const named = new Map<string, number>();
+  for (const card of faces.values()) {
+    named.set(card.name, (named.get(card.name) ?? 0) + 1);
+  }
+  const labels = new Map<string, string>();
+  for (const [key, card] of faces) {
+    const shared = (named.get(card.name) ?? 0) > 1 && card.set;
+    labels.set(key, shared ? `${card.name} (${card.set})` : card.name);
+  }
+  return labels;
 }
 
 const copiesOf = (list: PoolList, key: string): number => bucket(list.counts.get(key) ?? 0);
@@ -164,11 +179,10 @@ export function splitters(pool: FilterPool, lists: readonly PoolList[]): (StripC
 export function stripCards(pool: FilterPool, spec: FilterSpec): { main: StripCard[]; split: StripCard[] } {
   const scoped = scopeLists(pool, spec);
   const techs = techCandidates(scoped.map(list => list.list)).map(t => ({ key: t.key, card: t.card, share: t.share }));
-  const listed = new Set(techs.map(t => t.key));
-  const kept = spec.rules
-    .filter(rule => !listed.has(rule.key))
-    .map(rule => ({ key: rule.key, card: rule.card, share: runShare(scoped, rule.key) }));
-  const main = [...kept, ...techs];
+  // Filtered cards lead, in the order they were set, so a finish change never moves them.
+  const ruled = new Set(spec.rules.map(rule => rule.key));
+  const kept = spec.rules.map(rule => ({ key: rule.key, card: rule.card, share: runShare(scoped, rule.key) }));
+  const main = [...kept, ...techs.filter(t => !ruled.has(t.key))];
   const shown = new Set(main.map(t => t.key));
   const split = splitters(pool, scoped)
     .filter(s => !shown.has(s.key))
@@ -300,15 +314,29 @@ export function menuRows(pool: FilterPool, spec: FilterSpec, key: string): MenuR
   });
 }
 
-/** "3 Night Stretcher", "No Moltres", "4+ Iono". */
-export function ruleText(rule: CardRule): string {
+/**
+ * "3 Night Stretcher", "No Moltres", "4+ Iono".
+ * @param name - The card as the page labels it (see FilterPool.labels)
+ */
+export function ruleText(rule: CardRule, name = rule.card.name): string {
   if (isNone(rule)) {
-    return `No ${rule.card.name}`;
+    return `No ${name}`;
   }
   if (isAny(rule)) {
-    return rule.card.name;
+    return name;
   }
-  return `${rule.allow.map(k => (k === 4 ? '4+' : k)).join(' or ')} ${rule.card.name}`;
+  return `${rule.allow.map(k => (k === 4 ? '4+' : k)).join(' or ')} ${name}`;
+}
+
+/** What a rule asks of its card, as its menu row says it: "With it", "Exactly 2", "Without it". */
+export function ruleTag(rule: CardRule): string {
+  if (isNone(rule)) {
+    return 'Without it';
+  }
+  if (isAny(rule)) {
+    return 'With it';
+  }
+  return rule.allow.map(k => (k === 4 ? '4 or more' : `Exactly ${k}`)).join(', ');
 }
 
 /** The mark on a filtered card's frame: + with it, − without, or the count. */
@@ -370,13 +398,15 @@ export function searchGroups(
   const term = foldSearch(query.trim());
   if (term) {
     const hits = [...pool.faces].filter(([, card]) => foldSearch(card.name).includes(term)).map(([key]) => key);
-    return [
-      {
-        rows: byShare(hits)
-          .slice(0, SEARCH_CAP)
-          .map(key => row(key))
-      }
-    ];
+    return hits.length > 0
+      ? [
+          {
+            rows: byShare(hits)
+              .slice(0, SEARCH_CAP)
+              .map(key => row(key))
+          }
+        ]
+      : [];
   }
   return idleGroups(pool, spec, { shares, row, byShare });
 }

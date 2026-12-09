@@ -338,26 +338,25 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     return lists ? buildPool(lists) : undefined;
   });
   // A scope without a list index (a snapshot, an event built before lists.json)
-  // has nothing to filter, so it keeps the report and shows no filter controls.
+  // has nothing to filter: it keeps the report, and the controls stay in place
+  // but inert, so the page doesn't shift when that becomes known.
   const filterable = () => (pool()?.lists.length ?? 1) > 0;
-  const showFilters = () => filterTab() && filterable();
   // Filtered, All cards counts the lists the filters leave, from the report's
   // own source (not the majors the online scope's Lists add); otherwise it
-  // shows the report. Until the lists land, a filter has nothing to count.
+  // shows the report. A filter set before the lists land keeps the report on
+  // screen, dimmed, until there is something to count.
   const filtered = () => filterable() && isFiltered(listsState.spec());
-  const cardItems = createMemo<CardItem[] | undefined>(() => {
+  const waiting = () => filtered() && !pool();
+  const cardItems = createMemo<CardItem[]>(() => {
     const items = props.report.items as CardItem[];
-    if (!filtered()) {
-      return items;
-    }
     const p = pool();
-    if (!p) {
-      return undefined;
+    if (!filtered() || !p) {
+      return items;
     }
     const own = subset(p, listsState.spec()).filter(l => !l.list.secondary);
     return poolItems(p, own, items);
   });
-  const sections = createMemo(() => cardSections(cardItems() ?? []));
+  const sections = createMemo(() => cardSections(cardItems()));
 
   // Week-to-week changes need a rolling window: the online meta or a format,
   // never a single event or a frozen snapshot. The trends file is the one the
@@ -417,41 +416,52 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
         <div class='arche-toolbar'>
           <Tabs id='archetype' options={tabOptions()} selected={props.tab} onSelect={props.onTabChange} />
           {/* The filters narrow All cards and Lists; the other tabs have their own data. */}
-          <Show when={showFilters()}>
-            <div class='arche-toolbar-controls has-filters'>
+          <Show when={filterTab()}>
+            <div
+              class='arche-toolbar-controls has-filters'
+              classList={{ 'is-inert': !filterable() }}
+              inert={!filterable()}
+            >
               <ListsControls state={listsState} bothVenues={bothVenues()} />
             </div>
           </Show>
         </div>
-        <Show when={showFilters()}>
+        <Show when={filterTab()}>
           <FilterStrip pool={pool()} state={listsState} label={props.label} />
         </Show>
 
         <TabPanel tabs='archetype' selected={props.tab}>
           <Show when={props.tab === 'cards'}>
-            <Show when={cardItems()} fallback={<Skeleton height='320px' />}>
-              <Show
-                when={sections().length > 0}
-                fallback={
-                  <EmptyState title={filtered() ? 'No lists match these filters.' : 'No cards in this report.'} />
-                }
-              >
-                <div class='arche-cards'>
-                  <For each={sections()}>
-                    {section => (
-                      <div class='arche-tier'>
-                        <CardList
-                          title={section.title}
-                          items={section.items}
-                          viewMode='grid'
-                          emptyMessage='No cards in this report.'
-                          cutPct={CUT_PCT}
-                        />
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </Show>
+            <Show
+              when={sections().length > 0}
+              fallback={
+                <EmptyState
+                  title={filtered() ? 'No lists match these filters.' : 'No cards in this report.'}
+                  actions={
+                    filtered() ? (
+                      <button type='button' class='btn btn-secondary' onClick={() => listsState.reset()}>
+                        Clear filters
+                      </button>
+                    ) : undefined
+                  }
+                />
+              }
+            >
+              <div class='arche-cards' classList={{ 'is-waiting': waiting() }} aria-busy={waiting()}>
+                <For each={sections()}>
+                  {section => (
+                    <div class='arche-tier'>
+                      <CardList
+                        title={section.title}
+                        items={section.items}
+                        viewMode='grid'
+                        emptyMessage='No cards in this report.'
+                        cutPct={CUT_PCT}
+                      />
+                    </div>
+                  )}
+                </For>
+              </div>
             </Show>
           </Show>
 

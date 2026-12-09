@@ -218,3 +218,15 @@ test('rule text and badges', () => {
     ['+', '−', '2×']
   );
 });
+
+test('two cards sharing a name are told apart by set, and filtered cards lead the strip', () => {
+  const a = { ...card('Dunsparce', 1, 'pokemon'), set: 'PAL', number: '1', uid: 'dun-pal' };
+  const b = { ...card('Dunsparce', 1, 'pokemon'), set: 'TEF', number: '2', uid: 'dun-tef' };
+  const pool = buildPool(
+    Array.from({ length: 10 }, (_, i) => list([i % 2 ? a : b, ...(i < 3 ? [card('Judge', 1)] : [])]))
+  );
+  assert.deepEqual([pool.labels.get('dun-pal'), pool.labels.get('Judge')], ['Dunsparce (PAL)', 'Judge']);
+  const judge = rule(pool, 'Judge', ANY);
+  assert.equal(ruleText(judge, 'Judge'), 'Judge');
+  assert.equal(stripCards(pool, spec([judge])).main[0].key, 'Judge');
+});

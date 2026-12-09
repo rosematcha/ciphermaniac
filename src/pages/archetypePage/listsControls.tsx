@@ -40,8 +40,13 @@ export function createListsState() {
     );
   const dropRule = (key: string) => setRules(prev => prev.filter(r => r.key !== key));
   const clearRules = () => setRules([]);
+  const reset = () => {
+    setFinish('all');
+    setVenue('all');
+    setRules([]);
+  };
   const spec = (): FilterSpec => ({ finish: finish(), venue: venue(), rules: rules() });
-  return { finish, setFinish, venue, setVenue, rules, setRule, dropRule, clearRules, spec };
+  return { finish, setFinish, venue, setVenue, rules, setRule, dropRule, clearRules, reset, spec };
 }
 export type ListsState = ReturnType<typeof createListsState>;
 

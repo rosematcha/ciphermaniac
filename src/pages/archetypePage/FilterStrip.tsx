@@ -4,11 +4,14 @@ import { CardImage } from '../../components/CardImage';
 import { BottomSheet } from '../../components/BottomSheet';
 import type { ListsState } from './listsControls';
 import {
+  type CardRule,
   type FilterPool,
+  isFiltered,
   isNone,
   menuRows,
   partners,
   ruleBadge,
+  ruleTag,
   ruleText,
   searchGroups,
   type SearchRow,
@@ -74,6 +77,7 @@ export function FilterStrip(props: FilterStripProps) {
   const splitKeys = createMemo(() => strip().split.map(t => t.key));
   const count = createMemo(() => (props.pool ? subset(props.pool, props.state.spec()).length : 0));
   const ruleFor = (key: string) => props.state.rules().find(r => r.key === key);
+  const label = (key: string) => props.pool?.labels.get(key) ?? props.pool?.faces.get(key)?.name ?? '';
 
   /** Centred under what opened it, kept inside the strip's edges. */
   const placeUnder = (el: Element, width: number) => {
@@ -184,8 +188,8 @@ export function FilterStrip(props: FilterStripProps) {
             'is-out': Boolean(ruleFor(key)) && isNone(ruleFor(key)!),
             'is-focus': focused(key)
           }}
-          title={`${t().card.name} · in ${pct(t().share)} of lists`}
-          aria-label={t().card.name}
+          title={`${label(key)} · in ${pct(t().share)} of lists`}
+          aria-label={label(key)}
           aria-haspopup='dialog'
           onClick={e => openCard(key, e.currentTarget)}
         >
@@ -255,7 +259,7 @@ export function FilterStrip(props: FilterStripProps) {
           </Show>
         </div>
       </div>
-      <Chips state={props.state} onOpen={openCard} />
+      <Chips state={props.state} pool={props.pool} count={count()} onOpen={openCard} />
       <Show
         when={phone()}
         fallback={
@@ -292,11 +296,20 @@ export function FilterStrip(props: FilterStripProps) {
   );
 }
 
-/** The filters as chips: tap one to open its menu, × drops it. */
-function Chips(props: { state: ListsState; onOpen: (key: string, el: Element) => void }) {
+/** How many lists the filters leave, then the filters as chips: tap one to open its menu, × drops it. */
+function Chips(props: {
+  state: ListsState;
+  pool: FilterPool | undefined;
+  count: number;
+  onOpen: (key: string, el: Element) => void;
+}) {
+  const text = (rule: CardRule) => ruleText(rule, props.pool?.labels.get(rule.key));
   return (
-    <Show when={props.state.rules().length > 0}>
+    <Show when={props.pool && isFiltered(props.state.spec())}>
       <div class='arche-chips'>
+        <span class='arche-chips-count'>
+          {props.count.toLocaleString()} of {props.pool!.lists.length.toLocaleString()} lists
+        </span>
         <For each={props.state.rules()}>
           {rule => (
             <span class='arche-chip' classList={{ 'is-out': isNone(rule) }}>
@@ -306,12 +319,12 @@ function Chips(props: { state: ListsState; onOpen: (key: string, el: Element) =>
                 aria-haspopup='dialog'
                 onClick={e => props.onOpen(rule.key, e.currentTarget)}
               >
-                {ruleText(rule)}
+                {text(rule)}
               </button>
               <button
                 type='button'
                 class='arche-chip-x'
-                aria-label={`Remove ${ruleText(rule)}`}
+                aria-label={`Remove ${text(rule)}`}
                 onClick={() => props.state.dropRule(rule.key)}
               >
                 ×
@@ -391,7 +404,7 @@ function CardMenu(props: CardMenuProps) {
                   </button>
                 )}
               </Show>
-              <h2 class='arche-cmenu-name'>{card().name}</h2>
+              <h2 class='arche-cmenu-name'>{props.pool.labels.get(props.cardKey) ?? card().name}</h2>
               <Show when={props.phone}>
                 <span class='arche-menu-count'>{props.count.toLocaleString()} lists</span>
               </Show>
@@ -405,6 +418,7 @@ function CardMenu(props: CardMenuProps) {
                   type='button'
                   class='arche-cmenu-row'
                   classList={{ 'is-on': row.on, 'is-zero': row.lists === 0 }}
+                  disabled={row.lists === 0 && !row.on}
                   aria-pressed={row.on}
                   onClick={() =>
                     row.on ? props.state.dropRule(props.cardKey) : props.state.setRule(props.cardKey, card(), row.allow)
@@ -426,7 +440,7 @@ function CardMenu(props: CardMenuProps) {
                     {i() > 0 ? ', ' : ''}
                     <span class='arche-cmenu-often-i'>
                       <button type='button' class='lists-linkbtn' onClick={() => props.nav.partner(p.key)}>
-                        {p.card.name}
+                        {props.pool.labels.get(p.key) ?? p.card.name}
                       </button>{' '}
                       {pct(p.inside * 100)}
                     </span>
@@ -526,7 +540,15 @@ function SearchMenu(props: SearchMenuProps) {
               <Show when={group.label}>
                 <p class='arche-smenu-group-label'>{group.label}</p>
               </Show>
-              <For each={group.rows}>{row => <SearchRowButton row={row} onPick={props.onPick} />}</For>
+              <For each={group.rows}>
+                {row => (
+                  <SearchRowButton
+                    row={row}
+                    label={props.pool.labels.get(row.key) ?? row.card.name}
+                    onPick={props.onPick}
+                  />
+                )}
+              </For>
             </div>
           )}
         </For>
@@ -535,11 +557,11 @@ function SearchMenu(props: SearchMenuProps) {
   );
 }
 
-function SearchRowButton(props: { row: SearchRow; onPick: (key: string) => void }) {
+function SearchRowButton(props: { row: SearchRow; label: string; onPick: (key: string) => void }) {
   const tag = () => {
     const { rule } = props.row;
     if (rule) {
-      return ruleText(rule).replace(rule.card.name, '').trim() || 'With it';
+      return ruleTag(rule);
     }
     return props.row.tag ?? '';
   };
@@ -551,9 +573,11 @@ function SearchRowButton(props: { row: SearchRow; onPick: (key: string) => void 
       onClick={() => props.onPick(props.row.key)}
     >
       <CardImage set={props.row.card.set} number={props.row.card.number} size='xs' alt='' />
-      <span class='arche-srow-name'>{props.row.card.name}</span>
+      <span class='arche-srow-name'>{props.label}</span>
       <span class='arche-srow-tag'>{tag()}</span>
-      <span class='arche-srow-pct'>{props.row.rule ? '' : pct(props.row.share)}</span>
+      <Show when={!props.row.rule}>
+        <span class='arche-srow-pct'>{pct(props.row.share)}</span>
+      </Show>
     </button>
   );
 }
