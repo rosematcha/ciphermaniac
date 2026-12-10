@@ -433,67 +433,120 @@ export function titleLinesFor(config: LabelConfig): string[] {
   return [title];
 }
 
-function drawTextBlock(ctx: CanvasRenderingContext2D, opts: TextBlockOpts) {
-  const { x, maxWidth, config, labelH, u } = opts;
-  const titleLines = titleLinesFor(config);
+// Card-mechanic suffixes read as part of the name before them.
+const SUFFIX = /^(ex|v|vstar|vmax|gx)$/i;
 
-  let { titleSize } = opts;
+/** A break before words[i] is allowed unless it splits a Pokemon's name or parts a suffix from it. */
+function breakAllowed(words: string[], i: number, names: string[]): boolean {
+  const joined = `${words[i - 1]!}-${words[i]!}`.toLowerCase();
+  return !names.some(name => name.includes(joined)) && !SUFFIX.test(words[i]!);
+}
+
+/**
+ * A one-line title too wide for the column breaks at the allowed space that
+ * gives the most even pair of lines, so every label in a set keeps one title
+ * size instead of long names shrinking to fit. With no allowed break it stays
+ * on one line and the caller shrinks it.
+ */
+export function balanceTitle(lines: string[], measure: (line: string) => number, maxWidth: number, names: string[]) {
+  const [line] = lines;
+  if (lines.length !== 1 || !line || measure(line) <= maxWidth) {
+    return lines;
+  }
+  const words = line.split(/\s+/);
+  let best = lines;
+  let bestWidth = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const pair = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
+    const width = Math.max(...pair.map(measure));
+    if (width < bestWidth && breakAllowed(words, i, names)) {
+      best = pair;
+      bestWidth = width;
+    }
+  }
+  return best;
+}
+
+/** Title lines and the one size they all draw at. */
+function titleLayout(ctx: CanvasRenderingContext2D, opts: TextBlockOpts) {
+  const { maxWidth, config, labelH, u } = opts;
+  // A blank title takes no room, so the subtitle and stars stay centered.
+  if (!config.title.trim()) {
+    return { lines: [], size: opts.titleSize };
+  }
+  ctx.font = `800 ${opts.titleSize}px Archivo`;
+  const lines = balanceTitle(
+    titleLinesFor(config),
+    line => ctx.measureText(line).width,
+    maxWidth,
+    [config.pokemon1, config.pokemon2].filter(name => name !== null)
+  );
   // Three or more manual lines would otherwise run off the label, so cap the
   // title by the height it has to live in as well as by each line's width.
-  if (titleLines.length > 2) {
-    titleSize = Math.min(titleSize, (labelH * 0.72) / (titleLines.length * 1.06));
+  let size = lines.length > 2 ? Math.min(opts.titleSize, (labelH * 0.72) / (lines.length * 1.06)) : opts.titleSize;
+  for (const line of lines) {
+    size = Math.min(size, fitText(ctx, line, size, maxWidth, 800, u));
   }
-  for (const line of titleLines) {
-    titleSize = Math.min(titleSize, fitText(ctx, line, titleSize, maxWidth, 800, u));
+  return { lines, size };
+}
+
+function drawSubtitle(ctx: CanvasRenderingContext2D, opts: TextBlockOpts, text: string, y: number) {
+  const { x, maxWidth, config, u } = opts;
+  const caps = config.subtitleStyle === 'caps';
+  const italic = config.subtitleStyle === 'italic';
+  const weight = caps ? 700 : 500;
+  const shown = caps ? text.toUpperCase() : text;
+  const size = fitText(ctx, shown, SUBTITLE_SIZE * u, maxWidth, weight, u, italic);
+  ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px Archivo`;
+  ctx.letterSpacing = caps ? `${1.5 * u}px` : '0px';
+  ctx.fillText(shown, x, y);
+  ctx.letterSpacing = '0px';
+}
+
+function drawThirdRow(ctx: CanvasRenderingContext2D, opts: TextBlockOpts, y: number) {
+  const { x, maxWidth, config, u } = opts;
+  if (config.thirdRow === 'stars') {
+    drawStars(ctx, x, y + THIRD_ROW_H * u * 0.5 - 4 * u, config.stars, config.starsMax, 26 * u, u);
+  } else if (config.thirdRow === 'text' && config.extraText) {
+    const size = fitText(ctx, config.extraText, 24 * u, maxWidth, 600, u);
+    ctx.font = `600 ${size}px Archivo`;
+    ctx.fillText(config.extraText, x, y);
   }
-  const subtitleText = config.subtitle.trim();
-  const showSubtitle = subtitleText.length > 0;
-  const bySize = 23 * u;
-  const rowH = 34 * u;
-  const titleH = titleLines[0] ? titleLines.length * titleSize * 1.06 : 0;
+}
+
+const SUBTITLE_SIZE = 23;
+const THIRD_ROW_H = 34;
+
+function drawTextBlock(ctx: CanvasRenderingContext2D, opts: TextBlockOpts) {
+  const { x, config, labelH, u } = opts;
+  const title = titleLayout(ctx, opts);
+  const subtitle = config.subtitle.trim();
   const showThird = config.layout === 'keepsake' && config.thirdRow !== 'none';
-  const totalH = titleH + (showSubtitle ? 12 * u + bySize : 0) + (showThird ? 16 * u + rowH : 0);
-  let y = (labelH - totalH) / 2;
+  const titleH = title.lines.length * title.size * 1.06;
+  const subtitleH = subtitle ? (12 + SUBTITLE_SIZE) * u : 0;
+  const thirdH = showThird ? (16 + THIRD_ROW_H) * u : 0;
+  let y = (labelH - titleH - subtitleH - thirdH) / 2;
 
   ctx.fillStyle = '#000';
   ctx.textBaseline = 'top';
-  if (titleLines[0]) {
-    ctx.font = `800 ${titleSize}px Archivo`;
-    for (const line of titleLines) {
-      ctx.fillText(line, x, y);
-      y += titleSize * 1.06;
-    }
+  ctx.font = `800 ${title.size}px Archivo`;
+  for (const line of title.lines) {
+    ctx.fillText(line, x, y);
+    y += title.size * 1.06;
   }
-  if (showSubtitle) {
-    y += 12 * u;
-    const caps = config.subtitleStyle === 'caps';
-    const italic = config.subtitleStyle === 'italic';
-    const weight = caps ? 700 : 500;
-    const text = caps ? subtitleText.toUpperCase() : subtitleText;
-    const byFit = fitText(ctx, text, bySize, maxWidth, weight, u, italic);
-    ctx.font = `${italic ? 'italic ' : ''}${weight} ${byFit}px Archivo`;
-    if (caps) {
-      ctx.letterSpacing = `${1.5 * u}px`;
-    }
-    ctx.fillText(text, x, y);
-    ctx.letterSpacing = '0px';
-    y += bySize;
+  if (subtitle) {
+    drawSubtitle(ctx, opts, subtitle, y + 12 * u);
+    y += subtitleH;
   }
   if (showThird) {
-    y += 16 * u;
-  }
-
-  if (showThird) {
-    const cy = y + rowH / 2 - 4 * u;
-    if (config.thirdRow === 'stars') {
-      drawStars(ctx, x, cy, config.stars, config.starsMax, 26 * u, u);
-    } else if (config.thirdRow === 'text' && config.extraText) {
-      const size = fitText(ctx, config.extraText, 24 * u, maxWidth, 600, u);
-      ctx.font = `600 ${size}px Archivo`;
-      ctx.fillText(config.extraText, x, y);
-    }
+    drawThirdRow(ctx, opts, y + 16 * u);
   }
 }
+
+// Width of the sprite column, in design units.
+const ICON_BOX = 230;
+// A pair overlaps slightly, in design units.
+const NEST_GAP = -4;
 
 // Width of the ticket's tear-off stub, in design units.
 const STUB_W = 156;
@@ -511,7 +564,7 @@ interface SpriteBox {
  * Bottom-aligned on real ink, centered as a group in the box.
  */
 function drawSpritePair(ctx: CanvasRenderingContext2D, r1: Raster, r2: Raster, box: SpriteBox) {
-  const offset2 = nestOffset(r1, r2, -4 * box.u);
+  const offset2 = nestOffset(r1, r2, NEST_GAP * box.u);
   const groupX = box.x + (box.w - Math.max(r1.w, offset2 + r2.w)) / 2;
   const bottom = box.midY + Math.max(r1.h, r2.h) / 2;
   drawRaster(ctx, r2, groupX + offset2, bottom - r2.h);
@@ -531,13 +584,56 @@ function drawSprites(ctx: CanvasRenderingContext2D, rasters: (Raster | null)[], 
 
 const loadOptional = (name: string | null) => (name ? loadSprite(name).catch(() => null) : Promise.resolve(null));
 
-async function spriteRasters(config: LabelConfig, u: number, color: boolean): Promise<(Raster | null)[]> {
+interface ScaleBox {
+  w: number;
+  h: number;
+  /** nesting gap between a pair, as drawSpritePair uses it */
+  gap: number;
+  u: number;
+}
+
+const scaled = (base: number, ratio: number) => Math.max(1, Math.round(base * ratio));
+
+/** Largest integer scale at which the taller sprite stays within the box height. */
+function heightScale(img1: HTMLImageElement, img2: HTMLImageElement | null, ratio: number, maxH: number): number {
+  let s = 1;
+  while (
+    img1.naturalHeight > 0 &&
+    Math.max(img1.naturalHeight * (s + 1), img2 ? img2.naturalHeight * scaled(s + 1, ratio) : 0) <= maxH
+  ) {
+    s += 1;
+  }
+  return s;
+}
+
+function groupWidth(r1: Raster | null, r2: Raster | null, gap: number): number {
+  if (!r1 || !r2) {
+    return r1?.w ?? 0;
+  }
+  return Math.max(r1.w, nestOffset(r1, r2, gap) + r2.w);
+}
+
+/**
+ * Sprites span 22 to 51 source pixels, so one fixed scale leaves a small
+ * Pokemon (or a narrow pair) floating in empty space. Grow the group to the
+ * largest integer scale at which it still fits the column, nested as it will
+ * be drawn; never go below the base scale, which wide pairs already need.
+ * Integer scales keep the pixel edges crisp.
+ */
+async function spriteRasters(config: LabelConfig, box: ScaleBox, color: boolean): Promise<(Raster | null)[]> {
   const [img1, img2] = await Promise.all([loadOptional(config.pokemon1), loadOptional(config.pokemon2)]);
-  // Sprite scales stay integer multiples of the source pixels for crisp edges.
-  const primary = config.pokemon2 && config.duoSizing === 'equal' ? 3 : 4;
-  const s1 = Math.max(1, Math.round(primary * u));
-  const s2 = Math.max(1, Math.round(3 * u));
-  return [img1 ? rasterize(img1, s1, color) : null, img2 ? rasterize(img2, s2, color) : null];
+  if (!img1) {
+    return [null, null];
+  }
+  const equal = img2 && config.duoSizing === 'equal';
+  const ratio = img2 && !equal ? 0.75 : 1;
+  const base = Math.max(1, Math.round((equal ? 3 : 4) * box.u));
+  for (let s = Math.max(base, heightScale(img1, img2, ratio, box.h)); ; s--) {
+    const rasters = [rasterize(img1, s, color), img2 ? rasterize(img2, scaled(s, ratio), color) : null];
+    if (s === base || groupWidth(rasters[0]!, rasters[1]!, box.gap) <= box.w) {
+      return rasters;
+    }
+  }
 }
 
 /**
@@ -626,7 +722,9 @@ export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig
     return;
   }
   await loadFonts();
-  const rasters = await spriteRasters(config, u, dims.color);
+  // Sprites grow to fill the column, but stop at 60% of the label's height so
+  // the title stays the loudest thing on it.
+  const rasters = await spriteRasters(config, { w: ICON_BOX * u, h: H * 0.6, gap: NEST_GAP * u, u }, dims.color);
 
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, W, H);
@@ -636,7 +734,7 @@ export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig
 
   // Fixed-width sprite column: the group centers inside it so the text block
   // always starts at the same x, whether there are two sprites, one, or none.
-  const iconBox = 230 * u;
+  const iconBox = ICON_BOX * u;
   const left = config.spriteSide === 'left';
   const boxX = left ? pad : rightEdge - pad - iconBox;
   drawSprites(ctx, rasters, { x: boxX, w: iconBox, midY: H / 2, u });
@@ -647,7 +745,7 @@ export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig
     x: textX,
     maxWidth: left ? rightEdge - pad - textX : boxX - gap - pad,
     config,
-    titleSize: (config.pokemon2 ? 44 : 54) * u,
+    titleSize: 50 * u,
     labelH: H,
     u
   });

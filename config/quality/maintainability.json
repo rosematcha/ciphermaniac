@@ -148,8 +148,7 @@
     "max-params:2093e9008e35e8d3c081d033336008b5ddb770bafeee096dc424ae243d0dbfda:Function 'drawStar' has too many parameters (6). Maximum allowed is 4.",
     "max-params:56fb6afca548387f232032fd6b408e929c8fbfcea7c22971ba70074959c77467:Function 'drawStars' has too many parameters (7). Maximum allowed is 4.",
     "max-params:99ae5aeb20719d3f063a4633e2ee692be10c207f85a77db33d568af693ba7ae3:Function 'drawProgress' has too many parameters (8). Maximum allowed is 4.",
-    "max-params:9c1dd2ee1432ac13034f618700dd9f76087d44dfcc5e140f2da62ff3aa79d8e2:Function 'fitText' has too many parameters (7). Maximum allowed is 4.",
-    "complexity:da693aaae45bb74850b76e36d61d18fcd23e3b85dd0bba616f8d9527da516747:Function 'drawTextBlock' has a complexity of 19. Maximum allowed is 12."
+    "max-params:9c1dd2ee1432ac13034f618700dd9f76087d44dfcc5e140f2da62ff3aa79d8e2:Function 'fitText' has too many parameters (7). Maximum allowed is 4."
   ],
   "src/lib/majorsTrends.ts": [
     "complexity:7f76814cb5516e4df514ea939f269294f54985d5179245a7d85024129fff8821:Function 'computeMajorsMovers' has a complexity of 16. Maximum allowed is 12.",

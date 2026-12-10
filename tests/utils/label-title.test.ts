@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { titleLinesFor } from '../../src/lib/labelmaker/renderLabel';
+import { balanceTitle, titleLinesFor } from '../../src/lib/labelmaker/renderLabel';
 import { defaultConfig } from '../../src/lib/labelmaker/types';
 
 const withTitle = (title: string, extra: Partial<typeof defaultConfig> = {}) => ({
@@ -29,4 +29,35 @@ test('titles break at manual /n or \\n markers, else at the duo auto-break', () 
   for (const [name, config, expected] of cases) {
     assert.deepEqual(titleLinesFor(config), expected, name);
   }
+});
+
+test('a title too wide for one line breaks evenly, never inside a name or before a lone suffix', () => {
+  // One unit per character; the column fits 12.
+  const balance = (title: string, names: string[]) => balanceTitle([title], line => line.length, 12, names);
+  assert.deepEqual(balance('Gardevoir ex', ['gardevoir']), ['Gardevoir ex'], 'a title that fits stays on one line');
+  assert.deepEqual(
+    balance('Lost Zone Giratina', ['giratina-origin']),
+    ['Lost Zone', 'Giratina'],
+    'the most even break wins'
+  );
+  assert.deepEqual(
+    balance('Entei Iron Valiant', ['entei', 'iron-valiant']),
+    ['Entei', 'Iron Valiant'],
+    'a name stays whole'
+  );
+  assert.deepEqual(
+    balance('Roaring Moon ex', ['roaring-moon']),
+    ['Roaring Moon ex'],
+    'no allowed break leaves it to shrink'
+  );
+  assert.deepEqual(
+    balance('Raging Bolt ex Ogerpon ex', ['raging-bolt', 'ogerpon']),
+    ['Raging Bolt ex', 'Ogerpon ex'],
+    'a suffix mid-title stays with its Pokemon'
+  );
+  assert.deepEqual(
+    balance('Gardevoir ex  Zacian V', ['gardevoir', 'zacian']),
+    ['Gardevoir ex', 'Zacian V'],
+    'runs of spaces still split words'
+  );
 });
