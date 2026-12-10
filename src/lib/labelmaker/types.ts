@@ -1,6 +1,6 @@
 export type Layout = 'keepsake' | 'ticket';
 export type ThirdRow = 'none' | 'text' | 'stars';
-export type StubContent = 'stars' | 'progress' | 'count';
+export type StubContent = 'stars' | 'progress' | 'count' | 'qr';
 export type DuoSizing = 'primary-larger' | 'equal';
 export type SpriteSide = 'left' | 'right';
 export type SubtitleStyle = 'italic' | 'regular' | 'caps';
@@ -24,6 +24,8 @@ export interface LabelConfig {
   stubContent: StubContent;
   stubLabel: string;
   formatText: string;
+  /** decklist link the ticket stub prints as a QR code */
+  listUrl: string;
 }
 
 export const defaultConfig: LabelConfig = {
@@ -44,5 +46,6 @@ export const defaultConfig: LabelConfig = {
   extraText: '',
   stubContent: 'stars',
   stubLabel: 'COMPLEXITY',
-  formatText: ''
+  formatText: '',
+  listUrl: ''
 };

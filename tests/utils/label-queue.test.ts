@@ -161,3 +161,13 @@ test('an exported list imports back unchanged', () => {
   ];
   assert.deepStrictEqual(parseQueue(JSON.stringify(queue, null, 2)), queue);
 });
+
+test('a queued ticket keeps its QR stub and decklist link through export and import', () => {
+  const qr = item({
+    config: { ...defaultConfig, layout: 'ticket', stubContent: 'qr', listUrl: 'https://example.com/d/1' }
+  });
+  const [back] = parseQueue(JSON.stringify([qr]));
+  assert.strictEqual(back?.config.stubContent, 'qr');
+  assert.strictEqual(back?.config.listUrl, 'https://example.com/d/1');
+  assert.strictEqual(parseQueue(JSON.stringify([item()]))[0]?.config.listUrl, '');
+});

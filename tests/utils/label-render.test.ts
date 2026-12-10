@@ -16,6 +16,8 @@ import type { LabelDims } from '../../src/lib/labelmaker/printers';
 
 interface Recorder {
   texts: string[];
+  /** fillRect calls, which is how QR modules reach the canvas */
+  rects: number;
   /** every pixel buffer written back after the sprite was reduced to its ink */
   written: Uint8ClampedArray[];
 }
@@ -32,13 +34,16 @@ function spritePixels(w: number, h: number): Uint8ClampedArray {
 }
 
 function stubDom(): Recorder {
-  const rec: Recorder = { texts: [], written: [] };
+  const rec: Recorder = { texts: [], rects: 0, written: [] };
   const context = () => {
     const state: Record<string, unknown> = {};
     const calls: Record<string, unknown> = {
       getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: spritePixels(w, h) }),
       putImageData: (data: { data: Uint8ClampedArray }) => rec.written.push(data.data.slice()),
       fillText: (text: string) => rec.texts.push(text),
+      fillRect: () => {
+        rec.rects += 1;
+      },
       measureText: (text: string) => ({ width: text.length * 10 })
     };
     return new Proxy(state, {
@@ -114,6 +119,29 @@ test('every ticket stub reaches the canvas', async () => {
   assert.ok(progress.texts.includes('BUILT') && progress.texts.includes('42/60'));
   const count = await render({ layout: 'ticket', stubContent: 'count', pokemon2: null, duoSizing: 'equal' }, false);
   assert.ok(count.texts.includes('42') && count.texts.includes('OF 60'));
+});
+
+test('the keepsake stars row carries the format, and the ticket stub can print a decklist QR', async () => {
+  const row = await render({ thirdRow: 'stars', formatText: 'Standard' }, true);
+  assert.ok(row.texts.includes('Standard'));
+  const blank = await render({ layout: 'ticket', stubContent: 'qr', listUrl: '' }, true);
+  const qr = await render({ layout: 'ticket', stubContent: 'qr', listUrl: 'https://example.com/decks/1' }, true);
+  // A version-2 code has 25 x 25 modules, about half of them dark.
+  assert.ok(qr.rects - blank.rects > 200, `expected QR modules, got ${String(qr.rects - blank.rects)} rects`);
+});
+
+test('a link too long to scan, or to encode at all, leaves the stub empty instead of failing', async () => {
+  const qr = (listUrl: string) => render({ layout: 'ticket', stubContent: 'qr', listUrl }, true);
+  const blank = await qr('');
+  // Encodable, but its modules would be under two dots on this stub.
+  assert.equal((await qr(`https://example.com/${'a'.repeat(600)}`)).rects, blank.rects);
+  // Past the largest QR version, where the encoder throws.
+  assert.equal((await qr(`https://example.com/${'a'.repeat(4000)}`)).rects, blank.rects);
+});
+
+test('a blank title draws no title line, so the subtitle stays centered', async () => {
+  const rec = await render({ title: '', subtitle: 'Second pilot' }, true);
+  assert.deepEqual(rec.texts, ['Second pilot']);
 });
 
 test('the return label prints the heading, the name, then each detail line', async () => {

@@ -506,7 +506,14 @@ function drawSubtitle(ctx: CanvasRenderingContext2D, opts: TextBlockOpts, text: 
 function drawThirdRow(ctx: CanvasRenderingContext2D, opts: TextBlockOpts, y: number) {
   const { x, maxWidth, config, u } = opts;
   if (config.thirdRow === 'stars') {
-    drawStars(ctx, x, y + THIRD_ROW_H * u * 0.5 - 4 * u, config.stars, config.starsMax, 26 * u, u);
+    // The format, when there is one, shares the row so the label gains no height.
+    const starsW = drawStars(ctx, x, y + THIRD_ROW_H * u * 0.5 - 4 * u, config.stars, config.starsMax, 24 * u, u);
+    const format = config.formatText.trim();
+    if (format) {
+      const size = fitText(ctx, format, 22 * u, maxWidth - starsW - 18 * u, 600, u);
+      ctx.font = `600 ${size}px Archivo`;
+      ctx.fillText(format, x + starsW + 18 * u, y + u);
+    }
   } else if (config.thirdRow === 'text' && config.extraText) {
     const size = fitText(ctx, config.extraText, 24 * u, maxWidth, 600, u);
     ctx.font = `600 ${size}px Archivo`;
@@ -691,8 +698,55 @@ function drawStubCount(ctx: CanvasRenderingContext2D, config: LabelConfig, cx: n
 
 const STUB_DRAWERS = { stars: drawStubStars, progress: drawStubProgress, count: drawStubCount };
 
+type QrModules = boolean[][];
+
+/** QR modules for the ticket stub's decklist link, loading the encoder only when a label asks for one. */
+async function qrModules(config: LabelConfig): Promise<QrModules | null> {
+  const url = config.listUrl.trim();
+  if (config.layout !== 'ticket' || config.stubContent !== 'qr' || !url) {
+    return null;
+  }
+  try {
+    const { encode } = await import('uqr');
+    return encode(url, { ecc: 'M', border: 0 }).data;
+  } catch {
+    // Too long for any QR version, or the encoder didn't load: the stub stays empty rather than the render failing.
+    return null;
+  }
+}
+
+/**
+ * Whole-dot modules, so every module prints the same size and the code scans;
+ * the stub's own margins are its quiet zone.
+ */
+function drawQr(ctx: CanvasRenderingContext2D, modules: QrModules, box: { cx: number; cy: number; size: number }) {
+  const n = modules.length;
+  const mod = Math.floor(box.size / n);
+  // Under two dots a module, a phone can't read the code; better none than a speck.
+  if (mod < 2) {
+    return;
+  }
+  const x0 = Math.round(box.cx - (mod * n) / 2);
+  const y0 = Math.round(box.cy - (mod * n) / 2);
+  ctx.fillStyle = '#000';
+  modules.forEach((row, r) => {
+    row.forEach((on, c) => {
+      if (on) {
+        ctx.fillRect(x0 + c * mod, y0 + r * mod, mod, mod);
+      }
+    });
+  });
+}
+
 /** The ticket's tear-off stub: a dashed perforation, then the stub content centred in it. */
-function drawStub(ctx: CanvasRenderingContext2D, config: LabelConfig, geo: { W: number; H: number; u: number }) {
+interface StubGeo {
+  W: number;
+  H: number;
+  u: number;
+  qr: QrModules | null;
+}
+
+function drawStub(ctx: CanvasRenderingContext2D, config: LabelConfig, geo: StubGeo) {
   const { W, H, u } = geo;
   const stubW = STUB_W * u;
   ctx.strokeStyle = '#000';
@@ -707,7 +761,11 @@ function drawStub(ctx: CanvasRenderingContext2D, config: LabelConfig, geo: { W: 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#000';
-  STUB_DRAWERS[config.stubContent](ctx, config, W - stubW / 2, u);
+  if (config.stubContent !== 'qr') {
+    STUB_DRAWERS[config.stubContent](ctx, config, W - stubW / 2, u);
+  } else if (geo.qr) {
+    drawQr(ctx, geo.qr, { cx: W - stubW / 2, cy: H / 2, size: Math.min((STUB_W - 36) * u, H - 76 * u) });
+  }
   ctx.textAlign = 'left';
 }
 
@@ -724,7 +782,10 @@ export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig
   await loadFonts();
   // Sprites grow to fill the column, but stop at 60% of the label's height so
   // the title stays the loudest thing on it.
-  const rasters = await spriteRasters(config, { w: ICON_BOX * u, h: H * 0.6, gap: NEST_GAP * u, u }, dims.color);
+  const [rasters, qr] = await Promise.all([
+    spriteRasters(config, { w: ICON_BOX * u, h: H * 0.6, gap: NEST_GAP * u, u }, dims.color),
+    qrModules(config)
+  ]);
 
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, W, H);
@@ -751,6 +812,6 @@ export async function renderLabel(canvas: HTMLCanvasElement, config: LabelConfig
   });
 
   if (config.layout === 'ticket') {
-    drawStub(ctx, config, { W, H, u });
+    drawStub(ctx, config, { W, H, u, qr });
   }
 }

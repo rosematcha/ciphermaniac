@@ -112,9 +112,10 @@ export function sanitizeConfig(raw: unknown): LabelConfig {
     progressCurrent: pickNumber(raw, 'progressCurrent', defaultConfig.progressCurrent),
     progressTotal: pickNumber(raw, 'progressTotal', defaultConfig.progressTotal),
     extraText: pickString(raw, 'extraText', defaultConfig.extraText),
-    stubContent: pickEnum(raw, 'stubContent', ['stars', 'progress', 'count'], defaultConfig.stubContent),
+    stubContent: pickEnum(raw, 'stubContent', ['stars', 'progress', 'count', 'qr'], defaultConfig.stubContent),
     stubLabel: pickString(raw, 'stubLabel', defaultConfig.stubLabel),
-    formatText: pickString(raw, 'formatText', defaultConfig.formatText)
+    formatText: pickString(raw, 'formatText', defaultConfig.formatText),
+    listUrl: pickString(raw, 'listUrl', defaultConfig.listUrl)
   };
 }
 

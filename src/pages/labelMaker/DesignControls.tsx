@@ -16,7 +16,8 @@ const THIRD_ROW_OPTIONS = [
 const STUB_OPTIONS = [
   { value: 'stars' as const, label: 'Stars' },
   { value: 'progress' as const, label: 'Build meter' },
-  { value: 'count' as const, label: 'Big count' }
+  { value: 'count' as const, label: 'Big count' },
+  { value: 'qr' as const, label: 'QR code' }
 ];
 const SPRITE_SIDE_OPTIONS = [
   { value: 'left' as const, label: 'Left' },
@@ -140,7 +141,9 @@ export function LayoutGroup(props: GroupProps) {
     (props.config.layout === 'keepsake' && props.config.thirdRow === 'stars') ||
     (props.config.layout === 'ticket' && props.config.stubContent === 'stars');
   // Progress is a ticket-stub idea only; the keepsake third row dropped it.
-  const showProgress = () => props.config.layout === 'ticket' && props.config.stubContent !== 'stars';
+  const stub = (content: LabelConfig['stubContent']) =>
+    props.config.layout === 'ticket' && props.config.stubContent === content;
+  const showProgress = () => stub('progress') || stub('count');
   return (
     <section class='lm-group'>
       <h2>Layout</h2>
@@ -230,7 +233,7 @@ export function LayoutGroup(props: GroupProps) {
         </div>
       </Show>
 
-      <Show when={props.config.layout === 'ticket' && props.config.stubContent === 'stars'}>
+      <Show when={stub('stars')}>
         <div class='lm-field'>
           <label for='lm-stub-label'>Stub label</label>
           <input
@@ -240,6 +243,23 @@ export function LayoutGroup(props: GroupProps) {
             onInput={e => props.setConfig('stubLabel', e.currentTarget.value)}
           />
         </div>
+      </Show>
+
+      <Show when={stub('qr')}>
+        <div class='lm-field'>
+          <label for='lm-list-url'>Decklist link</label>
+          <input
+            id='lm-list-url'
+            type='text'
+            inputmode='url'
+            autocomplete='off'
+            value={props.config.listUrl}
+            onInput={e => props.setConfig('listUrl', e.currentTarget.value)}
+          />
+        </div>
+      </Show>
+
+      <Show when={showStars()}>
         <div class='lm-field'>
           <label for='lm-format'>Format (optional)</label>
           <input

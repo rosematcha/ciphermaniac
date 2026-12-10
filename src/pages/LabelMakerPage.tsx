@@ -154,12 +154,25 @@ export function LabelMakerPage() {
 
   const isEmpty = () => !config.pokemon1 && !effectiveTitle().trim() && !config.subtitle.trim();
 
+  // Renders land offscreen and only the newest one is copied in, so a slow
+  // render (sprites, the QR encoder) can't paint over a newer label.
+  let renderSeq = 0;
   createEffect(() => {
     const canvas = canvasRef;
-    if (canvas) {
-      // Reading every field keeps this effect subscribed to the whole store.
-      void renderLabel(canvas, snapshot(), dims());
+    if (!canvas) {
+      return;
     }
+    const seq = ++renderSeq;
+    const off = document.createElement('canvas');
+    // Reading every field keeps this effect subscribed to the whole store.
+    void renderLabel(off, snapshot(), dims()).then(() => {
+      if (seq !== renderSeq) {
+        return;
+      }
+      canvas.width = off.width;
+      canvas.height = off.height;
+      canvas.getContext('2d')?.drawImage(off, 0, 0);
+    });
   });
 
   function fileSlug(): string {
