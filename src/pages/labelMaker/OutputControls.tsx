@@ -168,8 +168,7 @@ function CustomSizeField(props: { output: OutputState }) {
 
 export function OutputControls(props: { output: OutputState }) {
   return (
-    <section class='lm-group'>
-      <h2>Printer</h2>
+    <section class='lm-group' aria-label='Printer'>
       <div class='lm-field'>
         <span class='lm-field-label'>Print on</span>
         <Segmented

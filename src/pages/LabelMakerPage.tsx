@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from 'solid-js';
-import { createStore } from 'solid-js/store';
+import { createEffect, createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { createStore, type SetStoreFunction } from 'solid-js/store';
+import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { prettySlugName } from '../components/PokemonPicker';
 import { defaultConfig, type LabelConfig } from '../lib/labelmaker/types';
 import { renderLabel } from '../lib/labelmaker/renderLabel';
@@ -16,10 +17,11 @@ import {
   resolveDims,
   saveQueue
 } from '../lib/labelmaker/queue';
-import { LayoutGroup, PokemonGroup, TextGroup } from './labelMaker/DesignControls';
+import { DetailsGroup, PokemonGroup, TextGroup } from './labelMaker/DesignControls';
+import { DownloadMenu } from './labelMaker/DownloadMenu';
 import { createOutputState, OutputControls } from './labelMaker/OutputControls';
 import { ContactGroup, createContactState } from './labelMaker/ContactControls';
-import { QueueRail } from './labelMaker/QueueRail';
+import { QueuePanel } from './labelMaker/QueuePanel';
 import '../styles/pages/label-maker.css';
 
 type LabelJob = Pick<QueuedLabel, 'config' | 'size'>;
@@ -115,6 +117,69 @@ function createIsNarrow() {
   return isNarrow;
 }
 
+type EditorTab = 'design' | 'details' | 'printer' | 'queue';
+
+interface EditorPanelsProps {
+  tab: EditorTab;
+  onTab: (tab: EditorTab) => void;
+  config: LabelConfig;
+  setConfig: SetStoreFunction<LabelConfig>;
+  title: string;
+  onTitleInput: (value: string) => void;
+  output: ReturnType<typeof createOutputState>;
+  contact: ReturnType<typeof createContactState>;
+  dims: LabelDims;
+  queueCount: number;
+  queue: JSX.Element;
+}
+
+/**
+ * The settings and the queue, a tab at a time, so the preview and its actions
+ * stay in view above them. Printer comes after the label's own settings: it's
+ * set once per sheet, not per label. The queue's count is the feedback for
+ * adding a label.
+ */
+function EditorPanels(props: EditorPanelsProps) {
+  const tabs = () => [
+    { value: 'design' as const, label: 'Design' },
+    { value: 'details' as const, label: 'Details' },
+    { value: 'printer' as const, label: 'Printer' },
+    { value: 'queue' as const, label: `Queue (${String(props.queueCount)})` }
+  ];
+  return (
+    <div class='lm-panels'>
+      <Tabs id='lm-tabs' options={tabs()} selected={props.tab} onSelect={props.onTab} ariaLabel='Label settings' />
+      <TabPanel tabs='lm-tabs' selected={props.tab}>
+        <Switch>
+          <Match when={props.tab === 'design'}>
+            <div class='lm-controls'>
+              <PokemonGroup config={props.config} setConfig={props.setConfig} />
+              <TextGroup
+                config={props.config}
+                setConfig={props.setConfig}
+                title={props.title}
+                onTitleInput={props.onTitleInput}
+              />
+            </div>
+          </Match>
+          <Match when={props.tab === 'details'}>
+            <div class='lm-controls'>
+              <DetailsGroup config={props.config} setConfig={props.setConfig} />
+            </div>
+          </Match>
+          <Match when={props.tab === 'printer'}>
+            <div class='lm-controls'>
+              <OutputControls output={props.output} />
+              <ContactGroup state={props.contact} dims={props.dims} />
+            </div>
+          </Match>
+          <Match when={props.tab === 'queue'}>{props.queue}</Match>
+        </Switch>
+      </TabPanel>
+    </div>
+  );
+}
+
 export function LabelMakerPage() {
   const [config, setConfig] = createStore<LabelConfig>({ ...defaultConfig });
   // The title auto-follows the Pokémon selection until the user types over it,
@@ -128,6 +193,7 @@ export function LabelMakerPage() {
   // one, so saving updates that row instead of appending a near-duplicate.
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const [tab, setTab] = createSignal<EditorTab>('design');
   const isNarrow = createIsNarrow();
 
   let canvasRef: HTMLCanvasElement | undefined;
@@ -258,6 +324,7 @@ export function LabelMakerPage() {
     setTitleEdited(true);
     setEditingId(item.id);
     output.load(item.size);
+    setTab('design');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -315,107 +382,79 @@ export function LabelMakerPage() {
       </Show>
 
       <Show when={!isNarrow()}>
-        <div class='lm-shell' classList={{ 'has-queue': queue().length > 0 }}>
-          <div class='lm-main'>
-            <div class='lm-stage'>
-              <div class='lm-stage-media'>
-                <div class='lm-paper'>
-                  <canvas
-                    ref={canvasRef}
-                    width={dims().wDots}
-                    height={dims().hDots}
-                    aria-label='Label preview'
-                    role='img'
-                  />
-                </div>
+        <div class='lm-main'>
+          <div class='lm-stage'>
+            <div class='lm-stage-media'>
+              <div class='lm-paper'>
+                <canvas
+                  ref={canvasRef}
+                  width={dims().wDots}
+                  height={dims().hDots}
+                  aria-label='Label preview'
+                  role='img'
+                />
               </div>
-              <div class='lm-stage-foot'>
-                <div class='lm-actions'>
-                  <button type='button' class='btn btn-primary' onClick={saveToQueue} disabled={isEmpty()}>
-                    {editingId() ? 'Save changes' : 'Add to queue'}
-                  </button>
-                  <Show when={editingId()}>
-                    <button type='button' class='btn btn-secondary' onClick={resetEditor}>
-                      Cancel edit
-                    </button>
-                  </Show>
-                  {/* Quieter than Add to queue: printing or saving a single label
-                is the exception now that the batch is the main path. */}
-                  <button
-                    type='button'
-                    class='btn btn-ghost'
-                    onClick={() => void printJobs([currentJob()], fileSlug())}
-                    disabled={isEmpty() || busy()}
-                  >
-                    Print this one
-                  </button>
-                  <button type='button' class='btn btn-ghost' onClick={download} disabled={isEmpty()}>
-                    Download PNG
-                  </button>
-                  <button
-                    type='button'
-                    class='btn btn-ghost'
-                    onClick={() => void downloadPdf()}
-                    disabled={isEmpty() || busy()}
-                  >
-                    Download PDF
-                  </button>
-                  <Show when={queue().length === 0}>
-                    <button type='button' class='btn btn-ghost' onClick={importQueue}>
-                      Import list
-                    </button>
-                  </Show>
-                </div>
-                <span class='lm-dims num'>
-                  {dims().wDots} × {dims().hDots} dots · {dims().wMm} × {dims().hMm} mm at {dims().dpi} dpi ·{' '}
-                  {dims().color ? 'color' : '1-bit'}
-                </span>
-              </div>
-              <Show when={error()}>
-                <p class='lm-error' role='alert'>
-                  {error()}
-                </p>
+            </div>
+            <div class='lm-stage-foot'>
+              <button type='button' class='btn btn-primary' onClick={saveToQueue} disabled={isEmpty()}>
+                {editingId() ? 'Save changes' : 'Add to queue'}
+              </button>
+              <Show when={editingId()}>
+                <button type='button' class='btn btn-secondary' onClick={resetEditor}>
+                  Cancel edit
+                </button>
               </Show>
-            </div>
-
-            <div class='lm-controls'>
-              <PokemonGroup config={config} setConfig={setConfig} />
-              <TextGroup
-                config={config}
-                setConfig={setConfig}
-                title={effectiveTitle()}
-                onTitleInput={v => {
-                  setTitleEdited(true);
-                  setConfig('title', v);
-                }}
+              <DownloadMenu
+                disabled={isEmpty() || busy()}
+                items={[
+                  { label: 'Print this one', run: () => void printJobs([currentJob()], fileSlug()) },
+                  { label: 'Download PNG', run: download },
+                  { label: 'Download PDF', run: () => void downloadPdf() }
+                ]}
               />
-              <LayoutGroup config={config} setConfig={setConfig} />
-              {/* Printer last on purpose: it's a set-once decision, and putting it
-            first made every visitor scroll past it to reach the actual design. */}
-              <ContactGroup state={contact} dims={dims()} />
-              <OutputControls output={output} />
+              <span class='lm-dims num'>
+                {dims().wMm} × {dims().hMm} mm at {dims().dpi} dpi · {dims().color ? 'color' : '1-bit'}
+              </span>
             </div>
+            <Show when={error()}>
+              <p class='lm-error' role='alert'>
+                {error()}
+              </p>
+            </Show>
           </div>
 
-          {/* The rail only exists once there's something in it, so an empty
-            queue costs no space and its arrival is the feedback for adding. */}
-          <Show when={queue().length > 0}>
-            <QueueRail
-              items={queue()}
-              editingId={editingId()}
-              busy={busy()}
-              onPrintAll={() => void printQueue()}
-              onDownloadPdf={() => void downloadQueuePdf()}
-              onExport={() => exportQueueFile(queue())}
-              onImport={importQueue}
-              onEdit={editQueued}
-              onRemove={removeQueued}
-              onClear={() => {
-                commitQueue([]);
-                setEditingId(null);
-              }}
-            />
-          </Show>
+          <EditorPanels
+            tab={tab()}
+            onTab={setTab}
+            config={config}
+            setConfig={setConfig}
+            title={effectiveTitle()}
+            onTitleInput={v => {
+              setTitleEdited(true);
+              setConfig('title', v);
+            }}
+            output={output}
+            contact={contact}
+            dims={dims()}
+            queueCount={queue().length}
+            queue={
+              <QueuePanel
+                items={queue()}
+                editingId={editingId()}
+                busy={busy()}
+                onPrintAll={() => void printQueue()}
+                onDownloadPdf={() => void downloadQueuePdf()}
+                onExport={() => exportQueueFile(queue())}
+                onImport={importQueue}
+                onEdit={editQueued}
+                onRemove={removeQueued}
+                onClear={() => {
+                  commitQueue([]);
+                  setEditingId(null);
+                }}
+              />
+            }
+          />
         </div>
       </Show>
     </div>

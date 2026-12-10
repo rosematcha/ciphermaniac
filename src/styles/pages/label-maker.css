@@ -74,86 +74,41 @@
 
 /* ---------- Shell ---------- */
 
-/* Wide enough for the editor and the queue rail side by side. Below this the
-   queue stacks under the controls. */
-.lm-shell {
-  display: grid;
-  gap: var(--space-5);
-  /* Chrome animates the column opening; elsewhere it snaps and the rail's own
-     slide carries the change. */
-  transition: grid-template-columns 240ms ease;
-}
-
 .lm-main {
   min-width: 0;
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
   align-content: start;
-}
-
-/* The second column only exists once something is queued, so an empty queue
-   leaves the editor the full width rather than a reserved void beside it. */
-@media (min-width: 1280px) {
-  .lm-shell.has-queue {
-    grid-template-columns: minmax(0, 1fr) 320px;
-    align-items: start;
-  }
-}
-
-/* Arrival of the rail is the confirmation that a label was added, so it slides
-   in from the edge it occupies. */
-@keyframes lm-queue-in {
-  from {
-    opacity: 0;
-    transform: translateX(24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes lm-queue-in-stacked {
-  from {
-    opacity: 0;
-    transform: translateY(-12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* ---------- Preview band ---------- */
 
-/* The label is the whole point, so it stays on screen while you work the
-   controls below it. Full-bleed background so the sticky band covers the
-   content scrolling underneath. */
+/* The label is the whole point, so it stays on screen, with its actions, while
+   you work the settings below it. The band's own background covers what
+   scrolls underneath. */
 .lm-stage {
   position: sticky;
   top: var(--topnav-h);
   z-index: 3;
   display: grid;
-  justify-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) 0 var(--space-4);
+  padding: var(--space-2) 0 var(--space-3);
   background: var(--bg);
-  border-bottom: var(--border-width) solid var(--rule);
 }
 
 /* A constant slot for the preview. Label geometries range from a stubby 54x17
    to a 152x102 shipping label; sizing the band to each one made every change
-   of Label size shove the controls up or down by as much as 166px. */
+   of Label size shove the settings up or down by as much as 166px. */
 .lm-stage-media {
   display: flex;
-  /* Bottom-aligned, so a short label sits just above its caption and the slack
-     collects above the preview as margin rather than as a hole beneath it. */
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   width: 100%;
-  /* Sized to the default 62x29 label so the common case has no slack at all;
-     taller geometries scale down into the same slot. */
-  height: 220px;
+  height: 276px;
+  padding: var(--space-5);
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
 }
 
 .lm-paper {
@@ -161,7 +116,7 @@
   max-width: 560px;
   max-height: 100%;
   background: #fff;
-  border: var(--border-width) solid var(--border);
+  border: var(--border-width) solid var(--rule);
 }
 
 .lm-paper canvas {
@@ -177,45 +132,72 @@
   image-rendering: pixelated;
 }
 
-/* Actions lead, the geometry read-out is a caption under them. */
 .lm-stage-foot {
-  display: grid;
-  justify-items: center;
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
 }
 
 .lm-dims {
+  margin-left: auto;
   font-size: 12px;
   color: var(--muted);
-}
-
-.lm-actions {
-  display: flex;
-  gap: var(--space-2);
 }
 
 .lm-error {
   margin: 0;
   font-size: 13px;
-  text-align: center;
-}
-.lm-field-hint {
-  font-size: 12px;
-  color: var(--muted);
-}
-.lm-error {
   color: var(--negative);
   font-weight: 600;
 }
 
-/* ---------- Controls ---------- */
+/* ---------- Download menu ---------- */
+
+/* A popover in the top layer, placed under its button by DownloadMenu. */
+.lm-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 180px;
+  padding: 4px;
+  color: var(--fg);
+  background: var(--surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+}
+
+.lm-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.lm-menu button:hover,
+.lm-menu button:focus-visible {
+  background: var(--surface-2);
+}
+
+/* ---------- Settings ---------- */
+
+.lm-panels {
+  display: grid;
+  gap: var(--space-4);
+  padding-bottom: var(--space-6);
+}
 
 .lm-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: var(--space-5) var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-4) var(--space-6);
   align-items: start;
-  padding-bottom: var(--space-6);
 }
 
 .lm-group {
@@ -226,23 +208,32 @@
 
 .lm-group h2 {
   margin: 0;
-  padding-bottom: var(--space-2);
-  border-bottom: var(--border-width) solid var(--rule);
   font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.005em;
+  font-weight: 600;
 }
 
+/* Labels beside their fields, each field as wide as the column. */
 .lm-field {
   position: relative;
   display: grid;
-  gap: 6px;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px var(--space-3);
 }
 
 .lm-field > label,
 .lm-field-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lm-field > .segmented {
+  justify-self: start;
+}
+
+.lm-field-hint {
+  grid-column: 2;
   font-size: 12px;
-  font-weight: 600;
   color: var(--muted);
 }
 
@@ -272,10 +263,12 @@
   accent-color: var(--accent);
 }
 
+/* Checkboxes line up with the fields, not their labels. */
 .lm-check {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding-left: calc(88px + var(--space-3));
   font-size: 13px;
   cursor: pointer;
 }
@@ -305,7 +298,7 @@
   width: 100%;
   height: auto;
   background: #fff;
-  border: var(--border-width) solid var(--border);
+  border: var(--border-width) solid var(--rule);
 }
 
 .lm-note {
@@ -320,175 +313,119 @@
 .lm-queue {
   display: grid;
   gap: var(--space-3);
-  align-content: start;
-  padding-top: var(--space-5);
-  padding-bottom: var(--space-6);
-  border-top: var(--border-width) solid var(--rule);
-  animation: lm-queue-in-stacked 240ms ease-out both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .lm-shell {
-    transition: none;
-  }
-  .lm-queue {
-    animation: none;
-  }
-}
-
-/* As a rail beside the editor. Deliberately not a scroll container of its own:
-   a sticky box taller than its column's slack gets dragged up under the topnav
-   at the end of the scroll, which reads as broken. The list grows instead, and
-   only the head is pinned. */
-@media (min-width: 1280px) {
-  .lm-queue {
-    /* Stretch so the divider runs the full height of the editor beside it
-       rather than stopping under the last row. */
-    align-self: stretch;
-    padding-top: 0;
-    padding-left: var(--space-4);
-    border-top: none;
-    border-left: var(--border-width) solid var(--rule);
-    animation-name: lm-queue-in;
-  }
-}
-
-.lm-queue-head {
+.lm-queue-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
-
-/* Print and Clear stay reachable however far down the list you have scrolled. */
-@media (min-width: 1280px) {
-  .lm-queue-head {
-    position: sticky;
-    top: var(--topnav-h);
-    z-index: 1;
-    padding-top: var(--space-3);
-    display: grid;
-    gap: var(--space-2);
-    padding-bottom: var(--space-2);
-    background: var(--bg);
-  }
-  /* Two columns, so four actions sit as a 2 x 2 grid instead of squeezing
-     their labels onto two lines each in the narrow rail. */
-  .lm-queue-head .lm-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-2);
-  }
-  .lm-queue-head .lm-actions > :last-child {
-    grid-column: 1 / -1;
-  }
-}
-
-.lm-queue-head h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-}
-.lm-queue-head h2 .num {
-  color: var(--muted);
-  font-weight: 500;
+.lm-queue-bar-gap {
+  flex: 1;
 }
 
 .lm-queue-list {
-  display: grid;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
 .lm-queue-item {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  grid-template-areas:
-    'thumb meta'
-    'thumb actions';
-  align-content: center;
-  gap: 2px var(--space-3);
-  padding: var(--space-2);
-  border: var(--border-width) solid var(--rule);
-  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-3);
+  background: var(--surface);
 }
-/* Full width (below the rail breakpoint) there's room for one line per label,
-   so the row actions sit beside the name rather than under it. */
-@media (max-width: 1279px) {
-  .lm-queue-item {
-    grid-template-columns: 96px minmax(0, 1fr) auto;
-    grid-template-areas: 'thumb meta actions';
-    align-items: center;
-  }
-  .lm-queue-row-actions {
-    margin-left: 0;
-  }
+.lm-queue-item:nth-child(even) {
+  background: var(--zebra);
 }
-
-.lm-queue-thumb {
-  grid-area: thumb;
-  align-self: center;
-}
-.lm-queue-meta {
-  grid-area: meta;
-}
-.lm-queue-row-actions {
-  grid-area: actions;
+.lm-queue-item:hover {
+  background: var(--row-hover);
 }
 /* The row you pulled back into the editor, so a stray second edit is obvious. */
 .lm-queue-item.is-editing {
-  border-color: var(--accent);
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--accent-fill) 22%, var(--surface));
+}
+
+.lm-queue-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
 .lm-queue-thumb {
   display: block;
-  width: 96px;
+  width: 120px;
   height: auto;
   background: #fff;
-  border: var(--border-width) solid var(--border);
+  border: var(--border-width) solid var(--rule);
   image-rendering: pixelated;
 }
 
 .lm-queue-meta {
   display: grid;
-  gap: 2px;
   min-width: 0;
 }
 
-.lm-queue-name {
-  font-weight: 600;
+.lm-queue-name,
+.lm-queue-sub {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.lm-queue-size {
+.lm-queue-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.lm-queue-sub {
   font-size: 12px;
   color: var(--muted);
 }
 
-/* Armed state of the two-step clear. */
+/* Row actions stay quieter than the rows: Remove shows on the row you're on. */
+.lm-queue-remove.btn {
+  font-size: 12px;
+  opacity: 0;
+}
+.lm-queue-item:hover .lm-queue-remove,
+.lm-queue-item:focus-within .lm-queue-remove,
+.lm-queue-item.is-editing .lm-queue-remove {
+  opacity: 1;
+}
+@media (hover: none) {
+  .lm-queue-remove.btn {
+    opacity: 1;
+  }
+}
+
+/* Armed state of the two-step clear and import. */
 .lm-queue .btn.lm-danger {
-  border-color: var(--negative);
   color: var(--negative);
 }
 
-.lm-queue-row-actions {
-  display: flex;
-  gap: var(--space-1);
-  margin-left: -6px;
-}
-.lm-queue-row-actions .btn {
-  padding: 2px 6px;
-  font-size: 12px;
-}
-
-.lm-queue-name {
+.lm-queue-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
   font-size: 13px;
+  color: var(--muted);
+}
+.lm-queue-empty p {
+  margin: 0;
 }
 
 /* ---------- Pokémon picker ---------- */
@@ -522,9 +459,10 @@
 .lm-picker-results {
   position: absolute;
   top: 100%;
-  left: 0;
+  /* Under the field, clear of the label column beside it. */
+  left: calc(88px + var(--space-3));
+  right: 0;
   z-index: 4;
-  width: 100%;
   margin: 4px 0 0;
   padding: 4px;
   list-style: none;

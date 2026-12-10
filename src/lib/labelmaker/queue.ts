@@ -52,11 +52,6 @@ export function resolveDims(size: LabelSizeSpec): LabelDims {
   return dimsForLabel(printer.dpi, label);
 }
 
-/** Human-readable size, for the queue rows. */
-export function describeSize(dims: LabelDims): string {
-  return `${dims.wMm} × ${dims.hMm} mm${dims.color ? ' · color' : ''}`;
-}
-
 /** The label the queue row shows. Falls back so a row is never blank. */
 export function queueLabelName(item: QueuedLabel): string {
   return item.config.title.trim() || item.config.subtitle.trim() || 'Untitled label';

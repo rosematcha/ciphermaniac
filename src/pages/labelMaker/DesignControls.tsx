@@ -24,7 +24,7 @@ const SPRITE_SIDE_OPTIONS = [
   { value: 'right' as const, label: 'Right' }
 ];
 const DUO_SIZING_OPTIONS = [
-  { value: 'primary-larger' as const, label: 'Emphasize first' },
+  { value: 'primary-larger' as const, label: 'Main larger' },
   { value: 'equal' as const, label: 'Equal' }
 ];
 const SUBTITLE_STYLE_OPTIONS = [
@@ -40,11 +40,10 @@ interface GroupProps {
 
 export function PokemonGroup(props: GroupProps) {
   return (
-    <section class='lm-group'>
-      <h2>Pokémon</h2>
+    <section class='lm-group' aria-label='Pokémon'>
       <PokemonPicker
         id='primary'
-        label='Pokémon'
+        label='Main'
         value={props.config.pokemon1}
         clearable
         onChange={v => {
@@ -60,7 +59,7 @@ export function PokemonGroup(props: GroupProps) {
       <Show when={props.config.pokemon1}>
         <PokemonPicker
           id='secondary'
-          label='Add another'
+          label='Partner'
           value={props.config.pokemon2}
           clearable
           onChange={v => props.setConfig('pokemon2', v)}
@@ -68,7 +67,7 @@ export function PokemonGroup(props: GroupProps) {
       </Show>
       <Show when={props.config.pokemon2}>
         <div class='lm-field'>
-          <span class='lm-field-label'>Icon sizes</span>
+          <span class='lm-field-label'>Sizing</span>
           <Segmented
             ariaLabel='Icon sizes'
             options={DUO_SIZING_OPTIONS}
@@ -100,10 +99,9 @@ export function PokemonGroup(props: GroupProps) {
 
 export function TextGroup(props: GroupProps & { title: string; onTitleInput: (value: string) => void }) {
   return (
-    <section class='lm-group'>
-      <h2>Text</h2>
+    <section class='lm-group' aria-label='Text'>
       <div class='lm-field'>
-        <label for='lm-title'>Deck title</label>
+        <label for='lm-title'>Title</label>
         <input
           id='lm-title'
           type='text'
@@ -124,7 +122,7 @@ export function TextGroup(props: GroupProps & { title: string; onTitleInput: (va
         />
       </div>
       <div class='lm-field'>
-        <span class='lm-field-label'>Subtitle style</span>
+        <span class='lm-field-label'>Style</span>
         <Segmented
           ariaLabel='Subtitle style'
           options={SUBTITLE_STYLE_OPTIONS}
@@ -132,21 +130,6 @@ export function TextGroup(props: GroupProps & { title: string; onTitleInput: (va
           onSelect={v => props.setConfig('subtitleStyle', v)}
         />
       </div>
-    </section>
-  );
-}
-
-export function LayoutGroup(props: GroupProps) {
-  const showStars = () =>
-    (props.config.layout === 'keepsake' && props.config.thirdRow === 'stars') ||
-    (props.config.layout === 'ticket' && props.config.stubContent === 'stars');
-  // Progress is a ticket-stub idea only; the keepsake third row dropped it.
-  const stub = (content: LabelConfig['stubContent']) =>
-    props.config.layout === 'ticket' && props.config.stubContent === content;
-  const showProgress = () => stub('progress') || stub('count');
-  return (
-    <section class='lm-group'>
-      <h2>Layout</h2>
       <div class='lm-field'>
         <span class='lm-field-label'>Shape</span>
         <Segmented
@@ -156,7 +139,21 @@ export function LayoutGroup(props: GroupProps) {
           onSelect={v => props.setConfig('layout', v)}
         />
       </div>
+    </section>
+  );
+}
 
+/** What fills the label's spare room: the keepsake's third row, or the ticket's stub. */
+export function DetailsGroup(props: GroupProps) {
+  const showStars = () =>
+    (props.config.layout === 'keepsake' && props.config.thirdRow === 'stars') ||
+    (props.config.layout === 'ticket' && props.config.stubContent === 'stars');
+  // Progress is a ticket-stub idea only; the keepsake third row dropped it.
+  const stub = (content: LabelConfig['stubContent']) =>
+    props.config.layout === 'ticket' && props.config.stubContent === content;
+  const showProgress = () => stub('progress') || stub('count');
+  return (
+    <section class='lm-group' aria-label='Details'>
       <Show
         when={props.config.layout === 'keepsake'}
         fallback={

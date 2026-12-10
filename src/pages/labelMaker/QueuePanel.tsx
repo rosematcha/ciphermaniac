@@ -1,6 +1,6 @@
-import { createEffect, createSignal, For, onCleanup } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import { renderLabel } from '../../lib/labelmaker/renderLabel';
-import { describeSize, type QueuedLabel, queueLabelName, resolveDims } from '../../lib/labelmaker/queue';
+import { type QueuedLabel, queueLabelName, resolveDims } from '../../lib/labelmaker/queue';
 
 /** A queued label drawn at its own geometry, scaled down by CSS to a row thumb. */
 function QueueThumb(props: { item: QueuedLabel }) {
@@ -19,13 +19,13 @@ function QueueThumb(props: { item: QueuedLabel }) {
       width={dims().wDots}
       height={dims().hDots}
       style={{ 'aspect-ratio': `${dims().wDots} / ${dims().hDots}` }}
-      aria-label={`Preview of ${queueLabelName(props.item)}`}
-      role='img'
+      // Decorative: the row's own text names the label.
+      aria-hidden='true'
     />
   );
 }
 
-interface QueueRailProps {
+interface QueuePanelProps {
   items: QueuedLabel[];
   editingId: string | null;
   busy: boolean;
@@ -59,67 +59,78 @@ function createArmed(onFire: () => void) {
   return { armed, click };
 }
 
-export function QueueRail(props: QueueRailProps) {
+/** The print queue, as the editor's last tab. Empty, it offers the one way to fill it in bulk. */
+export function QueuePanel(props: QueuePanelProps) {
   const clear = createArmed(() => props.onClear());
   // Importing replaces the queue, so it asks the same way Clear does.
   const replace = createArmed(() => props.onImport());
 
   return (
-    <section class='lm-queue'>
-      <div class='lm-queue-head'>
-        <h2>
-          Print queue <span class='num'>({props.items.length})</span>
-        </h2>
-        <div class='lm-actions'>
-          <button type='button' class='btn btn-primary' onClick={() => props.onPrintAll()} disabled={props.busy}>
+    <Show
+      when={props.items.length > 0}
+      fallback={
+        <div class='lm-queue-empty'>
+          <p>Labels you add to the queue show up here.</p>
+          <button type='button' class='btn btn-secondary' onClick={() => props.onImport()}>
+            Import list
+          </button>
+        </div>
+      }
+    >
+      <section class='lm-queue' aria-label='Print queue'>
+        <div class='lm-queue-bar'>
+          <button type='button' class='btn btn-secondary' onClick={() => props.onPrintAll()} disabled={props.busy}>
             {props.busy ? 'Rendering…' : 'Print all'}
           </button>
           <button type='button' class='btn btn-secondary' onClick={() => props.onDownloadPdf()} disabled={props.busy}>
             Download PDF
           </button>
-          <button type='button' class='btn btn-secondary' onClick={() => props.onExport()}>
-            Export list
-          </button>
+          <span class='lm-queue-bar-gap' />
           <button
             type='button'
-            class='btn btn-secondary'
+            class='btn btn-ghost'
             classList={{ 'lm-danger': replace.armed() }}
             onClick={() => replace.click()}
           >
-            {replace.armed() ? 'Replace queue?' : 'Import list'}
+            {replace.armed() ? 'Replace queue?' : 'Import'}
+          </button>
+          <button type='button' class='btn btn-ghost' onClick={() => props.onExport()}>
+            Export
           </button>
           <button
             type='button'
-            class='btn btn-secondary'
+            class='btn btn-ghost'
             classList={{ 'lm-danger': clear.armed() }}
             onClick={() => clear.click()}
           >
-            {clear.armed() ? 'Click again to clear' : 'Clear queue'}
+            {clear.armed() ? 'Click again to clear' : 'Clear'}
           </button>
         </div>
-      </div>
 
-      <ul class='lm-queue-list'>
-        <For each={props.items}>
-          {item => (
-            <li class='lm-queue-item' classList={{ 'is-editing': props.editingId === item.id }}>
-              <QueueThumb item={item} />
-              <div class='lm-queue-meta'>
-                <span class='lm-queue-name'>{queueLabelName(item)}</span>
-                <span class='lm-queue-size num'>{describeSize(resolveDims(item.size))}</span>
-              </div>
-              <div class='lm-queue-row-actions'>
-                <button type='button' class='btn btn-ghost' onClick={() => props.onEdit(item)}>
-                  Edit
+        <ul class='lm-queue-list'>
+          <For each={props.items}>
+            {item => (
+              <li class='lm-queue-item' classList={{ 'is-editing': props.editingId === item.id }}>
+                <button type='button' class='lm-queue-open' onClick={() => props.onEdit(item)}>
+                  <QueueThumb item={item} />
+                  <span class='lm-queue-meta'>
+                    <span class='lm-queue-name'>{queueLabelName(item)}</span>
+                    <span class='lm-queue-sub'>{item.config.title.trim() ? item.config.subtitle : ''}</span>
+                  </span>
                 </button>
-                <button type='button' class='btn btn-ghost' onClick={() => props.onRemove(item.id)}>
+                <button
+                  type='button'
+                  class='btn btn-ghost lm-queue-remove'
+                  aria-label={`Remove ${queueLabelName(item)}`}
+                  onClick={() => props.onRemove(item.id)}
+                >
                   Remove
                 </button>
-              </div>
-            </li>
-          )}
-        </For>
-      </ul>
-    </section>
+              </li>
+            )}
+          </For>
+        </ul>
+      </section>
+    </Show>
   );
 }

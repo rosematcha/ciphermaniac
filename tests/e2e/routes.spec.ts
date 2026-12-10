@@ -1900,3 +1900,28 @@ test('a cold card page asks for its data before its route chunk arrives', async 
   await expect(page.locator('body')).toContainText("Boss's Orders");
   expect(heldUntilData, 'master.json waited for the lazy route chunk').toBe(true);
 });
+
+test('the label maker opens a queued label for editing from its queue tab', async ({ page }) => {
+  const label = (id: string, title: string, subtitle: string) => ({
+    id,
+    config: { title, subtitle, pokemon1: null },
+    size: { printerId: 'ql800', labelId: 'dk1209', custom: null, color: false }
+  });
+  const queue = [label('a', 'Gardevoir ex', 'First pilot'), label('b', 'Snorlax Stall', 'Second pilot')];
+  await page.addInitScript(items => localStorage.setItem('cm:labelmaker:queue:v1', items), JSON.stringify(queue));
+  await gotoClean(page, '/tools/deck-box-labels');
+
+  await page.getByRole('tab', { name: 'Queue (2)' }).click();
+  await page.getByRole('button', { name: 'Snorlax Stall Second pilot' }).click();
+  // Editing a row takes you back to its design.
+  await expect(page.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Snorlax Stall');
+
+  await page.getByRole('button', { name: 'Download…' }).click();
+  await expect(page.locator('#lm-download-menu').getByRole('button')).toHaveText([
+    'Print this one',
+    'Download PNG',
+    'Download PDF'
+  ]);
+});
