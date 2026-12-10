@@ -1918,7 +1918,14 @@ test('the label maker opens a queued label for editing from its queue tab', asyn
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Snorlax Stall');
 
-  await page.getByRole('button', { name: 'Download…' }).click();
+  // The menu is placed before it shows, so its first frame already sits under the button.
+  const gap = await page.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>('[popovertarget="lm-download-menu"]')!;
+    button.click();
+    const menu = document.getElementById('lm-download-menu')!;
+    return menu.getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBe(4);
   await expect(page.locator('#lm-download-menu').getByRole('button')).toHaveText([
     'Print this one',
     'Download PNG',

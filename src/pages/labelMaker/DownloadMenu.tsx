@@ -9,6 +9,7 @@ interface MenuItem {
  * The one-label outputs, folded behind one button now that the queue is the
  * main path. A native popover gives light dismiss and Escape for free; it only
  * needs placing under its button, since anchor positioning isn't everywhere yet.
+ * Placing it on beforetoggle means its first frame already sits there.
  */
 export function DownloadMenu(props: { items: MenuItem[]; disabled: boolean }) {
   let button: HTMLButtonElement | undefined;
@@ -33,7 +34,7 @@ export function DownloadMenu(props: { items: MenuItem[]; disabled: boolean }) {
       >
         Download…
       </button>
-      <div ref={menu} id='lm-download-menu' class='lm-menu' popover='auto' onToggle={place}>
+      <div ref={menu} id='lm-download-menu' class='lm-menu' popover='auto' on:beforetoggle={place}>
         <For each={props.items}>
           {item => (
             <button
