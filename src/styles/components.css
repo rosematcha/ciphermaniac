@@ -1409,10 +1409,11 @@
   margin-bottom: 20px;
   flex-wrap: wrap;
 }
+/* The tabs never shrink below their own width: when the controls don't fit
+   beside them, the controls wrap to the next row instead of covering tabs. */
 .arche-toolbar .tabs {
   margin-bottom: 0;
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
 }
 /* Card-order and Grid/List toggles share the toolbar's right edge. */
 .arche-toolbar-controls {
