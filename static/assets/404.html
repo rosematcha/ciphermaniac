@@ -1,0 +1,10 @@
+<!doctype html>
+<!--
+  Missing /assets/* files get a real 404 from this page instead of the SPA
+  shell. Pages serves the shell as 200 under the year-long immutable /assets/*
+  header, so a chunk requested mid-deploy stayed cached as HTML at the edge and
+  in browsers. Pages sends this 404 with Cache-Control: no-store. Only this
+  directory: a top-level 404.html would turn off the SPA fallback.
+-->
+<title>Not found</title>
+<p>Not found</p>

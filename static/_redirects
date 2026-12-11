@@ -10,3 +10,5 @@
 # top-level 404.html, Pages serves the root shell for any path with no
 # matching asset, so deep links and hard refreshes work with zero rules here.
 # (Adding a top-level 404.html silently disables that fallback — don't.)
+# static/assets/404.html is fine: it only covers /assets/*, so a missing
+# bundle gets an uncached 404 instead of the shell.

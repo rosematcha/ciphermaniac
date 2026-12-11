@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const headers = readFileSync(new URL('../../static/_headers', import.meta.url), 'utf8');
@@ -97,4 +97,9 @@ test('every page is HTTPS-only and refuses to be framed by another site', () => 
     assert.equal(headerValue(path, 'Content-Security-Policy'), "frame-ancestors 'self'", path);
     assert.equal(headerValue(path, 'X-Frame-Options'), 'SAMEORIGIN', path);
   }
+});
+
+test('missing bundles get a real 404 page instead of the cached SPA shell', () => {
+  assert.ok(existsSync(new URL('../../static/assets/404.html', import.meta.url)));
+  assert.ok(!existsSync(new URL('../../static/404.html', import.meta.url)));
 });

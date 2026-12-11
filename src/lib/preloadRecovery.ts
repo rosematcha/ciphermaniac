@@ -5,10 +5,8 @@
  * deploy still holds the previous shell — and that shell points at
  * content-hashed chunks the server no longer has. The next navigation then
  * fails inside Vite's preload helper ("Unable to preload CSS for
- * /assets/<Page>-<hash>.css") and the route never renders. Pages makes the
- * failure quieter and stranger than a plain 404: with no top-level 404.html it
- * answers a missing asset with the HTML shell, so the stylesheet request comes
- * back 200 with the wrong type.
+ * /assets/<Page>-<hash>.css") and the route never renders. `static/assets/404.html`
+ * makes a missing asset a plain, uncached 404.
  *
  * Vite dispatches a cancelable `vite:preloadError` before throwing, which is
  * the hook: reload once and the tab picks up the current shell.

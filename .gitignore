@@ -98,6 +98,7 @@ trends.json
 !/static/_headers
 !/static/_redirects
 !/static/404.html
+!/static/assets/
 !/static/robots.txt
 !/static/logo.svg
 !/static/fonts/
