@@ -47,6 +47,27 @@ test.describe('narrow mobile viewport @mobileOnly', () => {
       .toEqual({ overflows: true, hasFade: true });
   });
 
+  test('printings scroll in one row that opens on the page print', async ({ page }) => {
+    // Boss's Orders has 13 printings; MEG 114 is the 11th.
+    await page.goto('/cards/MEG/114', { waitUntil: 'load' });
+    const row = page.locator('.ps-frames');
+    await expect(row.locator('.ps-frame')).toHaveCount(13);
+    await expect
+      .poll(() =>
+        row.evaluate(element => {
+          const box = element.getBoundingClientRect();
+          const frames = [...element.children].map(child => child.getBoundingClientRect());
+          const page = frames[10];
+          return {
+            oneRow: new Set(frames.map(frame => Math.round(frame.top))).size === 1,
+            pageInView: page.left >= box.left && page.right <= box.right,
+            feathered: element.classList.contains('is-feathered')
+          };
+        })
+      )
+      .toEqual({ oneRow: true, pageInView: true, feathered: true });
+  });
+
   test('visible controls clear the 44px touch target minimum', async ({ page }) => {
     for (const [route, selectors] of [
       ['/cards', ['.gsearch-trigger', '.t-selector-trigger', '.chip']],

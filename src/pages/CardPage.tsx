@@ -633,6 +633,9 @@ function CardHeroArt(props: { card: CardItem; shown: PrintingRow | null }) {
  * the frame is clicked again. The page's print uses the Market price row's
  * figure so the two sources never disagree by a few cents.
  *
+ * On phones the frames are one row that scrolls sideways (see cards.css),
+ * opened on the page's print and faded on an edge with printings past it.
+ *
  * Frames and the selection are keyed by printing UID, so prices that land
  * later fill in without remounting or unpinning a frame, or taking its focus.
  */
@@ -652,16 +655,22 @@ function PrintingsStrip(props: {
   // A memo, so the reset below follows a change of card and not each new row list.
   const pageUid = createMemo(() => pagePrint().uid);
 
+  // On phones the frames are one scrolling row: open it on the page's print.
+  let row: HTMLDivElement | undefined;
   createEffect(
-    on(
-      pageUid,
-      () => {
-        setPinned(null);
-        setHovered(null);
-      },
-      { defer: true }
-    )
+    on(pageUid, () => {
+      setPinned(null);
+      setHovered(null);
+      if (row) {
+        centerFrame(row, order().indexOf(pageUid()));
+      }
+    })
   );
+  onMount(() => {
+    const sync = () => row && featherEdges(row);
+    window.addEventListener('resize', sync);
+    onCleanup(() => window.removeEventListener('resize', sync));
+  });
 
   createEffect(() => {
     const active = activePrint();
@@ -677,7 +686,12 @@ function PrintingsStrip(props: {
       <h3>
         Printings <span class='count'>{props.prints.length}</span>
       </h3>
-      <div class='ps-frames' onMouseLeave={() => setHovered(null)}>
+      <div
+        class='ps-frames'
+        ref={row}
+        onScroll={event => featherEdges(event.currentTarget)}
+        onMouseLeave={() => setHovered(null)}
+      >
         <For each={order()}>
           {uid => {
             const p = () => rows().get(uid)!;
@@ -708,6 +722,34 @@ function PrintingsStrip(props: {
       </div>
     </div>
   );
+}
+
+/** Widest edge fade on the phone printings row, in px. */
+const FADE_PX = 48;
+
+/**
+ * Fades each edge of a scrolling row by the distance left to scroll that way,
+ * up to FADE_PX, so a fade shrinks away as the row reaches its end. A row that
+ * doesn't overflow (the desktop grid) gets no fade.
+ */
+function featherEdges(row: HTMLElement): void {
+  const fade = (left: number) => Math.round(Math.min(FADE_PX, Math.max(0, left)));
+  const start = fade(row.scrollLeft);
+  const end = fade(row.scrollWidth - row.clientWidth - row.scrollLeft);
+  row.classList.toggle('is-feathered', start + end > 0);
+  row.style.setProperty('--fade-start', `${start}px`);
+  row.style.setProperty('--fade-end', `${end}px`);
+}
+
+/** Scrolls a row so its index-th child sits in the middle, then fades its edges. */
+function centerFrame(row: HTMLElement, index: number): void {
+  const frame = row.children[index];
+  if (frame) {
+    const r = row.getBoundingClientRect();
+    const f = frame.getBoundingClientRect();
+    row.scrollLeft += f.left - r.left - (r.width - f.width) / 2;
+  }
+  featherEdges(row);
 }
 
 function categoryToBadge(category: string): string {
