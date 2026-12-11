@@ -5,13 +5,13 @@ import {
   createResource,
   createSignal,
   ErrorBoundary,
-  For,
   type JSX,
   lazy,
   onMount,
   Show,
   Suspense
 } from 'solid-js';
+import { Key } from '@solid-primitives/keyed';
 import {
   fetchArchetype,
   fetchArchetypes,
@@ -448,18 +448,18 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               }
             >
               <div class='arche-cards' classList={{ 'is-waiting': waiting() }} aria-busy={waiting()}>
-                <For each={sections()}>
+                <Key each={sections()} by='title'>
                   {section => (
                     <div class='arche-tier'>
                       <CardList
-                        title={section.title}
-                        items={section.items}
+                        title={section().title}
+                        items={section().items}
                         emptyMessage='No cards in this report.'
                         cutPct={CUT_PCT}
                       />
                     </div>
                   )}
-                </For>
+                </Key>
               </div>
             </Show>
           </Show>
