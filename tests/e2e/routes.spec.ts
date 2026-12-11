@@ -1737,9 +1737,9 @@ test('archetype hero reads an embedded win rate without matchup downloads', asyn
     }
   });
   await gotoClean(page, '/archetypes/Dragapult');
-  const stat = page.locator('.stat-band-item', { hasText: 'Win rate' });
+  const stat = page.locator('.arche-fig', { hasText: 'Win rate' });
   await expect(stat).toContainText('60.7%');
-  await expect(stat).toContainText('1,000 games');
+  await expect(stat.locator('[title]')).toHaveAttribute('title', /^1,000 games/);
   expect(matchupRequests).toEqual([]);
 });
 
@@ -1827,14 +1827,11 @@ const A11Y_PATHS = [
 /**
  * Known failures waiting on a design call, as `path|rule|target`. Like the
  * drift baseline, this list may only shrink: anything not on it fails.
- * - The muted small text in the archetype stat band, the matchup interval and
- *   the player profile sits under 4.5:1; its colour comes from the design
- *   package.
+ * - The archetype hero's muted thin-sample win rate and the player profile's
+ *   small text sit under 4.5:1; their colour comes from the design package.
  */
 const A11Y_KNOWN = new Set([
-  '/archetypes/Dragapult|color-contrast|.is-lead > dt > small',
-  '/archetypes/Dragapult|color-contrast|.is-muted > dt > small',
-  '/archetypes/Dragapult|color-contrast|span[title="95% interval 44–77%"]',
+  '/archetypes/Dragapult|color-contrast|span[title="30 games, 95% interval 44–77%"]',
   '/players/1272|color-contrast|small'
 ]);
 
@@ -1844,8 +1841,8 @@ for (const path of A11Y_PATHS) {
     if (path.startsWith('/archetypes/')) {
       // axe names a node by its shortest unique selector, so a stat label scanned while
       // another cell is still loading gets a different key than A11Y_KNOWN lists.
-      await expect(page.locator('.arche-band')).toBeVisible();
-      await expect(page.locator('.arche-band .skeleton')).toHaveCount(0);
+      await expect(page.locator('.arche-figs')).toBeVisible();
+      await expect(page.locator('.arche-figs .skeleton')).toHaveCount(0);
     }
     const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
     const found = violations.flatMap(v => v.nodes.map(n => `${path}|${v.id}|${n.target.join(' ')}`));

@@ -43,6 +43,7 @@ import { matchPointWilson, sampleTier } from '../lib/confidence';
 import { formatRange } from '../components/matchupsPanel/model';
 import { estimateDeckCost } from '../lib/deckCost';
 import { cardSections } from './archetypePage/cardSections';
+import { shareTrend } from './archetypePage/shareTrend';
 import { createListsState, ListsControls } from './archetypePage/listsControls';
 import { buildPool, isFiltered, poolItems, subset } from './archetypePage/filterModel';
 import { FilterStrip } from './archetypePage/FilterStrip';
@@ -370,19 +371,25 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
           </span>
         </div>
       </Show>
-      <section class='hero'>
+      <section class='hero arche-hero'>
         <h1 class='arche-title'>
           <ArchetypeIcons slugs={iconSlugs()} size={30} />
           <span>{props.label}</span>
         </h1>
-        {/* Every cell renders from first paint and fills in as its request
-            lands, so a late win rate or price never reflows the band. */}
-        <dl class='stat-band arche-band'>
-          <ShareStat share={sharePct()} total={metaTotal()} decks={props.report.deckTotal} />
+        {/* Every figure renders from first paint and fills in as its request
+            lands, so a late win rate or price never reflows the row. */}
+        <dl class='arche-figs'>
+          <ShareStat
+            share={sharePct()}
+            total={metaTotal()}
+            decks={props.report.deckTotal}
+            trend={
+              <Show when={trendEligible()}>
+                <TrendMark points={trendTimeline()} />
+              </Show>
+            }
+          />
           <WinRateStat loading={!wr() && (props.indexPending || winRate.loading)} agg={wr()} />
-          <Show when={trendEligible()}>
-            <TrendStat loading={trendReport.loading} points={trendTimeline()} />
-          </Show>
           <CostStat loading={prices.loading} cost={deckCost()?.cost ?? null} />
         </dl>
       </section>
@@ -479,7 +486,7 @@ function formatSnapshotDate(raw: string | null): string {
     : d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
-/** One figure in the hero's stat band: a skeleton until its data lands. */
+/** One figure in the hero: a skeleton until its data lands. */
 function Stat(props: {
   label: JSX.Element;
   loading?: boolean;
@@ -488,11 +495,10 @@ function Stat(props: {
   children: JSX.Element;
 }) {
   return (
-    <div class='stat-band-item' classList={{ 'is-lead': props.lead, 'is-muted': props.muted }}>
+    <div class='arche-fig' classList={{ 'is-lead': props.lead, 'is-muted': props.muted }}>
       <dt>{props.label}</dt>
       <dd>
-        {/* Inline and inside the line box, so the row keeps its text baseline (a phone sets
-            the label beside the figure on it) and its height when the figure lands. */}
+        {/* Inline and inside the line box, so the figure keeps its height when it lands. */}
         <Show
           when={!props.loading}
           fallback={<Skeleton inline width='64px' height='1em' style={{ 'vertical-align': 'top' }} />}
@@ -504,83 +510,58 @@ function Stat(props: {
   );
 }
 
-/** Meta share, with its denominator in the label; the deck count when the scope has no share. */
-function ShareStat(props: { share: string | null; total: number | null; decks: number }) {
+/**
+ * Meta share, its deck total on hover and its trend arrow beside it; the deck
+ * count when the scope has no share.
+ */
+function ShareStat(props: { share: string | null; total: number | null; decks: number; trend: JSX.Element }) {
+  const tip = (share: string) => (props.total ? `${share}% of ${props.total.toLocaleString()} decks` : undefined);
   return (
     <Show when={props.share} fallback={<Stat label='Decks'>{props.decks.toLocaleString()}</Stat>}>
       {share => (
-        <Stat
-          lead
-          label={
-            <>
-              Meta share <Show when={props.total}>{total => <small>· of {total().toLocaleString()}</small>}</Show>
-            </>
-          }
-        >
-          {share()}%
+        <Stat lead label='Meta share'>
+          <span title={tip(share())}>{share()}%</span>
+          {props.trend}
         </Stat>
       )}
     </Show>
   );
 }
 
+/** Which way the share moved over the online trend window; the numbers are on hover. */
+function TrendMark(props: { points: TrendTimelinePoint[] | null }) {
+  const trend = createMemo(() => (props.points ? shareTrend(props.points.map(p => p.share)) : null));
+  return (
+    <Show when={trend()}>
+      {t => (
+        <span class={`arche-trend is-${t().dir}`} role='img' aria-label={t().tip} title={t().tip}>
+          {t().arrow}
+        </span>
+      )}
+    </Show>
+  );
+}
+
 /**
- * Match win rate with the game count in the label. A thin sample shows a dash,
- * and anything short of solid is muted; the 95% interval is on hover.
+ * Match win rate. A thin sample shows a dash, and anything short of solid is
+ * muted; the game count and 95% interval are on hover.
  */
 function WinRateStat(props: { loading: boolean; agg: WinRateAggregate | undefined }) {
   const games = () => props.agg?.games ?? 0;
-  const interval = () => {
+  const tip = () => {
     const ci = props.agg ? matchPointWilson(props.agg.wins, props.agg.ties, props.agg.games) : null;
-    return ci ? `95% interval ${formatRange(ci)}` : undefined;
+    const count = `${games().toLocaleString()} games`;
+    return ci ? `${count}, 95% interval ${formatRange(ci)}` : games() > 0 ? count : undefined;
   };
   const value = () => {
     const rate = props.agg?.winRate;
     return rate === null || rate === undefined || sampleTier(games()) === 'thin' ? '—' : `${rate.toFixed(1)}%`;
   };
   return (
-    <Stat
-      loading={props.loading}
-      muted={games() > 0 && sampleTier(games()) !== 'solid'}
-      label={
-        <>
-          Win rate{' '}
-          <Show when={games() > 0}>
-            <small>· {games().toLocaleString()} games</small>
-          </Show>
-        </>
-      }
-    >
-      <span title={interval()}>{value()}</span>
+    <Stat loading={props.loading} muted={games() > 0 && sampleTier(games()) !== 'solid'} label='Win rate'>
+      <span title={tip()}>{value()}</span>
     </Stat>
   );
-}
-
-/** Change in meta share across the online trend window, in percentage points. */
-function TrendStat(props: { loading: boolean; points: TrendTimelinePoint[] | null }) {
-  const delta = () => {
-    const pts = props.points;
-    return pts ? pts[pts.length - 1].share - pts[0].share : null;
-  };
-  return (
-    <Stat loading={props.loading} label='30-day trend'>
-      <Show when={delta() !== null} fallback='—'>
-        <span class={deltaClass(delta()!)}>{formatDelta(delta()!)}</span>
-      </Show>
-    </Stat>
-  );
-}
-
-function deltaClass(d: number): string {
-  if (Math.abs(d) < 0.1) {
-    return 'arche-delta';
-  }
-  return d > 0 ? 'arche-delta is-up' : 'arche-delta is-down';
-}
-
-function formatDelta(d: number): string {
-  const sign = d > 0 ? '+' : d < 0 ? '−' : '±';
-  return `${sign}${Math.abs(d).toFixed(1)} pp`;
 }
 
 /** Market price of a typical list; a dash when price coverage is too thin to say. */
@@ -595,13 +576,11 @@ function CostStat(props: { loading: boolean; cost: number | null }) {
 function ArchetypeSkeleton() {
   return (
     <>
-      <section class='hero'>
+      {/* The figures' stand-in shares the title row, as they do, so the page
+          doesn't shift when the report lands. */}
+      <section class='hero arche-hero'>
         <Skeleton width='280px' height='44px' />
-        {/* Stands in for the stat band, so the page doesn't drop a row when
-            the report lands. */}
-        <div style={{ 'margin-top': '18px' }}>
-          <Skeleton height='65px' />
-        </div>
+        <Skeleton width='300px' height='40px' />
       </section>
       <section>
         <Skeleton height='44px' />

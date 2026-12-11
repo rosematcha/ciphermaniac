@@ -5,7 +5,20 @@
    ===================================================================== */
 
 /* ---------- Hero ----------
-   Title with the deck's sprites, then the shared stat band (components.css). */
+   Title with the deck's sprites, and its three figures on the same row. A
+   name too long to share the row pushes the figures under it. Hairlines
+   separate the figures, so they need no box. */
+.arche-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 32px;
+}
+.arche-hero h1 {
+  margin: 0;
+  min-width: 0;
+}
 .arche-title {
   display: flex;
   align-items: center;
@@ -14,21 +27,80 @@
 .arche-title .arche-icons {
   flex: none;
 }
+.arche-figs {
+  display: flex;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.arche-fig {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 20px;
+  border-left: 1px solid var(--rule);
+}
+.arche-fig:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.arche-fig:last-child {
+  padding-right: 0;
+}
+.arche-fig dd,
+.arche-fig dt {
+  margin: 0;
+}
+.arche-fig dd {
+  color: var(--fg);
+  font-size: clamp(17px, 1.7vw, 21px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.arche-fig dt {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* The figure a page is about carries the accent. */
+.arche-fig.is-lead dd {
+  color: var(--accent-ink);
+}
 /* A thin-sample win rate is shown, but not with the weight of a solid one. */
-.arche-band .stat-band-item.is-muted dd {
+.arche-fig.is-muted dd {
   opacity: 0.55;
 }
-.arche-delta.is-up {
+.arche-trend {
+  margin-left: 1px;
+  font-size: 0.7em;
+  font-weight: 600;
+  vertical-align: 0.15em;
+  color: var(--muted);
+}
+.arche-trend.is-up {
   color: var(--positive);
 }
-.arche-delta.is-down {
+.arche-trend.is-down {
   color: var(--negative);
 }
-/* The labels' secondary detail is the first thing to go on a phone: at two
-   columns "meta share · of 8,098" ellipsed before it reached its figure. */
 @media (max-width: 640px) {
-  .arche-band .stat-band-item dt small {
-    display: none;
+  /* Under the title, each figure as wide as its text, so every hairline has
+     the same space on both sides. */
+  .arche-hero {
+    gap: 12px;
+  }
+  .arche-hero h1 {
+    flex-basis: 100%;
+  }
+  .arche-fig {
+    padding: 0 16px;
+  }
+  .arche-fig dd {
+    font-size: 17px;
   }
   /* A long name wraps on a phone, and sprites centred on both lines sat
      beside nothing. Smaller, and on the first line with the name's start. */
