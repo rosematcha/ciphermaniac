@@ -6,12 +6,15 @@ import sharp from 'sharp';
 import {
   encodeTiers,
   findBundlePath,
+  inferPrefixSets,
   jpSetOfPrefix,
   mirrorProxyImages,
   parseProxyBundle,
   type ProxyImageStore
 } from '../../.github/scripts/lib/cityLeagues/proxies';
 import PROXY_SETS from '../../.github/scripts/data/jp-proxy-sets.json';
+import { PRINT_MAP_KEY } from '../../.github/scripts/lib/cityLeagues/keys';
+import type { JpPrintMap } from '../../.github/scripts/lib/cityLeagues/types';
 import { jpCardImageKey } from '../../shared/data/japanOnlyCards';
 
 // pokemonproxies.com saved 2026-10-27: the home page, and the part of its
@@ -50,7 +53,7 @@ test('every prefix in the bundle is mapped or deliberately left unmapped', () =>
     assert.ok(prefix in PROXY_SETS.prefixes, `prefix ${prefix} has no row in jp-proxy-sets.json`);
   }
   assert.equal(jpSetOfPrefix('6a'), 'M6');
-  assert.equal(jpSetOfPrefix('7a'), null);
+  assert.equal(jpSetOfPrefix('7a'), 'M7');
   assert.equal(jpSetOfPrefix('9z'), null);
 });
 
@@ -95,12 +98,98 @@ test('mirror: every mapped image once, under its Japanese print', async () => {
   const site = proxySite(fixture('proxies-bundle.js.txt'));
   const stats = await mirrorProxyImages({ store, ...site, now: NOW, encode });
 
-  assert.deepEqual(stats, { mirrored: 112, current: 0, unmapped: 19 });
-  assert.equal(store.objects.size, 112 * 3);
+  assert.deepEqual(stats, { mirrored: 131, current: 0, unmapped: 0 });
+  assert.equal(store.objects.size, 131 * 3);
   assert.equal(store.objects.get('jp-card-images/M6/M6_062_SM.webp'), 'image/webp:2');
   assert.ok(store.objects.has('jp-card-images/MEE/MEE_009_LG.webp'), 'Eevee ex from the 6e starter set');
+  assert.ok(store.objects.has('jp-card-images/M7/M7_057_SM.webp'), 'Mega Lucario Z ex from 7a');
   assert.ok(site.fetched.includes('https://www.pokemonproxies.com/assets/6a-062-Talonflame_ex-BvFdJqJQ.png'));
-  assert.ok(!site.fetched.some(url => url.includes('/7a-')), 'unmapped prefixes are not downloaded');
+});
+
+const WITHOUT_7A = Object.fromEntries(Object.entries(PROXY_SETS.prefixes).filter(([prefix]) => prefix !== '7a'));
+
+/** A print map of names keyed `{set}/{number}`. */
+function printMapOf(names: Record<string, string>): JpPrintMap {
+  const prints = Object.fromEntries(
+    Object.entries(names).map(([key, name]) => [
+      key,
+      { canonicalNumber: key.split('/')[1], name, en: null, checkedAt: '2026-12-10' }
+    ])
+  );
+  return { schemaVersion: 1, updatedAt: '2026-12-10', prints };
+}
+
+/** M7 prints as Limitless names them, Fighting Arena under another translation than the site's. */
+const M7_PRINTS = {
+  'M7/57': 'Mega Lucario Z ex',
+  'M7/30': 'Mega Absol Z ex',
+  'M7/44': 'Riolu',
+  'M7/75': "Korrina's Determination",
+  'M7/78': 'Fighting Arena',
+  'M6/62': 'Talonflame ex'
+};
+
+test('infer: a prefix without a row takes the set its played cards agree with', () => {
+  const assets = parseProxyBundle(fixture('proxies-bundle.js.txt'));
+  assert.equal(inferPrefixSets(assets, printMapOf(M7_PRINTS), WITHOUT_7A)['7a'], 'M7');
+});
+
+test('infer: a secret rare speaks for its card, and set codes come out uppercase', () => {
+  const assets = parseProxyBundle(fixture('proxies-bundle.js.txt'));
+  const map = printMapOf({ 'M7a/44': 'Riolu', 'M7a/30': 'Mega Absol Z ex' });
+  map.prints['M7a/102'] = { canonicalNumber: '57', name: 'Mega Lucario Z ex', en: null, checkedAt: '2026-12-10' };
+  assert.equal(inferPrefixSets(assets, map, WITHOUT_7A)['7a'], 'M7A');
+});
+
+test('infer: too few agreeing cards, or clashing names, leave the prefix unmapped', () => {
+  const assets = parseProxyBundle(fixture('proxies-bundle.js.txt'));
+  const twoCards = printMapOf({ 'M7/57': 'Mega Lucario Z ex', 'M7/44': 'Riolu' });
+  assert.equal(inferPrefixSets(assets, twoCards, WITHOUT_7A)['7a'], null);
+  assert.equal(inferPrefixSets(assets, null, WITHOUT_7A)['7a'], null);
+  const oldSet = printMapOf({
+    ...M7_PRINTS,
+    'M7/23': 'Charmander',
+    'M7/24': 'Charmeleon',
+    'M7/25': 'Charizard',
+    'M7/31': 'Pidgey',
+    'M7/32': 'Pidgeotto',
+    'M7/41': 'Pidgeot'
+  });
+  assert.equal(inferPrefixSets(assets, oldSet, WITHOUT_7A)['7a'], null);
+});
+
+test('infer: rows win, a null row stays unmapped, and a set a row names is never taken again', () => {
+  const assets = parseProxyBundle(fixture('proxies-bundle.js.txt'));
+  const misleading = printMapOf({ 'X1/62': 'Talonflame ex', 'X1/3': 'Masquerain', 'X1/70': "Tate & Liza's Training" });
+  assert.equal(inferPrefixSets(assets, misleading)['6a'], 'M6');
+  assert.equal(inferPrefixSets(assets, printMapOf(M7_PRINTS), { ...WITHOUT_7A, '7a': null })['7a'], null);
+  assert.equal(inferPrefixSets(assets, printMapOf(M7_PRINTS), { ...WITHOUT_7A, '9z': 'M7' })['7a'], null);
+});
+
+test('infer: two prefixes that point at one set are both left unmapped', () => {
+  const assets = parseProxyBundle(fixture('proxies-bundle.js.txt'));
+  const twin = assets.filter(asset => asset.prefix === '7a').map(asset => ({ ...asset, prefix: '7b' }));
+  const inferred = inferPrefixSets([...assets, ...twin], printMapOf(M7_PRINTS), WITHOUT_7A);
+  assert.equal(inferred['7a'], null);
+  assert.equal(inferred['7b'], null);
+});
+
+test('mirror: an unmapped prefix is counted, not downloaded, until the print map places it', async () => {
+  const site = proxySite(fixture('proxies-bundle.js.txt'));
+  const store = memoryImageStore();
+  const stats = await mirrorProxyImages({ store, ...site, now: NOW, encode, prefixes: WITHOUT_7A });
+  assert.deepEqual(stats, { mirrored: 112, current: 0, unmapped: 19 });
+  assert.ok(!site.fetched.some(url => url.includes('/7a-')));
+
+  store.json.set(PRINT_MAP_KEY, printMapOf(M7_PRINTS));
+  const placed = await mirrorProxyImages({ store, ...site, now: NOW, encode, prefixes: WITHOUT_7A });
+  assert.deepEqual(placed, { mirrored: 19, current: 112, unmapped: 0 });
+  assert.ok(store.objects.has('jp-card-images/M7/M7_057_SM.webp'));
+});
+
+test('mirror: a bundle with no card images fails loudly', async () => {
+  const site = proxySite('export const nothing = 1;');
+  await assert.rejects(mirrorProxyImages({ store: memoryImageStore(), ...site, now: NOW, encode }), /no card images/);
 });
 
 test('mirror: a second run downloads nothing, a re-exported image is mirrored again', async () => {
@@ -110,8 +199,8 @@ test('mirror: a second run downloads nothing, a re-exported image is mirrored ag
   const again = proxySite(fixture('proxies-bundle.js.txt'));
   assert.deepEqual(await mirrorProxyImages({ store, ...again, now: NOW, encode }), {
     mirrored: 0,
-    current: 112,
-    unmapped: 19
+    current: 131,
+    unmapped: 0
   });
   assert.equal(again.fetched.length, 0);
 

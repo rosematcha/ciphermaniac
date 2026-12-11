@@ -49,7 +49,9 @@ async function main(): Promise<void> {
 async function mirrorJapaneseCardImages(): Promise<void> {
   try {
     const stats = await mirrorProxyImages({ store: cityLeagueR2Store(), ...createPoliteFetcher(), now: new Date() });
-    console.log(`[format-meta] Japanese card images: ${stats.mirrored} mirrored, ${stats.current} current`);
+    console.log(
+      `[format-meta] Japanese card images: ${stats.mirrored} mirrored, ${stats.current} current, ${stats.unmapped} on unmapped sets`
+    );
   } catch (error) {
     console.log(`::error title=Japanese card images failed::${(error as Error)?.message || error}`);
   }

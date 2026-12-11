@@ -9,13 +9,14 @@
  * to the hashed asset (`/assets/6a-062-Talonflame_ex-BvFdJqJQ.png`). The
  * prefix (`6a`) is the site's own set scheme; .github/scripts/data/jp-proxy-sets.json
  * maps it to the Japanese set code (`M6`), and the number is the Japanese
- * collector number.
+ * collector number. A prefix with no row there is matched from the City League
+ * print map instead (see {@link inferPrefixSets}).
  */
 import sharp from 'sharp';
 import PROXY_SETS from '../../data/jp-proxy-sets.json';
 import { jpCardImageKey, type JpImageTier } from '../../../../shared/data/japanOnlyCards';
-import { PROXY_MANIFEST_KEY } from './keys';
-import type { CityLeagueStore } from './types';
+import { PRINT_MAP_KEY, PROXY_MANIFEST_KEY } from './keys';
+import type { CityLeagueStore, JpPrintMap } from './types';
 
 export const PROXY_ORIGIN = 'https://www.pokemonproxies.com';
 
@@ -73,6 +74,85 @@ const PREFIX_SETS: Record<string, string | null> = PROXY_SETS.prefixes;
 /** The Japanese set a site prefix stands for, or null while it is unmapped. */
 export function jpSetOfPrefix(prefix: string, prefixes: Record<string, string | null> = PREFIX_SETS): string | null {
   return prefixes[prefix] ?? null;
+}
+
+/** Net agreement (matching names less clashing ones) a prefix needs with one set to be mapped to it. */
+const MIN_AGREEMENT = 3;
+
+const nameKey = (name: string): string =>
+  name
+    .normalize('NFD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+const numberKey = (number: string): string => number.replace(/^0+(?=\d)/, '');
+
+/** Each set's played cards, canonical number to name, so a secret rare speaks for its card. */
+function namesBySet(printMap: JpPrintMap): Map<string, Map<string, string>> {
+  const sets = new Map<string, Map<string, string>>();
+  for (const [key, record] of Object.entries(printMap.prints)) {
+    const set = key.split('/')[0].toUpperCase();
+    const name = nameKey(record.name ?? '');
+    if (name) {
+      const names = sets.get(set) ?? new Map<string, string>();
+      names.set(numberKey(record.canonicalNumber), name);
+      sets.set(set, names);
+    }
+  }
+  return sets;
+}
+
+/** Images whose name matches the set's card at that number, less those whose name differs. */
+function agreement(assets: ProxyAsset[], names: Map<string, string>): number {
+  let score = 0;
+  for (const asset of assets) {
+    const name = names.get(numberKey(asset.number));
+    score += name ? (name === nameKey(asset.name) ? 1 : -1) : 0;
+  }
+  return score;
+}
+
+function bestSet(assets: ProxyAsset[], sets: Map<string, Map<string, string>>): string | null {
+  const [best, runnerUp] = [...sets]
+    .map(([set, names]) => ({ set, score: agreement(assets, names) }))
+    .sort((first, second) => second.score - first.score);
+  return best && best.score >= MIN_AGREEMENT && best.score > 2 * Math.max(runnerUp?.score ?? 0, 0) ? best.set : null;
+}
+
+/**
+ * The prefix map with a set filled in for each prefix it has no row for, read
+ * off the City League print map: the set whose played cards carry the site's
+ * names at the site's numbers. The two translate some names differently
+ * (Fight Arena / Fighting Arena), so a set needs several more agreeing cards
+ * than clashing ones and a clear lead over any other. A set a row already
+ * names, or that two prefixes both point at, is never inferred, so one set's
+ * images are only ever written from one prefix.
+ * @param assets - The site's images
+ * @param printMap - The City League print map, if one is stored
+ * @param prefixes - Rows from jp-proxy-sets.json; a null row keeps its prefix unmapped
+ * @returns Prefix to Japanese set
+ */
+export function inferPrefixSets(
+  assets: ProxyAsset[],
+  printMap: JpPrintMap | null,
+  prefixes: Record<string, string | null> = PREFIX_SETS
+): Record<string, string | null> {
+  const claimed = new Set(Object.values(prefixes).flatMap(set => (set ? [set.toUpperCase()] : [])));
+  const sets = printMap ? namesBySet(printMap) : new Map<string, Map<string, string>>();
+  const byPrefix = new Map<string, ProxyAsset[]>();
+  for (const asset of assets.filter(asset => !(asset.prefix in prefixes))) {
+    byPrefix.set(asset.prefix, byPrefix.get(asset.prefix) ?? []);
+    byPrefix.get(asset.prefix)?.push(asset);
+  }
+  const picks = [...byPrefix].map(([prefix, group]) => ({ prefix, set: bestSet(group, sets) }));
+  const inferred: Record<string, string | null> = { ...prefixes };
+  for (const { prefix, set } of picks) {
+    const alone = picks.filter(pick => pick.set === set).length === 1;
+    inferred[prefix] = set && alone && !claimed.has(set) ? set : null;
+    if (inferred[prefix]) {
+      console.log(`[proxies] prefix ${prefix} matched to ${set} from the print map`);
+    }
+  }
+  return inferred;
 }
 
 interface ProxyManifestEntry {
@@ -145,11 +225,16 @@ export async function mirrorProxyImages(
     throw new Error('pokemonproxies.com: no index bundle on the home page');
   }
   const assets = parseProxyBundle(await options.fetchText(`${PROXY_ORIGIN}${bundlePath}`));
+  if (!assets.length) {
+    throw new Error('pokemonproxies.com: no card images found in the bundle');
+  }
+  const printMap = await options.store.read<JpPrintMap>(PRINT_MAP_KEY);
+  const prefixes = inferPrefixSets(assets, printMap?.schemaVersion === 1 ? printMap : null, options.prefixes);
   const manifest = await loadManifest(options.store);
   const stats = { mirrored: 0, current: 0, unmapped: 0 };
   const today = options.now.toISOString().slice(0, 10);
   for (const asset of assets) {
-    const set = jpSetOfPrefix(asset.prefix, options.prefixes);
+    const set = jpSetOfPrefix(asset.prefix, prefixes);
     const key = set ? `${set}/${asset.number}` : '';
     if (!set) {
       stats.unmapped += 1;
