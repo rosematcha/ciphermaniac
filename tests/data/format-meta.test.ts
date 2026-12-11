@@ -10,7 +10,6 @@ import { releaseGroups, windowDays } from '../../shared/formats/window';
 import { decodeStandings } from '../../shared/api/limitlessDecoders';
 import { fetchRecentOnlineTournaments } from '../../shared/onlineMeta/tournamentFetcher';
 import { parseArchetypeTrends } from '../../src/lib/data/archetypeTrends';
-import { weeklyChanges } from '../../src/pages/archetypePage/changesModel';
 
 /** A card as Cube Koga's API sends it. */
 function cubeCard(id: string, name: string, set: string): Record<string, string> {
@@ -433,8 +432,8 @@ test("a format's trends name cards by its own prints, as its card reports do", a
   const cards = bucket.objects.get(`${folder}/cards.json`) as { items: Array<{ uid: string }> };
   assert.ok(cards.items.some(item => item.uid === 'Rare Candy::SS::088'));
   const trends = parseArchetypeTrends(bucket.objects.get(`${folder}/trends.json`))!;
-  const candy = weeklyChanges(trends, []).rows.find(row => row.name === 'Rare Candy');
-  assert.deepEqual([candy?.set, candy?.number, candy?.delta], ['SS', '088', 100]);
+  const candy = trends.cards.find(card => card.name === 'Rare Candy');
+  assert.deepEqual([candy?.set, candy?.number], ['SS', '088']);
 });
 
 const EFG = FORMAT_SCOPES.find(format => format.id === 'efg') as FormatScope;

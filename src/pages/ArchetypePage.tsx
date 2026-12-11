@@ -26,8 +26,6 @@ import {
   type TrendTimelinePoint
 } from '../lib/data';
 import { useTournament } from '../lib/tournamentContext';
-import { fetchArchetypeTrends } from '../lib/data/matchups';
-import { formatIdFromKey } from '../../shared/formats/registry';
 import { ONLINE_META_NAME } from '../lib/constants';
 import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../types';
 import { cardUid } from '../../shared/data/cardIdentity';
@@ -51,11 +49,10 @@ import { FilterStrip } from './archetypePage/FilterStrip';
 import '../styles/pages/archetype.css';
 import '../styles/pages/archetype-tiers.css';
 
-type ArchTab = 'cards' | 'changes' | 'lists' | 'matchups';
+type ArchTab = 'cards' | 'lists' | 'matchups';
 
 const TAB_OPTIONS: { value: ArchTab; label: string }[] = [
   { value: 'cards', label: 'All cards' },
-  { value: 'changes', label: 'Changes' },
   { value: 'lists', label: 'Lists' },
   { value: 'matchups', label: 'Matchups' }
 ];
@@ -65,7 +62,6 @@ const CUT_PCT = 10;
 
 // The Lists tab's body (table, filmstrip, deck) loads with the tab, not the page.
 const ListsTab = lazy(() => import('./archetypePage/ListsTab'));
-const ChangesTab = lazy(() => import('./archetypePage/ChangesTab'));
 
 export function ArchetypePage() {
   const params = useParams<{ slug: string }>();
@@ -114,7 +110,7 @@ export function ArchetypePage() {
     () => fetchRotationIndex()
   );
   // Land a matrix deep-link straight on the Matchups tab.
-  const TAB_VALUES: readonly ArchTab[] = ['cards', 'changes', 'lists', 'matchups'];
+  const TAB_VALUES: readonly ArchTab[] = ['cards', 'lists', 'matchups'];
   // 'core' and 'tech' were separate tabs before the card tiers were merged into
   // one page, and 'advanced' was the Filters tab before its filters joined All
   // cards and Lists; old links land on the card list rather than nothing.
@@ -358,27 +354,6 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
   });
   const sections = createMemo(() => cardSections(cardItems()));
 
-  // Week-to-week changes need a rolling window: the online meta or a format,
-  // never a single event or a frozen snapshot. The trends file is the one the
-  // Matchups tab reads, and loads the first time the tab opens.
-  const rolling = () =>
-    !props.snapshotDate && (props.tournament === ONLINE_META_NAME || formatIdFromKey(props.tournament) !== null);
-  const tabOptions = () => (rolling() ? TAB_OPTIONS : TAB_OPTIONS.filter(o => o.value !== 'changes'));
-  const [changesWanted, setChangesWanted] = createSignal(false);
-  createEffect(() => {
-    if (props.tab !== 'changes') {
-      return;
-    }
-    if (rolling()) {
-      setChangesWanted(true);
-    } else {
-      props.onTabChange('cards');
-    }
-  });
-  const [archetypeTrends] = createResource(
-    () => (changesWanted() && rolling() ? { t: props.tournament, slug: props.slug } : null),
-    ({ t, slug }) => fetchArchetypeTrends(t, slug).catch(() => null)
-  );
   const bothVenues = createMemo(() => {
     const venues = new Set((listsData() ?? []).map(l => l.venue));
     return venues.size > 1;
@@ -414,7 +389,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
 
       <section>
         <div class='arche-toolbar'>
-          <Tabs id='archetype' options={tabOptions()} selected={props.tab} onSelect={props.onTabChange} />
+          <Tabs id='archetype' options={TAB_OPTIONS} selected={props.tab} onSelect={props.onTabChange} />
           {/* The filters narrow All cards and Lists; the other tabs have their own data. */}
           <Show when={filterTab()}>
             <div
@@ -462,14 +437,6 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
                 </Key>
               </div>
             </Show>
-          </Show>
-
-          <Show when={props.tab === 'changes'}>
-            <ErrorBoundary fallback={<p class='muted'>Couldn't load this week's changes.</p>}>
-              <Suspense fallback={<Skeleton height='320px' />}>
-                <ChangesTab trends={resolved(archetypeTrends)} items={props.report.items as CardItem[]} />
-              </Suspense>
-            </ErrorBoundary>
           </Show>
 
           <Show when={props.tab === 'lists'}>
