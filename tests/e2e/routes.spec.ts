@@ -563,6 +563,14 @@ test('a card filter narrows All cards and carries over to Lists', async ({ page 
   await expect(page.locator('.lists-pilot').first()).toHaveText('Kai');
 });
 
+test('a finish picked from its menu narrows the lists, with no venue menu for one venue', async ({ page }) => {
+  await routeOnlineLists(page);
+  await gotoClean(page, '/archetypes/Dragapult?tab=lists');
+  await expect(page.getByRole('combobox', { name: 'Venue', exact: true })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Finish', exact: true }).selectOption({ label: 'Top 4' });
+  await expect(page.locator('.lists-head h2')).toContainText('3 of 4');
+});
+
 test('the Matchups tab loads under its own skeleton, keeping the page and scroll', async ({ page }) => {
   const releaseProfiles = await holdRequests(page, '**/matchupProfiles.json');
   const releaseTrends = await holdRequests(page, '**/archetypes/Dragapult/trends.json');

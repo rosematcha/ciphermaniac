@@ -428,92 +428,54 @@
   font-size: 15px;
 }
 
-/* ---------- Finish: five segments, the rest behind More ---------- */
-.arche-finish {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-}
-.arche-finish-more {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 12px;
+/* ---------- Venue and finish: native menus ---------- */
+.arche-filter-select {
+  appearance: none;
+  height: var(--control-h);
+  max-width: 100%;
+  padding: 0 28px 0 11px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 13px center / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%) right 8px center / 5px 5px no-repeat var(--field);
   color: var(--muted);
   font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.arche-finish-more::after {
-  content: '▾';
-  font-size: 10.5px;
-}
-.arche-finish-more.is-on {
-  background: var(--segment-on);
-  color: var(--fg);
   font-weight: 600;
-  border-color: var(--fg);
-}
-.arche-finish-more select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
   cursor: pointer;
-  font-size: 16px;
 }
-.arche-finish .segmented button {
-  white-space: nowrap;
+.arche-filter-select.is-on {
+  background-color: color-mix(in srgb, var(--fg) 7%, var(--field));
+  color: var(--fg);
 }
-/* A phone gives the filters their own full-width rows under the tabs (venue,
-   when there is one, above finish), tight enough that all six finish controls
-   fit a 360px screen. */
-@media (max-width: 760px) {
+.arche-filter-select:focus-visible {
+  border-color: var(--focus-color);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+.arche-filter-select option {
+  background: var(--surface);
+  color: var(--fg);
+}
+@media (pointer: coarse) {
+  .arche-filter-select {
+    height: 44px;
+    font-size: 16px;
+  }
+}
+/* A phone gives the menus the full row, sharing it when venue is there. */
+@media (max-width: 640px) {
   .arche-toolbar-controls.has-filters {
     align-self: stretch;
+  }
+  .arche-filter-select {
+    flex: 1;
     min-width: 0;
-    flex-wrap: wrap;
+    height: 44px;
+    font-size: 16px;
   }
-  .arche-toolbar-controls.has-filters > .segmented,
-  .arche-finish {
-    flex: 1 0 100%;
-    min-width: 0;
-  }
-  .arche-toolbar-controls.has-filters > .segmented button {
-    flex: 1 0 auto;
-    justify-content: center;
-    white-space: nowrap;
-  }
-  .arche-finish .segmented {
-    flex: 1 1 auto;
-  }
-  .arche-finish .segmented button {
-    flex: 1 0 auto;
-    justify-content: center;
-    min-width: 40px;
-    padding: 0 4px;
-    font-size: 13px;
-  }
-  .arche-finish-more {
-    padding: 0 7px;
-  }
-  /* A rare finish picked under More widens its label; the row scrolls rather than clip. */
-  .arche-finish {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-}
-@media (max-width: 380px) {
-  .arche-finish .segmented button,
-  .arche-finish-more {
-    font-size: 12px;
-  }
-  .arche-finish .segmented button {
-    min-width: 34px;
+  .arche-filter-select:only-child {
+    flex: none;
   }
 }
 .arche-toolbar-controls.is-inert {
