@@ -76,9 +76,6 @@
   "shared/data/reports/conversion.ts": [
     "complexity:63a103ed0129d72e2005f1d4854bd3824bcaccde7f4bc27e472b721d05e2e297:Function 'buildConversionIndex' has a complexity of 26. Maximum allowed is 12."
   ],
-  "shared/data/reports/eventArtifacts.ts": [
-    "complexity:c92556686427f91fc47d4606d9a0b5eecbc7f107e3c954123841dabd2f001d16:Function 'buildEventArtifacts' has a complexity of 15. Maximum allowed is 12."
-  ],
   "shared/data/reports/eventMatches.ts": [
     "complexity:e8849f4badaa0653f988fa8e2d2f715b219ff97382c41a7e080616eadea2f574:Arrow function has a complexity of 19. Maximum allowed is 12.",
     "complexity:94c1b761a5deadf408f25ca770feea49b715c24901e639728582043f0367d2b2:Arrow function has a complexity of 20. Maximum allowed is 12."
@@ -116,17 +113,11 @@
   "shared/playerTypes.ts": [
     "complexity:824e0ef62e68000172f189b5c3611040da3530a1bc1a0289c80bd9bce2525f65:Function 'decodeSlimIndex' has a complexity of 23. Maximum allowed is 12."
   ],
-  "src/components/MatchupsPanel.tsx": [
-    "max-lines-per-function:867adcd30f6c8e294d22f7da07cea44029ea5635013227fb00cbd40a24e66ced:Function 'MatchupsPanel' has too many lines (469). Maximum allowed is 250."
-  ],
   "src/lib/archetypeWinRate.ts": [
     "max-params:d090d8163a01beb765cf83c7043685aa78c99d1e9497da7c55f43cbc914df638:Arrow function has too many parameters (5). Maximum allowed is 4."
   ],
   "src/lib/cardFilters.ts": [
     "complexity:8178b013c98aff583510406c239542d49bd7330e3435190e6309d8ff3d0412bb:Function 'matchesCardFilters' has a complexity of 14. Maximum allowed is 12."
-  ],
-  "src/lib/cardLens.ts": [
-    "complexity:44652fb45655230685bba3cb08bd6ac6b1ef01dc1035c5c846111eb230c3e3c3:Function 'tallyLens' has a complexity of 13. Maximum allowed is 12."
   ],
   "src/lib/cardWall/gif.ts": [
     "complexity:daa6246ecc6ba86fda2db9c925095564d4d121a9cddbf7934a221dc7dfb5a8b3:Function 'buildPalette' has a complexity of 14. Maximum allowed is 12.",

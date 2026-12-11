@@ -24,9 +24,10 @@ import {
   listedDeckCount
 } from './cardReport';
 import { buildCardUsageIndex } from './cardUsage';
-import { buildListIndex } from './listIndex';
+import { buildListIndex, listRowIds } from './listIndex';
+import { type ArchetypeRoundsPayload, encodeRounds, type PilotRound, ROUND_RESULTS } from './archetypeRounds';
 import { buildConversionIndex } from './conversion';
-import { buildCanonicalMatches, buildPlayerMatches } from './eventMatches';
+import { buildCanonicalMatches, buildPlayerMatches, type PlayerMatchRow } from './eventMatches';
 import { buildMatchupProfiles } from './matchupProfiles';
 import { type CardFacetMap, deckOrderedItems } from '../cardOrder';
 
@@ -184,7 +185,14 @@ function buildReportBundle(
   decks: DeckArtifactRow[],
   synonymDb: SynonymDatabase | null,
   prefix: string,
-  canonicalization: EventCanonicalization | null
+  {
+    canonicalization,
+    roundsOf
+  }: {
+    canonicalization: EventCanonicalization | null;
+    /** Each archetype's rounds; only the full event has them. */
+    roundsOf?: (archetypeDecks: readonly DeckArtifactRow[]) => ArchetypeRoundsPayload | null;
+  }
 ): Map<string, unknown> {
   const out = new Map<string, unknown>();
   const resolveUid = canonicalization?.resolveUid;
@@ -204,6 +212,7 @@ function buildReportBundle(
     archetype: deck.archetype,
     successTags: deck.successTags
   }));
+  const deckOf = new Map<object, DeckArtifactRow>(archetypeInputs.map((input, i) => [input, decks[i]]));
   const built = buildArchetypeReports(archetypeInputs, synonymDb, {
     ...ARCHETYPE_BUILD_PROFILE,
     masterReport: master,
@@ -215,6 +224,10 @@ function buildReportBundle(
       file.data.canonicalizedAt = canonicalization.asOfDate;
     }
     out.set(`${prefix}archetypes/${file.base}/cards.json`, file.data);
+    const rounds = roundsOf?.((built.decksByBase.get(file.base) ?? []).flatMap(input => deckOf.get(input) ?? []));
+    if (rounds) {
+      out.set(`${prefix}archetypes/${file.base}/rounds.json`, rounds);
+    }
   }
   const usage = buildCardUsageIndex(built.files);
   out.set(
@@ -222,6 +235,32 @@ function buildReportBundle(
     canonicalization ? { ...usage, canonicalizedAt: canonicalization.asOfDate } : usage
   );
   return out;
+}
+
+/**
+ * Each archetype's rounds, keyed to the rows of the `lists.json` that
+ * {@link addListIndex} builds from the same decks.
+ */
+function archetypeRoundsBuilder(
+  decks: readonly DeckArtifactRow[],
+  playerMatches: readonly PlayerMatchRow[]
+): (archetypeDecks: readonly DeckArtifactRow[]) => ArchetypeRoundsPayload | null {
+  const listIds = listRowIds(decks);
+  const listOf = new Map(decks.map((deck, i) => [deck, listIds[i]]));
+  const roundsOf = new Map<string, PilotRound[]>();
+  for (const match of playerMatches) {
+    const result = ROUND_RESULTS.find(r => r === match.outcome);
+    if (!result) {
+      continue;
+    }
+    const rounds = roundsOf.get(match.playerId) ?? [];
+    rounds.push({ opponent: match.opponentArchetype, result });
+    roundsOf.set(match.playerId, rounds);
+  }
+  return archetypeDecks =>
+    encodeRounds(
+      archetypeDecks.map(deck => ({ list: listOf.get(deck) ?? -1, rounds: roundsOf.get(deck.playerId) ?? [] }))
+    );
 }
 
 /** The card page's lists: one compact object instead of a 20 MB decks.json. */
@@ -241,6 +280,50 @@ function addListIndex(artifacts: Map<string, unknown>, event: NormalizedEvent, d
 interface EventCanonicalization {
   asOfDate: string;
   resolveUid: (uid: string) => string;
+}
+
+/** `conversion.json`, the Day 2 conversion index, when the event has a Day 2. */
+function addConversion(
+  artifacts: Map<string, unknown>,
+  event: NormalizedEvent,
+  synonymDb: SynonymDatabase | null,
+  canonicalization: EventCanonicalization | null
+): void {
+  const conversion = buildConversionIndex(
+    event.decks.map(deck => ({
+      cards: deck.cards.map(card => ({
+        name: card.canonical.name,
+        set: card.canonical.set ?? undefined,
+        number: card.canonical.number ?? undefined,
+        count: card.count
+      })),
+      madePhase2: participantIndex(event).get(deck.participantId)?.flags.madePhase2 === true
+    })),
+    synonymDb,
+    { resolveUid: canonicalization?.resolveUid }
+  );
+  if (conversion !== null) {
+    if (canonicalization) {
+      conversion.canonicalizedAt = canonicalization.asOfDate;
+    }
+    artifacts.set('conversion.json', conversion);
+  }
+}
+
+/** The rolling-canonical binding for an event's date; throws when the inputs it needs are missing. */
+function eventCanonicalization(
+  event: NormalizedEvent,
+  synonymDb: SynonymDatabase | null,
+  printPrices: Record<string, number | null> | null
+): EventCanonicalization {
+  if (!synonymDb) {
+    throw new Error('buildEventArtifacts: rollingCanonicals requires a synonymDb');
+  }
+  const asOfDate = event.meta.date;
+  if (!asOfDate) {
+    throw new Error('buildEventArtifacts: rollingCanonicals requires event.meta.date');
+  }
+  return { asOfDate, resolveUid: makeRollingResolver(synonymDb, asOfDate, printPrices) };
 }
 
 /**
@@ -266,26 +349,17 @@ export function buildEventArtifacts(
   } = {}
 ): Map<string, unknown> {
   const synonymDb = options.synonymDb ?? null;
-  let canonicalization: EventCanonicalization | null = null;
-  if (options.rollingCanonicals) {
-    if (!synonymDb) {
-      throw new Error('buildEventArtifacts: rollingCanonicals requires a synonymDb');
-    }
-    const asOfDate = event.meta.date;
-    if (!asOfDate) {
-      throw new Error('buildEventArtifacts: rollingCanonicals requires event.meta.date');
-    }
-    canonicalization = {
-      asOfDate,
-      resolveUid: makeRollingResolver(synonymDb, asOfDate, options.printPrices ?? null)
-    };
-  }
+  const canonicalization = options.rollingCanonicals
+    ? eventCanonicalization(event, synonymDb, options.printPrices ?? null)
+    : null;
   const decks = buildDecksArtifact(event);
   const players = buildPlayersArtifact(event);
 
+  const playerMatches = buildPlayerMatches(event);
   const artifacts = new Map<string, unknown>();
   // Full-event report bundle (master, archetypes, per-archetype files, usage).
-  for (const [path, body] of buildReportBundle(decks, synonymDb, '', canonicalization)) {
+  const roundsOf = archetypeRoundsBuilder(decks, playerMatches);
+  for (const [path, body] of buildReportBundle(decks, synonymDb, '', { canonicalization, roundsOf })) {
     artifacts.set(path, body);
   }
 
@@ -296,7 +370,7 @@ export function buildEventArtifacts(
   ] as const) {
     const sliceDecks = decks.filter(keep);
     if (sliceDecks.length > 0) {
-      for (const [path, body] of buildReportBundle(sliceDecks, synonymDb, `slices/${name}/`, canonicalization)) {
+      for (const [path, body] of buildReportBundle(sliceDecks, synonymDb, `slices/${name}/`, { canonicalization })) {
         artifacts.set(path, body);
       }
     }
@@ -304,27 +378,9 @@ export function buildEventArtifacts(
 
   artifacts.set('players.json', players);
   artifacts.set('matches.json', buildCanonicalMatches(event));
-  artifacts.set('playerMatches.json', buildPlayerMatches(event));
+  artifacts.set('playerMatches.json', playerMatches);
 
-  const conversion = buildConversionIndex(
-    event.decks.map(deck => ({
-      cards: deck.cards.map(card => ({
-        name: card.canonical.name,
-        set: card.canonical.set ?? undefined,
-        number: card.canonical.number ?? undefined,
-        count: card.count
-      })),
-      madePhase2: participantIndex(event).get(deck.participantId)?.flags.madePhase2 === true
-    })),
-    synonymDb,
-    { resolveUid: canonicalization?.resolveUid }
-  );
-  if (conversion !== null) {
-    if (canonicalization) {
-      conversion.canonicalizedAt = canonicalization.asOfDate;
-    }
-    artifacts.set('conversion.json', conversion);
-  }
+  addConversion(artifacts, event, synonymDb, canonicalization);
 
   addListIndex(artifacts, event, decks);
 

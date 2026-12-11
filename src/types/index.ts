@@ -63,25 +63,6 @@ export type {
   PlayerTournamentEntry
 } from '../../shared/playerTypes.js';
 
-export interface PlayerMatchRecord {
-  id: string;
-  playerId: number | string;
-  playerName?: string;
-  opponentId?: number | string | null;
-  opponentName?: string | null;
-  opponentCountry?: string | null;
-  opponentArchetype?: string | null;
-  playerArchetype?: string | null;
-  round: number;
-  phase?: number | null;
-  table?: number | null;
-  completed?: boolean;
-  winnerCode?: number | null;
-  outcome?: 'win' | 'loss' | 'tie' | 'double_loss' | 'bye' | 'unpaired' | 'unknown';
-  madePhase2?: boolean;
-  madeTopCut?: boolean;
-}
-
 interface TournamentReport {
   deckTotal: number;
   items: CardItem[];
@@ -141,5 +122,3 @@ export interface MetaReport {
   archetypeMinDecks?: number;
   tournaments: MetaTournamentEntry[];
 }
-
-export type { DeckCard } from '../../shared/deckTypes.js';

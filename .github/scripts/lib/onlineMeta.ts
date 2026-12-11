@@ -18,12 +18,17 @@
 import { aggregateOnlineWinRate } from '../../../shared/data/archetypes/winRate';
 import type { CardTypesDatabase } from '../../../shared/data/cardTypesDatabase.js';
 import { deckOrderedItems, producerFacets } from '../../../shared/data/cardOrder.js';
-import { generateArchetypeTrends, MIN_MATCHUP_GAMES } from '../../../shared/data/analysis/archetypeTrends.js';
+import {
+  generateArchetypeTrends,
+  MIN_MATCHUP_GAMES,
+  pairingRounds
+} from '../../../shared/data/analysis/archetypeTrends.js';
 import { generateReportFromDecks, listedDeckCount } from '../../../shared/data/reports/cardReport.js';
 import { type ArchetypeBuildResult, buildArchetypeReports } from '../../../shared/data/archetypes/build.js';
 import { onlineArchetypeOptions } from '../../../shared/data/reports/onlineArtifacts.js';
 import { buildCardUsageIndex } from '../../../shared/data/reports/cardUsage.js';
-import { buildListIndex } from '../../../shared/data/reports/listIndex.js';
+import { buildListIndex, listRowIds } from '../../../shared/data/reports/listIndex.js';
+import { type ArchetypeRoundsPayload, encodeRounds } from '../../../shared/data/reports/archetypeRounds.js';
 import { buildCardSuccessIndex } from '../../../shared/data/reports/cardSuccess.js';
 import { requireSynonymDatabase, type SynonymDatabase } from '../../../shared/data/cardIdentity.js';
 import { makeFormatResolver } from '../../../shared/data/canonicalPrint';
@@ -571,6 +576,7 @@ interface PublishInput {
   cardSuccess: ReturnType<typeof buildCardSuccessIndex>;
   archetypes: ArchetypeBuildResult;
   trendsByBase: Map<string, ReturnType<typeof generateArchetypeTrends>>;
+  pairingsData: PairingData[];
   meta: unknown;
   /** Set when the scope keys cards by its own prints. */
   canonicalizedAt?: string;
@@ -591,6 +597,26 @@ async function publishMaster(run: Run, input: PublishInput): Promise<void> {
     `[online-meta] Uploading cardSuccess.json (${input.cardSuccess.successTotal}/${input.cardSuccess.deckTotal} decks ${input.cardSuccess.tag})...`
   );
   await publish(run, 'cardSuccess.json', input.cardSuccess);
+}
+
+/** Each archetype's rounds, keyed to the rows of the `lists.json` built from the same decks. */
+function onlineRoundsBuilder(
+  decks: readonly GatheredDeck[],
+  pairingsData: readonly PairingData[]
+): (archetypeDecks: readonly GatheredDeck[]) => ArchetypeRoundsPayload | null {
+  const listIds = listRowIds(decks);
+  const listOf = new Map(decks.map((deck, i) => [deck, listIds[i]]));
+  const archetypeOf = new Map(
+    decks.flatMap(deck => (deck.playerId ? [[`${deck.tournamentId}\u0000${deck.playerId}`, deck.archetype]] : []))
+  );
+  const rounds = pairingRounds(pairingsData, archetypeOf);
+  return archetypeDecks =>
+    encodeRounds(
+      archetypeDecks.map(deck => ({
+        list: listOf.get(deck) ?? -1,
+        rounds: (deck.playerId && rounds.get(`${deck.tournamentId}\u0000${deck.playerId}`)) || []
+      }))
+    );
 }
 
 async function publishArchetypes(run: Run, input: PublishInput): Promise<void> {
@@ -615,6 +641,7 @@ async function publishArchetypes(run: Run, input: PublishInput): Promise<void> {
     input.canonicalizedAt ? { ...usage, canonicalizedAt: input.canonicalizedAt } : usage
   );
   const listIndex = buildListIndex(input.reportDecks);
+  const roundsOf = onlineRoundsBuilder(input.reportDecks, input.pairingsData);
   if (listIndex) {
     await publish(run, 'lists.json', listIndex);
   }
@@ -626,6 +653,10 @@ async function publishArchetypes(run: Run, input: PublishInput): Promise<void> {
       const trends = input.trendsByBase.get(file.base);
       if (trends) {
         await publish(run, `archetypes/${file.base}/trends.json`, trends);
+      }
+      const rounds = roundsOf((decksByBase.get(file.base) ?? []) as GatheredDeck[]);
+      if (rounds) {
+        await publish(run, `archetypes/${file.base}/rounds.json`, rounds);
       }
     },
     R2_WRITE_CONCURRENCY
@@ -760,6 +791,7 @@ export async function runOnlineMeta(options: OnlineMetaOptions): Promise<Record<
     cardSuccess,
     archetypes,
     trendsByBase,
+    pairingsData,
     meta,
     ...marker
   });

@@ -53,7 +53,7 @@ export { fetchFormatArchetypes, loadTierFormats, tierFormats, tierFormat } from 
 export type { TierFormat } from './data/formats';
 export { fetchCardUsage, findByClusterUid } from './data/cards';
 export { fetchArchetypeDecks, fetchConversionIndex, fetchDay2CardStats, fetchParticipants } from './data/events';
-export type { Day2CardStat, DeckRecord } from './data/events';
+export type { Day2CardStat } from './data/events';
 export { findCardBySetNumberCanonical, resolveCanonicalSetNumber } from './data/routes';
 // Tournament-key parsing lives in shared: the daily majors-trends pipeline
 // classifies and dates events the same way the selector does.
@@ -63,13 +63,8 @@ export {
   shortTournamentName,
   tournamentDate
 } from '../../shared/data/tournamentKeys';
-export {
-  fetchArchetypeMatches,
-  fetchArchetypeMatchupsOnline,
-  fetchMatchupProfiles,
-  fetchPlayerMatches
-} from './data/matchups';
-export type { MatchupProfile, OnlineMatchupRecord } from './data/matchups';
+export { fetchArchetypeMatchupsOnline, fetchArchetypeRounds, fetchMatchupProfiles } from './data/matchups';
+export type { MatchupProfile, MatchupProfilesPayload, OnlineMatchupRecord } from './data/matchups';
 
 export { fetchPriceMovers, fetchPrices, fetchPricesFor, fetchPrintPrices } from './data/prices';
 export type { PriceMoverList, PriceMoverMetric, PriceMoverRow, PricingEntry } from './data/prices';

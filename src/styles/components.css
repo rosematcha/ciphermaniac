@@ -2717,21 +2717,27 @@ a.home-major:hover .home-major-name {
 }
 
 /* =====================================================================
-   Matchups tab — overview strip, key/rest rows on a deviation gauge, and
-   a demoted card-lens drawer. Replaces the old full-width diverging bar.
+   Matchups tab — a share-weighted favored/even/unfavored strip over one
+   sortable table, bars drawn from the 50% line.
    ===================================================================== */
-
-/* ---- Overview: proportional favored/even/unfavored strip ---- */
-.r2-overview {
-  margin-bottom: 18px;
+.matchups.is-waiting {
+  opacity: 0.55;
+  transition: opacity var(--ms-base) var(--ease-base);
+}
+.mx-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-bottom: 14px;
 }
 .r2-strip {
   display: flex;
-  width: 100%;
-  height: 14px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
+  flex: 1 1 240px;
+  height: 8px;
+  border-radius: 4px;
   overflow: hidden;
+  background: var(--surface-2);
 }
 .r2-strip-seg {
   height: 100%;
@@ -2740,195 +2746,37 @@ a.home-major:hover .home-major-name {
   background: var(--positive);
 }
 .r2-strip-seg.even {
-  background: var(--surface-2);
+  background: var(--rule);
 }
 .r2-strip-seg.unf {
   background: var(--negative);
 }
-.r2-strip-labels {
+.mx-legend {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 9px;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.r2-strip-labels b {
-  color: var(--fg);
-  font-weight: 700;
-}
-.r2-swatch {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  margin-right: 6px;
-  vertical-align: -1px;
-}
-.r2-swatch.fav {
-  background: var(--positive);
-}
-.r2-swatch.even {
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
-}
-.r2-swatch.unf {
-  background: var(--negative);
-}
-
-/* Summary line + section subline copy */
-.mu-summary {
+  gap: 14px;
+  margin: 0;
   font-size: 13px;
   color: var(--muted);
-  margin: 0 0 16px;
   font-variant-numeric: tabular-nums;
 }
-.mu-summary b {
+.mx-legend b {
   color: var(--fg);
-  font-weight: 700;
-}
-
-/* ---- Section headers ---- */
-.r2-sec {
-  margin-top: 22px;
-}
-.r2-sec + .r2-sec {
-  margin-top: 26px;
-}
-.r2-sechead {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 0 6px 8px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
-.r2-sechead-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
-}
-.r2-sechead-count {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
-}
-.r2-sechead-note {
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.rf-subline {
-  margin: 0 0 10px;
-  padding: 0 6px;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.rf-subline b {
-  color: var(--fg);
-  font-weight: 700;
-}
-
-/* Demoted sort control, right-aligned in the Rest section header */
-.mu-sort {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* ---- Deviation gauge (half-width; empty at even) ----
-   Fill width = |WR - 50| / 50 of the track: green above 50, red below,
-   transparent at even. Always paired with a visible WR% so it reads
-   without relying on color. */
-.mu-gauge {
-  display: inline-block;
-  position: relative;
-  width: 88px;
-  height: 12px;
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  vertical-align: middle;
-  flex: none;
-}
-.mu-gauge-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  border-radius: 1px;
-  z-index: 2;
-}
-.mu-gauge-range {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  background: color-mix(in srgb, var(--fg) 25%, transparent);
-  border-inline: 1px solid color-mix(in srgb, var(--fg) 45%, transparent);
-  z-index: 1;
-}
-.mu-gauge-fill.mu-pos {
-  background: var(--positive);
-}
-.mu-gauge-fill.mu-neg {
-  background: var(--negative);
-}
-.mu-gauge-fill.mu-flat {
-  background: transparent;
-}
-
-/* ---- List + shared cells ---- */
-.mu-list {
-  display: flex;
-  flex-direction: column;
-}
-.mu-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
 }
 .mu-opp {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  flex: 1;
+  max-width: 100%;
+}
+.mx-opp .mu-opp {
+  display: flex;
 }
 .mu-opp .cardname {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
-  transition: color var(--ms-fast);
-}
-.mu-meta {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.mu-stats {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  text-align: right;
-}
-.mu-wr {
-  font-weight: 700;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.mu-rec {
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 .mu-pos {
   color: var(--positive);
@@ -2939,394 +2787,62 @@ a.home-major:hover .home-major-name {
 .mu-flat {
   color: var(--muted);
 }
-
-/* ---- Key rows (large) + Rest rows (compact) ---- */
-.r2-krow {
+.mx-table .mx-wr,
+.mx-table .mx-change {
+  font-weight: 600;
+}
+.mx-table .mx-change.mu-flat {
+  font-weight: 400;
+}
+.mx-table .mx-share,
+.mx-table .mx-rec {
+  color: var(--muted);
+}
+.mx-table .mx-bar-col {
+  width: 150px;
+  padding-left: 0;
+}
+/* The bar gives way first when the vs all column needs the room. */
+.mx-bar {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 88px minmax(96px, max-content);
-  align-items: center;
-  gap: 16px;
-  min-height: 54px;
-  padding: 8px 6px;
-  border-bottom: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-}
-.r2-rrow {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 88px minmax(84px, max-content);
-  align-items: center;
-  gap: 14px;
-  min-height: 36px;
-  padding: 4px 6px;
-  border-bottom: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-}
-.r2-krow:last-child,
-.r2-rrow:last-child {
-  border-bottom: 0;
-}
-.r2-kname {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.r2-kname .mu-opp .cardname {
-  font-size: 15px;
-  font-weight: 600;
-}
-.r2-share {
-  flex: none;
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.r2-krow .mu-wr {
-  font-size: 15px;
-}
-.r2-rname {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.r2-rname .mu-opp .cardname {
-  font-size: 13px;
-}
-
-/* Row link + muted low-sample treatment */
-.r2-krow.is-link,
-.r2-rrow.is-link {
-  cursor: pointer;
-}
-.r2-krow.is-link:hover,
-.r2-rrow.is-link:hover {
-  background: var(--surface-2);
-}
-.r2-krow.is-link:hover .cardname,
-.r2-rrow.is-link:hover .cardname {
-  color: var(--accent-ink);
-}
-.r2-krow.is-link:focus-visible,
-.r2-rrow.is-link:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: -2px;
-  background: var(--surface-2);
-}
-
-/* ---- Low-sample expander ---- */
-.r2-more {
-  margin-top: 16px;
-}
-.r2-more > summary {
-  list-style: none;
-  display: inline-flex;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent-ink);
-  cursor: pointer;
-  padding: 6px 8px;
-}
-.r2-more > summary::-webkit-details-marker {
-  display: none;
-}
-.r2-more > summary:hover {
-  text-decoration: underline;
-}
-.r2-more[open] > summary {
-  color: var(--muted);
-}
-.r2-more .r2-rrow {
-  opacity: 0.6;
-}
-
-/* Text "show more" button, reused by the lens list */
-.mu-more {
-  align-self: flex-start;
-  margin-top: 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent-ink);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  padding: 6px 8px;
-}
-.mu-more:hover {
-  text-decoration: underline;
-}
-
-/* ---- Demoted card-lens drawer ---- */
-.r2-lens {
-  margin-top: 26px;
-  padding-top: 18px;
-  border-top: 1px solid var(--rule);
-}
-.r2-lens summary {
-  list-style: none;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: 5px 13px;
-}
-.r2-lens summary::-webkit-details-marker {
-  display: none;
-}
-.r2-lens summary:hover {
-  color: var(--fg);
-  border-color: var(--accent);
-}
-.r2-lens details[open] > summary {
-  color: var(--fg);
-}
-.r2-lens-plus {
-  color: var(--accent-ink);
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 1;
-}
-.r2-lens-body {
-  margin-top: 12px;
-  color: var(--muted);
-}
-
-/* Suggested tech-card chips + quiet search */
-.rf-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-bottom: 10px;
-}
-.rf-chip {
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: 4px 11px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.rf-chip:hover {
-  color: var(--fg);
-  border-color: var(--accent);
-}
-.rf-chip.is-active {
-  color: var(--fg);
-  background: var(--surface-2);
-  border-color: var(--accent);
-}
-.rf-search-wrap {
-  position: relative;
-  max-width: 320px;
-  margin-bottom: 12px;
-}
-.rf-search {
   display: block;
   width: 100%;
-  font: inherit;
-  font-size: 12px;
-  color: var(--fg);
-  background: transparent;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  padding: 5px 9px;
-}
-.rf-search::placeholder {
-  color: var(--muted);
-}
-
-/* Active lens chip + copies control */
-.r2-lens-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.mu-lens-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: 3px 5px 3px 13px;
-}
-.mu-lens-name {
-  font-weight: 600;
-  color: var(--fg);
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mu-copies {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.mu-copies input {
-  width: 34px;
-  padding: 2px;
-  text-align: center;
-  background: var(--bg);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-}
-.mu-lens-clear {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1;
-  padding: 5px;
-  border-radius: 50%;
-}
-.mu-lens-clear:hover {
-  color: var(--negative);
-  background: var(--surface);
-}
-.r2-lens-hint {
-  font-size: 12px;
-  color: var(--muted);
-  margin: 0 0 10px;
-  font-variant-numeric: tabular-nums;
-}
-.r2-lens-hint b {
-  color: var(--fg);
-  font-weight: 700;
-}
-
-/* Lens comparison rows */
-.r2-lens-list {
-  display: flex;
-  flex-direction: column;
-}
-.r2-lensrow {
-  display: grid;
-  grid-template-columns: minmax(120px, 1.4fr) minmax(150px, 1fr) max-content;
-  align-items: center;
-  gap: 14px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--rule);
-  font-size: 12px;
-}
-.r2-lensrow:last-child {
-  border-bottom: 0;
-}
-.r2-lensrow.is-link {
-  cursor: pointer;
-}
-.r2-lensrow.is-link:hover {
+  min-width: 64px;
+  max-width: 132px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--surface-2);
 }
-.r2-lensrow.is-link:hover .cardname {
-  color: var(--accent-ink);
+.mx-bar::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 50%;
+  width: 1px;
+  background: var(--border);
 }
-.r2-lensrow .mu-name {
-  gap: 7px;
+.mx-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
 }
-.r2-lensrow .cardname {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-  color: var(--fg);
+.mx-fill.mu-pos {
+  left: 50%;
+  background: var(--positive);
 }
-.r2-ww {
-  display: flex;
-  gap: 14px;
-  font-size: 12px;
+.mx-fill.mu-neg {
+  right: 50%;
+  background: var(--negative);
+}
+.mx-thin td,
+.mx-thin .mx-wr {
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-weight: 400;
 }
-.r2-ww .num {
-  color: var(--fg);
-  font-weight: 600;
-}
-.r2-delta {
-  justify-self: end;
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  padding: 2px 8px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-pill);
-  white-space: nowrap;
-}
-.r2-delta small {
-  display: block;
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 500;
-  line-height: 1.2;
-  text-align: center;
-}
-
-/* ---- Responsive: rows stack the gauge full-width under name + stats ---- */
-@media (max-width: 720px) {
-  .r2-krow,
-  .r2-rrow {
-    grid-template-columns: minmax(0, 1fr) max-content;
-    grid-template-areas:
-      'name stats'
-      'gauge gauge';
-    row-gap: 7px;
-    column-gap: 12px;
-  }
-  .r2-krow > .r2-kname,
-  .r2-rrow > .r2-rname {
-    grid-area: name;
-  }
-  .r2-krow > .mu-stats,
-  .r2-rrow > .mu-stats {
-    grid-area: stats;
-  }
-  .r2-krow > .mu-gauge,
-  .r2-rrow > .mu-gauge {
-    grid-area: gauge;
-    width: 100%;
-  }
-  .r2-sechead-note {
-    display: none;
-  }
-  .r2-lensrow {
-    grid-template-columns: 1fr max-content;
-    grid-template-areas:
-      'name  delta'
-      'ww    ww';
-    gap: 5px 10px;
-  }
-  .r2-lensrow .mu-name {
-    grid-area: name;
-  }
-  .r2-lensrow .r2-delta {
-    grid-area: delta;
-  }
-  .r2-lensrow .r2-ww {
-    grid-area: ww;
-  }
+.mx-more {
+  margin-top: 8px;
 }
 
 /* =====================================================================
@@ -3355,8 +2871,7 @@ a.home-major:hover .home-major-name {
 
   /* Icon-only buttons (row remove and lens clear) render
      24-32px square — the glyph stays small, only the hit area grows. */
-  .fb-b-row .remove,
-  .mu-lens-clear {
+  .fb-b-row .remove {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;

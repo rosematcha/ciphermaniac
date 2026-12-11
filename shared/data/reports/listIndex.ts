@@ -182,19 +182,20 @@ function internEvent(played: ListIndexEventInput | null, events: Dictionary<List
   return events.intern(played.id, () => [played.id, played.name, dateOnly(played.date), finite(played.players)]);
 }
 
-/** One deck's row, or null when it has no list to show. */
+/** Whether a deck gets a row in the index: a published list with at least one counted card. */
+function isListed(deck: ListIndexInputDeck | null | undefined): deck is ListIndexInputDeck {
+  return (
+    deck != null && deck.hasDecklist !== false && (deck.cards ?? []).some(c => Boolean(c.name) && finite(c.count) > 0)
+  );
+}
+
+/** One listed deck's row. */
 function encodeDeck(
   deck: ListIndexInputDeck,
   fallbackEvent: ListIndexEventInput | null,
   dictionaries: Dictionaries
-): ListIndexRow | null {
-  if (deck.hasDecklist === false) {
-    return null;
-  }
+): ListIndexRow {
   const encoded = encodeCards(deck.cards ?? [], dictionaries.cards);
-  if (encoded.length === 0) {
-    return null;
-  }
   const archetype = deck.archetype ?? '';
   return [
     deck.player ?? '',
@@ -226,9 +227,8 @@ export function buildListIndex(
   };
   const rows: ListIndexRow[] = [];
   for (const deck of decks ?? []) {
-    const row = deck ? encodeDeck(deck, event, dictionaries) : null;
-    if (row) {
-      rows.push(row);
+    if (isListed(deck)) {
+      rows.push(encodeDeck(deck, event, dictionaries));
     }
   }
   if (rows.length === 0) {
@@ -242,4 +242,15 @@ export function buildListIndex(
     cards: dictionaries.cards.values,
     decks: rows
   };
+}
+
+/**
+ * Each deck's row in the index {@link buildListIndex} builds from the same
+ * array, or -1 when the deck has no published list.
+ * @param decks - The decks, in the order given to {@link buildListIndex}
+ * @returns Row ids aligned with `decks`
+ */
+export function listRowIds(decks: readonly (ListIndexInputDeck | null | undefined)[]): number[] {
+  let next = 0;
+  return decks.map(deck => (isListed(deck) ? next++ : -1));
 }

@@ -2,15 +2,14 @@
  * MatchupsPanel presentation logic.
  *
  * The matchup math is tested in tests/data/matchups-*.test.ts. This covers the
- * layer above it — wording, ordering, and which cards earn a lens chip — which
- * had no tests at all despite being what a reader actually sees.
+ * layer above it — wording and ordering — which is what a reader actually sees.
  */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  conservativeDelta,
+  changeFrom,
   deltaToneClass,
   formatDeltaPp,
   formatDeltaRange,
@@ -18,14 +17,9 @@ import {
   formatRange,
   formatShare,
   formatWinRate,
-  sortByMode,
-  suggestTechCards,
-  summarizeKeyMatchups,
-  TECH_MAX_PCT,
-  TECH_MIN_PCT,
+  sortRows,
   toneClass
 } from '../../src/components/matchupsPanel/model.ts';
-import type { CardItem } from '../../src/types/index.ts';
 
 // ---------------------------------------------------------------------------
 // Formatters
@@ -45,10 +39,11 @@ test('win rate rounds to a whole percent, and an absent one reads as an em dash,
   }
 });
 
-test('field share keeps one decimal, and an unknown one renders nothing rather than a placeholder', () => {
+test('field share is a whole percent, under one reads <1%, and an unknown one renders nothing', () => {
   const cases = [
-    [12.74, '12.7%'],
-    [0, '0.0%'],
+    [12.74, '13%'],
+    [0.4, '<1%'],
+    [0, '0%'],
     [null, ''],
     [Number.NaN, '']
   ] as const;
@@ -61,6 +56,7 @@ test('lens deltas are signed percentage points', () => {
   assert.equal(formatDeltaPp(4.6), '+5pp');
   assert.equal(formatDeltaPp(-4.6), '-5pp');
   assert.equal(formatDeltaPp(0), '0pp', 'zero is unsigned');
+  assert.equal(formatDeltaPp(0.3), '0pp', 'a change that rounds to zero is unsigned too');
   assert.equal(formatDeltaPp(null), '—');
 });
 
@@ -76,12 +72,6 @@ test('confidence ranges use compact whole-number text', () => {
 test('lens delta tone requires an interval excluding zero', () => {
   assert.equal(deltaToneClass(8, { low: -1, high: 17, excludesZero: false }), 'mu-flat');
   assert.equal(deltaToneClass(8, { low: 2, high: 14, excludesZero: true }), 'mu-pos');
-});
-
-test('lens delta sorting uses the conservative bound', () => {
-  assert.equal(conservativeDelta(8, { low: 2, high: 14, excludesZero: true }), 2);
-  assert.equal(conservativeDelta(-8, { low: -14, high: -2, excludesZero: true }), -2);
-  assert.equal(conservativeDelta(null, null), null);
 });
 
 // ---------------------------------------------------------------------------
@@ -109,134 +99,53 @@ test('tone splits at 50%, reading neutral within half a point of even and with n
 // Sorting
 // ---------------------------------------------------------------------------
 
-const rows = [
-  { name: 'a', wr: 60, share: 5 },
-  { name: 'b', wr: 40, share: 20 },
-  { name: 'c', wr: null as number | null, share: 30 },
-  { name: 'd', wr: 55, share: 10 }
-];
-const quality = (r: (typeof rows)[number]) => r.wr;
-const prevalence = (r: (typeof rows)[number]) => r.share;
+const row = (name: string, prevalence: number | null, wins: number, matches: number) => ({
+  name,
+  prevalence,
+  winRate: (wins / matches) * 100,
+  matches
+});
+const rows = [row('a', 5, 65, 100), row('b', 20, 40, 100), row('c', null, 30, 60), row('d', 10, 3, 3)];
+const names = (sorted: { name: string }[]) => sorted.map(r => r.name).join('');
 
-test('win-rate mode orders by quality, descending, with no-data matchups last', () => {
-  assert.deepEqual(
-    sortByMode(rows, 'winRate', quality, prevalence).map(r => r.name),
-    ['a', 'd', 'b', 'c']
-  );
+test('share sorts with unknown shares last in either direction', () => {
+  assert.equal(names(sortRows(rows, { key: 'share', descending: true })), 'bdac');
+  assert.equal(names(sortRows(rows, { key: 'share', descending: false })), 'adbc');
 });
 
-test('prevalence mode leads with field share', () => {
-  assert.deepEqual(
-    sortByMode(rows, 'prevalence', quality, prevalence).map(r => r.name),
-    ['c', 'b', 'd', 'a']
-  );
+test('win rate sorts on the sample-adjusted rate, so a 3-0 opponent stays below a proven 65%', () => {
+  assert.equal(names(sortRows(rows, { key: 'winRate', descending: true })), 'adcb');
 });
 
-test('quality breaks ties in prevalence mode', () => {
-  const tied = [
-    { name: 'lo', wr: 40, share: 10 },
-    { name: 'hi', wr: 60, share: 10 }
+test('win rate sorts on the rate shown, which a quality-weighted profile takes from more than the record', () => {
+  const weighted = [
+    { name: 'a', prevalence: 5, winRate: 52, matches: 100 },
+    { name: 'b', prevalence: 5, winRate: 58, matches: 100 }
   ];
-  assert.deepEqual(
-    sortByMode(tied, 'prevalence', quality, prevalence).map(r => r.name),
-    ['hi', 'lo']
-  );
+  assert.equal(names(sortRows(weighted, { key: 'winRate', descending: true })), 'ba');
 });
 
 test('sorting does not mutate the input', () => {
   const input = [...rows];
-  sortByMode(input, 'winRate', quality, prevalence);
-  assert.deepEqual(
-    input.map(r => r.name),
-    ['a', 'b', 'c', 'd']
-  );
+  sortRows(input, { key: 'winRate', descending: true });
+  assert.equal(names(input), 'abcd');
 });
 
 // ---------------------------------------------------------------------------
-// Key matchup tally
+// vs all
 // ---------------------------------------------------------------------------
 
-test('key matchups tally into favored, even, and unfavored, with the even band 48 to 52 inclusive', () => {
-  // The band matches the overview's.
-  const stats = summarizeKeyMatchups([
-    { winRate: 60, prevalence: 10 },
-    { winRate: 50, prevalence: 20 },
-    { winRate: 40, prevalence: 5 },
-    { winRate: 48 },
-    { winRate: 52 },
-    { winRate: 53 },
-    { winRate: 47 }
-  ]);
-  assert.deepEqual(stats, { favored: 2, even: 3, unfavored: 2, shareSum: 35 });
+test('vs all brackets its own change, and agrees with the left-out rounds on chance', () => {
+  // 340 of 400 rounds kept at 60%, against 57% overall: the rest went 40%.
+  const change = changeFrom({ wins: 204, ties: 0, matches: 340 }, { wins: 228, ties: 0, matches: 400 });
+  assert.equal(Math.round(change.delta), 3);
+  assert.ok(change.interval && change.interval.low > 0 && change.interval.high < 6, JSON.stringify(change));
+  assert.equal(deltaToneClass(change.delta, change.interval), 'mu-pos');
 });
 
-test('a missing field share contributes nothing to the sum', () => {
-  assert.equal(summarizeKeyMatchups([{ winRate: 60 }, { winRate: 60, prevalence: null }]).shareSum, 0);
-});
-
-test('no key rows tallies to zero', () => {
-  assert.deepEqual(summarizeKeyMatchups([]), { favored: 0, even: 0, unfavored: 0, shareSum: 0 });
-});
-
-// ---------------------------------------------------------------------------
-// Tech chips
-// ---------------------------------------------------------------------------
-
-const items = [
-  { name: 'Core Card', set: 'SVI', number: '1', pct: 95 },
-  { name: 'Tech A', set: 'SVI', number: '2', pct: 80 },
-  { name: 'Tech B', set: 'SVI', number: '3', pct: 45 },
-  { name: 'Fringe', set: 'SVI', number: '4', pct: 5 },
-  { name: 'No Printing', pct: 50 }
-] as CardItem[];
-
-test('only printed cards inside the tech band earn a chip', () => {
-  // Below the band there are too few decks to compare with and without; at or
-  // above it the "without" side is a handful of stragglers. 'No Printing' sits
-  // in the band but has nothing for the lens to match on.
-  assert.deepEqual(
-    suggestTechCards(items, null).map(t => t.name),
-    ['Tech A', 'Tech B']
-  );
-});
-
-test('the band edges are inclusive below and exclusive above', () => {
-  const edges = [
-    { name: 'AtMin', set: 'SVI', number: '1', pct: TECH_MIN_PCT },
-    { name: 'AtMax', set: 'SVI', number: '2', pct: TECH_MAX_PCT }
-  ] as CardItem[];
-  assert.deepEqual(
-    suggestTechCards(edges, null).map(t => t.name),
-    ['AtMin']
-  );
-});
-
-test('chips are ordered most-played first', () => {
-  // Tech A (80%) outranks Tech B (45%), regardless of report order.
-  const shuffled = [items[2], items[1]] as typeof items;
-  assert.deepEqual(
-    suggestTechCards(shuffled, null).map(t => t.name),
-    ['Tech A', 'Tech B']
-  );
-});
-
-test('chips are capped', () => {
-  assert.equal(suggestTechCards(items, null, 1).length, 1);
-});
-
-test('a chip carries the cardId the lens matches on', () => {
-  const [chip] = suggestTechCards(items, null);
-  assert.equal(chip.cardId, 'SVI~002');
-  assert.equal(chip.label, 'Tech A SVI 2');
-});
-
-test('a chip resolves to the cluster canonical, so a rebaked report still matches', () => {
-  // Lens decks are canonicalized to the global print; a rebaked report's items
-  // carry a rolling one.
-  const db = {
-    synonyms: { 'Tech A::TWM::130': 'Tech A::PRE::073' },
-    canonicals: {}
-  };
-  const rolling = [{ name: 'Tech A', set: 'TWM', number: '130', pct: 50 }] as CardItem[];
-  assert.equal(suggestTechCards(rolling, db)[0].cardId, 'PRE~073');
+test('vs all stays untoned when either side is too small to trust, however lopsided', () => {
+  const change = changeFrom({ wins: 2, ties: 0, matches: 2 }, { wins: 32, ties: 0, matches: 62 });
+  assert.equal(Math.round(change.delta), 48);
+  assert.equal(change.interval, null);
+  assert.equal(deltaToneClass(change.delta, change.interval), 'mu-flat');
 });

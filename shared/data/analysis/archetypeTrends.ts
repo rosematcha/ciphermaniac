@@ -1,5 +1,6 @@
 import { aggregateCanonicalCardsPerDeck, type SynonymDatabase } from '../cardIdentity';
 import { isGenericArchetypeName } from '../../analysis/archetypeClassifier';
+import type { PilotRound, RoundResult } from '../reports/archetypeRounds';
 import { SUCCESS_TAG_NAMES } from '../contracts';
 
 // Performance tiers = the synthetic `all` aggregate plus every placement/percent
@@ -527,6 +528,49 @@ function finalizeMatchup(tally: MatchupTally, isMirror: boolean): MatchupRecord 
     total: tally.total,
     winRate: 50
   };
+}
+
+/** One side's result in a pairing (0 is a tie, -1 a double loss); null while unreported. */
+function sideResult(match: PairingMatch, me: string, opponent: string): RoundResult | null {
+  const winner = String(match.winner);
+  if (winner === '0' || winner === '-1') {
+    return winner === '0' ? 'tie' : 'double_loss';
+  }
+  if (winner === me || winner === opponent) {
+    return winner === me ? 'win' : 'loss';
+  }
+  return null;
+}
+
+/**
+ * Every pilot's rounds across the pairing sheets, from their own side, keyed
+ * `${tournamentId}\u0000${player}`. Byes and unreported rounds are left out.
+ * An opponent's deck is its classified archetype when `archetypeOf` knows the
+ * pilot, else the name its standing gives.
+ * @param allPairings - Per-tournament pairing sheets with the standings that name each deck
+ * @param archetypeOf - Classified archetypes, keyed like the result
+ * @returns Rounds per pilot
+ */
+export function pairingRounds(
+  allPairings: readonly PairingData[],
+  archetypeOf: ReadonlyMap<string, string> = new Map()
+): Map<string, PilotRound[]> {
+  const out = new Map<string, PilotRound[]>();
+  const add = (key: string, round: PilotRound) => out.set(key, [...(out.get(key) ?? []), round]);
+  for (const { tournamentId, pairings, standings } of allPairings) {
+    const decks = playerDeckMap(standings ?? []);
+    const deckOf = (player: string) => archetypeOf.get(`${tournamentId}\u0000${player}`) ?? decks.get(player) ?? null;
+    for (const match of pairings ?? []) {
+      const sides = match.player1 && match.player2 ? [match.player1, match.player2] : [];
+      sides.forEach((me, i) => {
+        const result = sideResult(match, me, sides[1 - i]);
+        if (result) {
+          add(`${tournamentId}\u0000${me}`, { opponent: deckOf(sides[1 - i]), result });
+        }
+      });
+    }
+  }
+  return out;
 }
 
 /**

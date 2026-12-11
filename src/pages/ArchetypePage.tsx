@@ -314,19 +314,11 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     return points.length >= 2 ? points : null;
   });
 
-  // Lists back the card filter on All cards and Lists, so they load the first
-  // time either tab shows (the online index is ~1.4 MB raw) and then stay, so
-  // switching tabs back and forth never refetches.
+  // Lists back the filters on every tab (the online index is ~1.4 MB raw), and
+  // stay loaded, so switching tabs never refetches.
   const listsState = createListsState();
-  const filterTab = () => props.tab === 'cards' || props.tab === 'lists';
-  const [listsWanted, setListsWanted] = createSignal(false);
-  createEffect(() => {
-    if (filterTab()) {
-      setListsWanted(true);
-    }
-  });
   const [archetypeLists] = createResource(
-    () => (listsWanted() ? { t: props.tournament, names: [props.slug, props.label] } : null),
+    () => ({ t: props.tournament, names: [props.slug, props.label] }),
     ({ t, names }) => import('./archetypePage/loadLists').then(m => m.fetchArchetypeLists(t, names)).catch(() => [])
   );
   const listsData = () => latestValue(archetypeLists);
@@ -354,6 +346,26 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     return poolItems(p, own, items);
   });
   const sections = createMemo(() => cardSections(cardItems()));
+  // Matchups count the rounds of the scope's own pilots whose lists pass. The
+  // venue doesn't apply, as the scope's rounds are all its own venue's, so it
+  // clears when Matchups opens.
+  createEffect(() => {
+    if (props.tab === 'matchups') {
+      listsState.setVenue('all');
+    }
+  });
+  const matchupLists = createMemo(() => {
+    const p = pool();
+    if (!filtered() || !p) {
+      return null;
+    }
+    const ids = new Set(
+      subset(p, listsState.spec())
+        .filter(l => !l.list.secondary)
+        .map(l => l.list.record.id)
+    );
+    return (list: number) => ids.has(list);
+  });
 
   const bothVenues = createMemo(() => {
     const venues = new Set((listsData() ?? []).map(l => l.venue));
@@ -397,20 +409,15 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
       <section>
         <div class='arche-toolbar'>
           <Tabs id='archetype' options={TAB_OPTIONS} selected={props.tab} onSelect={props.onTabChange} />
-          {/* The filters narrow All cards and Lists; the other tabs have their own data. */}
-          <Show when={filterTab()}>
-            <div
-              class='arche-toolbar-controls has-filters'
-              classList={{ 'is-inert': !filterable() }}
-              inert={!filterable()}
-            >
-              <ListsControls state={listsState} bothVenues={bothVenues()} />
-            </div>
-          </Show>
+          <div
+            class='arche-toolbar-controls has-filters'
+            classList={{ 'is-inert': !filterable() }}
+            inert={!filterable()}
+          >
+            <ListsControls state={listsState} bothVenues={props.tab !== 'matchups' && bothVenues()} />
+          </div>
         </div>
-        <Show when={filterTab()}>
-          <FilterStrip pool={pool()} state={listsState} label={props.label} />
-        </Show>
+        <FilterStrip pool={pool()} state={listsState} label={props.label} />
 
         <TabPanel tabs='archetype' selected={props.tab}>
           <Show when={props.tab === 'cards'}>
@@ -462,7 +469,8 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               label={props.label}
               tournament={props.tournament}
               indexEntries={props.indexEntries}
-              report={props.report}
+              lists={matchupLists()}
+              waiting={waiting()}
             />
           </Show>
         </TabPanel>

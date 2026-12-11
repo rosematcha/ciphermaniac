@@ -15,7 +15,7 @@ export function isOnlineReportRelativeKey(relative: string): boolean {
     relative === 'decks/index.json' ||
     relative === 'decks/other.json' ||
     relative === 'archetypes/index.json' ||
-    /^archetypes\/[^/]+\/(?:cards|decks|trends)\.json$/.test(relative)
+    /^archetypes\/[^/]+\/(?:cards|decks|trends|rounds)\.json$/.test(relative)
   );
 }
 

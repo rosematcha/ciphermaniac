@@ -1,5 +1,6 @@
 /**
- * Pure normalization of the two matchup source schemas into a single row shape.
+ * Pure normalization of the matchup sources into a single row shape: the two
+ * precomputed schemas below, and per-archetype rounds the filters recount.
  *
  * Majors store `matchupProfiles.json` (archetype-vs-archetype, three weighting
  * models, ties folded into winsA/winsB as 0.5). Online stores a simpler
@@ -8,6 +9,7 @@
  * opponent slug/icons on top. Kept free of Solid + DOM so it's unit-testable.
  */
 import { type MatchupProfile, normalizeArchetypeKey, type OnlineMatchupRecord } from './data';
+import type { ArchetypeRoundsPayload } from '../../shared/data/reports/archetypeRounds';
 import { WR_MIN_GAMES } from './confidence';
 
 /** A win is worth 3× a tie — Pokémon match points (win 3, tie 1, loss 0). */
@@ -31,11 +33,6 @@ export function shrunkWinRate(wins: number, ties: number, matches: number): numb
   return (effWins + SHRINK_PSEUDO_GAMES * 0.5) / (matches + SHRINK_PSEUDO_GAMES);
 }
 
-/**
- * Minimum games for a matchup to count in the overview summary, be eligible as a
- * key matchup, or appear in the main "rest of the field" list. Rows below this are
- * low-sample: hidden behind the expander and shown without a win-rate readout.
- */
 /**
  * Guaranteed number of matchups that render with a win-rate readout, even when
  * they sit below {@link WR_MIN_GAMES}. A low-playrate deck plays so few total
@@ -171,22 +168,6 @@ export function summarizeMatchups(rows: MatchupStat[], minGames = WR_MIN_GAMES):
   return { favored, even, unfavored, tracked, favoredShare, evenShare, unfavoredShare, best, toughest };
 }
 
-/** Decision-relevance of a matchup: field share weighted by how lopsided it is. */
-export function matchupImportance(row: MatchupStat): number {
-  return (row.fieldShare ?? 0) * Math.sqrt(Math.max(Math.abs(row.winRate - 50), 1));
-}
-
-/**
- * The most decision-relevant opponents. Among rows meeting the games floor and
- * excluding the mirror, rank by {@link matchupImportance} and take the top
- * `count`, then return them ordered by field share (descending) for display.
- */
-export function selectKeyMatchups<T extends MatchupStat>(rows: T[], minGames = WR_MIN_GAMES, count = 5): T[] {
-  const eligible = rows.filter(r => !r.isMirror && r.matches >= minGames);
-  const top = [...eligible].sort((a, b) => matchupImportance(b) - matchupImportance(a)).slice(0, count);
-  return top.sort((a, b) => (b.fieldShare ?? 0) - (a.fieldShare ?? 0));
-}
-
 export interface MatchupRowCore {
   /** Clean opponent display label (no "(mirror)" suffix). */
   opponentLabel: string;
@@ -314,4 +295,62 @@ export function rowsFromOnlineMatchups(matchups: Record<string, OnlineMatchupRec
     });
   }
   return out;
+}
+
+/** A pilot-side count of the rounds against one opponent. */
+export interface RoundTally {
+  wins: number;
+  losses: number;
+  ties: number;
+  doubleLosses: number;
+  matches: number;
+}
+
+/** Which rounds count, by the pilot's row in `lists.json` (-1 without one). */
+export type RoundFilter = (list: number) => boolean;
+
+/** The tally field each stored result adds to, in the payload's result order. */
+const RESULT_FIELD = ['losses', 'wins', 'ties', 'doubleLosses'] as const;
+
+/**
+ * Count the kept rounds per opponent label.
+ * @param payload - The archetype's rounds
+ * @param keep - Which rounds count
+ * @returns Opponent label -> tally
+ */
+export function tallyRounds(payload: ArchetypeRoundsPayload, keep: RoundFilter): Map<string, RoundTally> {
+  const out = new Map<string, RoundTally>();
+  for (const [list, opponent, result] of payload.rounds) {
+    if (!keep(list)) {
+      continue;
+    }
+    const label = payload.opponents[opponent];
+    const tally = out.get(label) ?? { wins: 0, losses: 0, ties: 0, doubleLosses: 0, matches: 0 };
+    tally[RESULT_FIELD[result]] += 1;
+    tally.matches += 1;
+    out.set(label, tally);
+  }
+  return out;
+}
+
+/**
+ * Rows for `label` from round tallies. Rounds are counted from the pilot's
+ * side, so a mirror holds both pilots' rounds: until a list filter splits
+ * them, it is one pairing per two rounds and reads even, as in the profiles.
+ */
+export function rowsFromRounds(
+  tallies: ReadonlyMap<string, RoundTally>,
+  label: string,
+  splitMirror: boolean
+): MatchupRowCore[] {
+  const me = normalizeArchetypeKey(label);
+  return [...tallies].map(([opponentLabel, tally]) => {
+    const isMirror = normalizeArchetypeKey(opponentLabel) === me;
+    if (isMirror && !splitMirror) {
+      const half = (n: number) => Math.round(n / 2);
+      const pairs = { ties: half(tally.ties), doubleLosses: half(tally.doubleLosses), matches: half(tally.matches) };
+      return { opponentLabel, isMirror, ...pairs, ...mirrorRecord(pairs.matches, pairs.ties, pairs.doubleLosses) };
+    }
+    return { opponentLabel, isMirror, ...tally, winRate: pointsWinRate(tally.wins, tally.ties, tally.matches) };
+  });
 }

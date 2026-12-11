@@ -1,19 +1,19 @@
 /**
  * Head-to-head matchup data: per-tournament matchup profiles, the online
- * archetype trends payload they fall back to, and the raw per-match records the
- * player and archetype pages join against.
- *
- * The match record readers keep their OWN session-lifetime caches rather than
- * relying on the transport's short TTL: a player page joins the same
- * multi-megabyte playerMatches.json across many interactions, and re-downloading
- * it every five minutes for a file that changes once a day is the wrong trade.
+ * archetype trends payload they fall back to, and each archetype's rounds,
+ * which the Matchups tab recounts under the page's filters.
  * @module src/lib/data/matchups
  */
 
 import { dataClient } from './client';
 import { tournamentPath } from './paths';
+import { isInteger, isRecord } from '../../../shared/data/validate';
+import {
+  type ArchetypeRoundsPayload,
+  ROUND_RESULTS,
+  type RoundRow
+} from '../../../shared/data/reports/archetypeRounds';
 import type { ArchetypeTrends, OnlineMatchupRecord } from './archetypeTrends';
-import type { PlayerMatchRecord } from '../../types';
 
 export type { OnlineMatchupRecord };
 
@@ -107,54 +107,39 @@ export async function fetchArchetypeMatchupsOnline(
 }
 
 /**
- * Every player's every round for one event (`playerMatches.json`). `playerId` is the
- * tournament-scoped id (= `tpId` in players.json, = the id in labs URLs), which joins
- * to `DeckRecord.playerId` (a string — coerce). Used by the card-impact analyzer.
- *
- * The file is ~7MB, so it's cached per tournament for the page session: the
- * dedupe in `fetchJson*` only holds entries for a short TTL, which would
- * re-download on each tool open without this cache.
+ * One archetype's rounds (`archetypes/{base}/rounds.json`), keyed to the
+ * scope's `lists.json` rows. Null when the scope has none (events built before
+ * the file existed, snapshots); a malformed round is dropped, not trusted.
  */
-const playerMatchesCache = new Map<string, Promise<PlayerMatchRecord[] | null>>();
-
-export function fetchPlayerMatches(tournament: string): Promise<PlayerMatchRecord[] | null> {
-  const cached = playerMatchesCache.get(tournament);
-  if (cached) {
-    return cached;
-  }
-  const promise = fetchJsonOptional<PlayerMatchRecord[]>(`${tournamentPath(tournament)}/playerMatches.json`).catch(
-    () => {
-      // Don't pin a rejected promise — let a later open retry the download.
-      playerMatchesCache.delete(tournament);
-      return null;
-    }
+export async function fetchArchetypeRounds(
+  tournament: string,
+  archetypeBase: string
+): Promise<ArchetypeRoundsPayload | null> {
+  const raw = await fetchJsonOptional<unknown>(
+    `${tournamentPath(tournament)}/archetypes/${encodeURIComponent(archetypeBase)}/rounds.json`
   );
-  playerMatchesCache.set(tournament, promise);
-  return promise;
+  return parseRounds(raw);
 }
 
-/**
- * Per-archetype slice of `playerMatches.json`: only the round records whose pilot
- * belongs to `archetypeBase`, in the same {@link PlayerMatchRecord} shape. This is
- * what the card lens actually needs, and it's a few KB per deck instead of the
- * whole ~7MB event file. Returns null (404) for tournaments ingested before this
- * file existed — callers fall back to {@link fetchPlayerMatches}.
- */
-const archetypeMatchesCache = new Map<string, Promise<PlayerMatchRecord[] | null>>();
+const inRange = (value: unknown, low: number, high: number): boolean =>
+  isInteger(value) && value >= low && value < high;
 
-export function fetchArchetypeMatches(tournament: string, archetypeBase: string): Promise<PlayerMatchRecord[] | null> {
-  const cacheKey = `${tournament}::${archetypeBase}`;
-  const cached = archetypeMatchesCache.get(cacheKey);
-  if (cached) {
-    return cached;
-  }
-  const promise = fetchJsonOptional<PlayerMatchRecord[]>(
-    `${tournamentPath(tournament)}/archetypes/${encodeURIComponent(archetypeBase)}/matches.json`
-  ).catch(() => {
-    // Don't pin a rejected promise — let a later open retry the download.
-    archetypeMatchesCache.delete(cacheKey);
+function isRound(value: unknown, opponents: number): value is RoundRow {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    inRange(value[0], -1, Number.MAX_SAFE_INTEGER) &&
+    inRange(value[1], 0, opponents) &&
+    inRange(value[2], 0, ROUND_RESULTS.length)
+  );
+}
+
+/** The payload with its readable rounds, or null when it has none. */
+export function parseRounds(raw: unknown): ArchetypeRoundsPayload | null {
+  if (!isRecord(raw) || !Array.isArray(raw.opponents) || !Array.isArray(raw.rounds)) {
     return null;
-  });
-  archetypeMatchesCache.set(cacheKey, promise);
-  return promise;
+  }
+  const opponents = raw.opponents.map(o => (typeof o === 'string' ? o : ''));
+  const rounds = raw.rounds.filter((r): r is RoundRow => isRound(r, opponents.length) && opponents[r[1]] !== '');
+  return rounds.length > 0 ? { schemaVersion: Number(raw.schemaVersion) || 0, opponents, rounds } : null;
 }

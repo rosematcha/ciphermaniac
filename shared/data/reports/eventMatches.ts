@@ -2,8 +2,7 @@
  * Event match serving builders.
  *
  * Produces the two match serving artifacts — `playerMatches.json` (per-pilot
- * perspective rows, consumed by the card-lens win-rate analysis and the
- * matchups panel) and `matches.json` (perspective-free canonical rows) — from
+ * perspective rows, which the per-archetype rounds slice is built from) and `matches.json` (perspective-free canonical rows) — from
  * the NORMALIZED event contract rather than from raw Limitless rows. Names,
  * countries, archetype labels and phase flags are resolved by joining each
  * match's `participantIds` back to the event's participants and decks, so these
@@ -129,7 +128,7 @@ export function buildPlayerMatches(event: NormalizedEvent): PlayerMatchRow[] {
   // Emit rows only from the perspective of pilots who submitted a decklist,
   // matching the legacy producer (which built player matches inside its
   // decklist loop). A deckless pilot's own rows are never consumed — the
-  // card-lens join keys on decks — so keeping them only inflates the ~MB
+  // rounds slice keys on decks — so keeping them only inflates the ~MB
   // artifact. The opponent may still be deckless; only the row's OWNER is gated.
   const deckedParticipants = new Set(event.decks.map(deck => deck.participantId));
 

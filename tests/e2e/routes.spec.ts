@@ -476,13 +476,9 @@ test('a legacy archetype tournament link is adopted and rewritten', async ({ pag
   expect(new URL(page.url()).searchParams.has('tour')).toBe(false);
 });
 
-test('archetype matchups show ranges for rows and the card lens', async ({ page }) => {
+test('archetype matchups show a 95% range for each row', async ({ page }) => {
   await gotoClean(page, '/archetypes/Dragapult?tab=matchups');
-  await expect(page.locator('.mu-gauge[title^="95% interval"]').first()).toBeVisible();
-
-  await page.getByText('Compare with a specific card').click();
-  await page.getByRole('button', { name: /Unfair Stamp/ }).click();
-  await expect(page.locator('.r2-lens-hint')).toContainText('95% interval');
+  await expect(page.locator('.mx-bar[title^="95% interval"]').first()).toBeVisible();
 });
 
 /** Hold every request matching `pattern` until the returned release is called. */
@@ -524,9 +520,9 @@ async function expectShellKept(page: import('@playwright/test').Page, scrollY: n
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
 }
 
-test('a card filter narrows All cards and carries over to Lists', async ({ page }) => {
+/** Four online lists of Dragapult, two with Boss's Orders; majors' lists 404. */
+async function routeOnlineLists(page: import('@playwright/test').Page): Promise<void> {
   await page.route('**/lists.json', route => {
-    // The online window only; majors in the window would add their own lists.
     if (!/\/online\//i.test(decodeURIComponent(route.request().url()))) {
       return route.fulfill({ status: 404, body: '' });
     }
@@ -549,6 +545,10 @@ test('a card filter narrows All cards and carries over to Lists', async ({ page 
       }
     });
   });
+}
+
+test('a card filter narrows All cards and carries over to Lists', async ({ page }) => {
+  await routeOnlineLists(page);
   await gotoClean(page, '/archetypes/Dragapult');
   await page.getByRole('button', { name: 'Find a card' }).click();
   await page.getByRole('searchbox', { name: 'Search cards' }).fill('boss');
@@ -574,19 +574,41 @@ test('the Matchups tab loads under its own skeleton, keeping the page and scroll
 
   await releaseProfiles();
   await releaseTrends();
-  await expect(page.locator('.mu-gauge[title^="95% interval"]').first()).toBeVisible();
+  await expect(page.locator('.mx-bar[title^="95% interval"]').first()).toBeVisible();
 });
 
-test('a failed card-lens fetch settles the lens instead of the page', async ({ page }) => {
-  await page.route('**/archetypes/Dragapult/decks.json', route => route.fulfill({ status: 500, body: '' }));
+test('matchups count only the rounds of lists that pass the card filter', async ({ page }) => {
+  await routeOnlineLists(page);
+  // Rounds are [list row, opponent, result (1 win, 0 loss, 2 tie)].
+  await page.route('**/archetypes/Dragapult/rounds.json', route =>
+    route.fulfill({
+      json: {
+        schemaVersion: 1,
+        opponents: ['Gardevoir', 'Dragapult'],
+        rounds: [
+          [0, 0, 1],
+          [1, 0, 1],
+          [2, 0, 0],
+          [3, 0, 0],
+          [0, 1, 2],
+          [2, 1, 1]
+        ]
+      }
+    })
+  );
   await gotoClean(page, '/archetypes/Dragapult?tab=matchups');
-  await expect(page.locator('.mu-gauge').first()).toBeVisible();
+  const row = page.getByRole('row', { name: /^Gardevoir/ });
+  await expect(row.locator('.mx-rec')).toHaveText('2-2-0');
 
-  await page.getByText('Compare with a specific card').click();
-  await page.getByRole('button', { name: /Unfair Stamp/ }).click();
-  await expect(page.getByText('Not enough games to compare.')).toBeVisible();
-  await expect(page.getByText('Loading match data…')).toHaveCount(0);
-  await expect(page.locator('.error-fallback')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Find a card' }).click();
+  await page.getByRole('searchbox', { name: 'Search cards' }).fill('boss');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /Without it/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(row.locator('.mx-rec')).toHaveText('0-2-0');
+  // A filtered mirror counts one side, so it isn't read as favored.
+  await expect(page.getByRole('row', { name: /^Dragapult \(mirror\)/ }).locator('.mx-wr')).toHaveClass(/mu-flat/);
+  await expect(page.getByRole('columnheader', { name: 'vs all' })).toBeVisible();
 });
 
 test('trends renders its chart and preserves vertical touch scrolling @mobile', async ({ page }) => {

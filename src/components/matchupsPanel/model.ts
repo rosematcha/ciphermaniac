@@ -1,39 +1,41 @@
 /**
- * MatchupsPanel's presentation logic.
- *
- * The matchup MATH already lives in `src/lib/matchups` and is tested there —
- * row normalization, key-matchup selection, the shrunk win rate, the lens
- * tallies. What was left in the component was the layer on top: how a win rate
- * is worded, how nulls sort, and which cards earn a tech chip. Small, but it is
- * the layer a reader sees, and none of it had a test.
+ * MatchupsPanel's presentation logic: how a win rate, share and change are
+ * worded and toned, and how the table sorts. The matchup math lives in
+ * `src/lib/matchups`.
  * @module src/components/matchupsPanel/model
  */
 
-import { buildCanonicalCardId, buildCardId } from '../../../shared/deckCardId';
-import { bucketWinRate } from '../../lib/matchups';
-import type { SynonymDatabase } from '../../../shared/data/cardIdentity';
-import type { CardItem } from '../../types';
-import type { DifferenceRange, WilsonRange } from '../../lib/confidence';
+import { pointsWinRate, shrunkWinRate } from '../../lib/matchups';
+import { differenceInterval, type DifferenceRange, type WilsonRange, WR_MIN_GAMES } from '../../lib/confidence';
 
-/** How the rest-of-field list is ordered. */
-export type SortBy = 'winRate' | 'prevalence';
+/** The table's sortable columns. */
+export type SortKey = 'share' | 'winRate';
+
+export interface SortState {
+  key: SortKey;
+  descending: boolean;
+}
 
 /** Win rate as a whole percent; an em dash when there is nothing to show. */
 export function formatWinRate(n: number | null): string {
   return n === null || !Number.isFinite(n) ? '—' : `${Math.round(n)}%`;
 }
 
-/** Field share to one decimal, e.g. "12.7%". Empty string when unknown. */
+/** Field share as a whole percent, "<1%" below one. Empty string when unknown. */
 export function formatShare(n: number | null): string {
-  return n === null || !Number.isFinite(n) ? '' : `${n.toFixed(1)}%`;
+  if (n === null || !Number.isFinite(n)) {
+    return '';
+  }
+  return n > 0 && n < 1 ? '<1%' : `${Math.round(n)}%`;
 }
 
-/** Signed win-rate delta in whole percentage points, for the lens rows. */
+/** Signed win-rate delta in whole percentage points, for the vs all column. */
 export function formatDeltaPp(n: number | null): string {
   if (n === null || !Number.isFinite(n)) {
     return '—';
   }
-  return `${n > 0 ? '+' : ''}${Math.round(n)}pp`;
+  const whole = Math.round(n);
+  return `${whole > 0 ? '+' : ''}${whole}pp`;
 }
 
 function signedWhole(n: number): string {
@@ -56,17 +58,9 @@ export function formatPlusMinus(range: Pick<WilsonRange, 'low' | 'high'> | null)
   return range ? `±${Math.round((range.high - range.low) / 2)}` : '';
 }
 
-/** Tone a lens delta only when its interval does not cross zero. */
+/** Tone a vs all change only when its interval does not cross zero. */
 export function deltaToneClass(delta: number | null, range: DifferenceRange | null): string {
   return range?.excludesZero ? toneClass(delta === null ? null : 50 + delta) : 'mu-flat';
-}
-
-/** Conservative bound used to rank lens deltas. */
-export function conservativeDelta(delta: number | null, range: DifferenceRange | null): number | null {
-  if (delta === null || range === null) {
-    return null;
-  }
-  return delta >= 0 ? range.low : range.high;
 }
 
 /**
@@ -86,122 +80,60 @@ export function toneClass(wr: number | null): string {
   return wr > 50 ? 'mu-pos' : 'mu-neg';
 }
 
+/** What a row needs to be sorted. */
+interface Sortable {
+  prevalence: number | null;
+  winRate: number;
+  matches: number;
+}
+
+// Shrinks the shown rate, which a quality-weighted profile computes from more than the record.
+function sortValue(row: Sortable, key: SortKey): number | null {
+  if (key === 'share') {
+    return row.prevalence;
+  }
+  return shrunkWinRate((row.winRate / 100) * row.matches, 0, row.matches);
+}
+
 /**
- * Sort rows descending, nulls last.
- *
- * In prevalence mode field share leads and the quality metric breaks ties;
- * otherwise quality alone orders the list. Nulls sort last in both, so a
- * matchup with no data never displaces one with data.
+ * Order rows by a column, unknowns last either way, then by games played.
+ * Win rate sorts on the sample-adjusted rate so a 2-0 row can't top a proven one.
  * @param rows - The rows to order
- * @param mode - Which metric leads
- * @param quality - Extracts the quality metric (win rate, or lens delta)
- * @param prevalence - Extracts the field share
+ * @param sort - The column and direction
  * @returns A new sorted array
  */
-export function sortByMode<T>(
-  rows: readonly T[],
-  mode: SortBy,
-  quality: (t: T) => number | null,
-  prevalence: (t: T) => number | null
-): T[] {
-  const cmp = (a: number | null, b: number | null): number => {
-    if (a === null && b === null) {
-      return 0;
-    }
-    if (a === null) {
-      return 1;
-    }
-    if (b === null) {
-      return -1;
-    }
-    return b - a;
-  };
+export function sortRows<T extends Sortable>(rows: readonly T[], sort: SortState): T[] {
+  const sign = sort.descending ? -1 : 1;
   return [...rows].sort((a, b) => {
-    if (mode === 'prevalence') {
-      const p = cmp(prevalence(a), prevalence(b));
-      if (p !== 0) {
-        return p;
-      }
+    const x = sortValue(a, sort.key);
+    const y = sortValue(b, sort.key);
+    if (x === null || y === null) {
+      return x === y ? b.matches - a.matches : x === null ? 1 : -1;
     }
-    return cmp(quality(a), quality(b));
+    return sign * (x - y) || b.matches - a.matches;
   });
 }
 
-/** Tally of the key matchups by outcome bucket, plus the field share they cover. */
-export interface KeyMatchupStats {
-  favored: number;
-  even: number;
-  unfavored: number;
-  shareSum: number;
+interface Record {
+  wins: number;
+  ties: number;
+  matches: number;
 }
 
 /**
- * Summarize the key matchups: how many fall in each bucket, and what share of
- * the field they account for.
- *
- * Key rows are pre-filtered to those that earned a win-rate readout, so
- * `winRate` is always present here — matching `MatchupRowCore`.
- * @param rows - The selected key rows
- * @returns The tally
+ * A filtered row's change from every round. Its interval is the gap to the
+ * rounds the filter left out, scaled by their share, since the change from all
+ * is that gap times the share: the two agree on whether it's chance. Either
+ * side under {@link WR_MIN_GAMES} gets no interval, as a normal interval
+ * reads a 2-0 as certain.
  */
-export function summarizeKeyMatchups(
-  rows: readonly { winRate: number; prevalence?: number | null }[]
-): KeyMatchupStats {
-  const stats: KeyMatchupStats = { favored: 0, even: 0, unfavored: 0, shareSum: 0 };
-  for (const r of rows) {
-    const bucket = bucketWinRate(r.winRate);
-    if (bucket === 'fav') {
-      stats.favored += 1;
-    } else if (bucket === 'even') {
-      stats.even += 1;
-    } else {
-      stats.unfavored += 1;
-    }
-    stats.shareSum += r.prevalence ?? 0;
-  }
-  return stats;
-}
-
-/** Inclusion band that makes a card a tech choice rather than a core one. */
-export const TECH_MIN_PCT = 30;
-export const TECH_MAX_PCT = 90;
-
-/** A suggested tech card, as a lens chip. */
-export interface TechSuggestion {
-  cardId: string;
-  name: string;
-  label: string;
-}
-
-/**
- * Cards worth offering as lens chips: those in the tech inclusion band,
- * most-played first.
- *
- * Below the band a card is fringe (too few decks to compare with or without);
- * at or above it the card is core, and splitting on it compares the archetype
- * against a handful of stragglers. cardIds resolve to the CLUSTER canonical
- * because lens decks are canonicalized to the global print, while a rebaked
- * report's items carry a rolling one.
- * @param items - The archetype report's items
- * @param db - Synonym database, or null
- * @param limit - How many chips to offer
- * @returns Suggestions, most-played first
- */
-export function suggestTechCards(items: readonly CardItem[], db: SynonymDatabase | null, limit = 4): TechSuggestion[] {
-  return items
-    .filter(
-      i =>
-        i.set &&
-        i.number !== undefined &&
-        i.number !== null &&
-        (i.pct ?? 0) >= TECH_MIN_PCT &&
-        (i.pct ?? 0) < TECH_MAX_PCT
-    )
-    .sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))
-    .slice(0, limit)
-    .map(i => ({
-      cardId: buildCanonicalCardId(i, db) ?? buildCardId(i.set!, i.number!),
-      name: i.name,
-      label: `${i.name} ${i.set} ${i.number}`
-    }));
+export function changeFrom(kept: Record, all: Record): { delta: number; interval: DifferenceRange | null } {
+  const rest = { wins: all.wins - kept.wins, ties: all.ties - kept.ties, total: all.matches - kept.matches };
+  const enough = kept.matches >= WR_MIN_GAMES && rest.total >= WR_MIN_GAMES;
+  const gap = enough ? differenceInterval({ wins: kept.wins, ties: kept.ties, total: kept.matches }, rest) : null;
+  const share = rest.total / all.matches;
+  return {
+    delta: pointsWinRate(kept.wins, kept.ties, kept.matches) - pointsWinRate(all.wins, all.ties, all.matches),
+    interval: gap && { ...gap, low: gap.low * share, high: gap.high * share }
+  };
 }
