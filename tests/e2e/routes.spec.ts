@@ -618,6 +618,8 @@ test('matchups count only the rounds of lists that pass the card filter', async 
   const mirror = page.getByRole('row', { name: /^Dragapult \(mirror\)/ }).locator('.mx-wr');
   await expect(mirror).toHaveText('100%');
   await expect(mirror).not.toHaveClass(/mu-flat/);
+  // A link to this page would drop the scope, so the mirror row has none.
+  await expect(page.getByRole('row', { name: /^Dragapult \(mirror\)/ }).getByRole('link')).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'vs all' })).toBeVisible();
 });
 

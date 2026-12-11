@@ -148,7 +148,13 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
       : tableRows(data.profiles(), data.online(), props.label);
     const base = cores.map(core => {
       const meta = resolveOpponentMeta(core.opponentLabel, indexByKey());
-      return { ...core, opponentSlug: meta.slug, iconSlugs: meta.iconSlugs, prevalence: meta.percent };
+      // The mirror would link to this page without its scope, which drops the page to the online meta.
+      return {
+        ...core,
+        opponentSlug: core.isMirror ? null : meta.slug,
+        iconSlugs: meta.iconSlugs,
+        prevalence: meta.percent
+      };
     });
     const shown = shownMatchups(base);
     // A thin row hides its change with its win rate; an unsplit mirror reads even either way.
