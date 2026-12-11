@@ -61,6 +61,8 @@ interface FieldRow extends MatchupRowCore {
   prevalence: number | null;
   /** Whether this row renders a win rate (meets the floor, or fills the top-N guarantee). */
   shown: boolean;
+  /** A mirror held at even; a filtered mirror counts its pilots' rounds and is toned like any row. */
+  evenMirror: boolean;
   /** Change from every round, when a filter is on. */
   change: { delta: number; interval: DifferenceRange | null } | null;
 }
@@ -154,15 +156,15 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
     return base.map(row => ({
       ...row,
       shown: shown.has(row.opponentLabel),
+      evenMirror: row.isMirror && !(split && t),
       change: changed(row) ? changeOf(row, t) : null
     }));
   });
 
-  // A filtered mirror counts its pilots' side only, so it stays out of the strip.
   const summary = createMemo(() =>
     summarizeMatchups(
       rows()
-        .filter(r => r.shown && !(r.isMirror && props.lists && tallies()))
+        .filter(r => r.shown)
         .map(r => ({ ...r, fieldShare: r.prevalence })),
       0
     )
@@ -311,10 +313,10 @@ function MatchupRow(props: { row: FieldRow; change: boolean }) {
         </Show>
       </th>
       <td class='num mx-share'>{formatShare(row().prevalence)}</td>
-      <td class={`num mx-wr ${toneClass(row().isMirror ? null : winRate())}`}>{formatWinRate(winRate())}</td>
+      <td class={`num mx-wr ${toneClass(row().evenMirror ? null : winRate())}`}>{formatWinRate(winRate())}</td>
       <td class='col-secondary mx-bar-col'>
         <Bar
-          winRate={row().isMirror ? null : winRate()}
+          winRate={row().evenMirror ? null : winRate()}
           title={range() ? `95% interval ${formatRange(range())}` : undefined}
         />
       </td>

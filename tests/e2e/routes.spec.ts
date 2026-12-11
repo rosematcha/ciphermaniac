@@ -606,8 +606,10 @@ test('matchups count only the rounds of lists that pass the card filter', async 
   await page.getByRole('button', { name: /Without it/ }).click();
   await page.keyboard.press('Escape');
   await expect(row.locator('.mx-rec')).toHaveText('0-2-0');
-  // A filtered mirror counts one side, so it isn't read as favored.
-  await expect(page.getByRole('row', { name: /^Dragapult \(mirror\)/ }).locator('.mx-wr')).toHaveClass(/mu-flat/);
+  // A filtered mirror is its pilots' record against every Dragapult, toned like any matchup.
+  const mirror = page.getByRole('row', { name: /^Dragapult \(mirror\)/ }).locator('.mx-wr');
+  await expect(mirror).toHaveText('100%');
+  await expect(mirror).not.toHaveClass(/mu-flat/);
   await expect(page.getByRole('columnheader', { name: 'vs all' })).toBeVisible();
 });
 
