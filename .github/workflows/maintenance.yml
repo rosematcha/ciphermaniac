@@ -7,7 +7,7 @@ on:
       operation:
         description: Maintenance operation
         type: choice
-        options: [prune, inventory, reconcile-events, price-history, print-prices, bootstrap]
+        options: [prune, inventory, reconcile-events, event-rounds, price-history, print-prices, bootstrap]
         default: prune
       apply:
         description: Apply the operation (otherwise preview)
@@ -60,7 +60,7 @@ jobs:
       - name: Run selected maintenance operation
         run: npx tsx .github/scripts/run-data-pipeline.ts maintenance
       - name: Publish completed repairs
-        if: env.APPLY == 'true' && env.OPERATION != 'prune' && env.OPERATION != 'inventory' && env.OPERATION != 'bootstrap'
+        if: env.APPLY == 'true' && env.OPERATION != 'prune' && env.OPERATION != 'inventory' && env.OPERATION != 'bootstrap' && env.OPERATION != 'event-rounds'
         uses: ./.github/actions/publish
       - name: Upload retention plan
         if: always() && env.OPERATION == 'prune'

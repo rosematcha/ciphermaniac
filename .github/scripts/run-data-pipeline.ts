@@ -105,6 +105,10 @@ async function maintenance(): Promise<void> {
     node('inventory-bucket.ts');
     return;
   }
+  if (operation === 'event-rounds') {
+    node('backfill-event-rounds.ts', apply ? ['--write'] : []);
+    return;
+  }
   if (operation === 'reconcile-events') {
     process.env.RECONCILE_EVENTS = 'true';
     process.env.DRY_RUN = apply ? 'false' : 'true';

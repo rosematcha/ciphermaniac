@@ -237,9 +237,16 @@ function buildReportBundle(
   return out;
 }
 
+/** A pilot id as text; events built by the old producer mix numbers and strings. Null when absent. */
+function pilotKey(id: unknown): string | null {
+  const key = typeof id === 'string' || typeof id === 'number' ? String(id).trim() : '';
+  return key || null;
+}
+
 /**
  * Each archetype's rounds, keyed to the rows of the `lists.json` that
- * {@link addListIndex} builds from the same decks.
+ * {@link addListIndex} builds from the same decks. A pilot without an id has
+ * no rounds, since nothing ties a match to them.
  */
 function archetypeRoundsBuilder(
   decks: readonly DeckArtifactRow[],
@@ -250,17 +257,14 @@ function archetypeRoundsBuilder(
   const roundsOf = new Map<string, PilotRound[]>();
   for (const match of playerMatches) {
     const result = ROUND_RESULTS.find(r => r === match.outcome);
-    if (!result) {
-      continue;
+    const key = pilotKey(match.playerId);
+    if (result && key) {
+      roundsOf.set(key, [...(roundsOf.get(key) ?? []), { opponent: match.opponentArchetype, result }]);
     }
-    const rounds = roundsOf.get(match.playerId) ?? [];
-    rounds.push({ opponent: match.opponentArchetype, result });
-    roundsOf.set(match.playerId, rounds);
   }
+  const roundsOfDeck = (deck: DeckArtifactRow) => roundsOf.get(pilotKey(deck.playerId) ?? '') ?? [];
   return archetypeDecks =>
-    encodeRounds(
-      archetypeDecks.map(deck => ({ list: listOf.get(deck) ?? -1, rounds: roundsOf.get(deck.playerId) ?? [] }))
-    );
+    encodeRounds(archetypeDecks.map(deck => ({ list: listOf.get(deck) ?? -1, rounds: roundsOfDeck(deck) })));
 }
 
 /** The card page's lists: one compact object instead of a 20 MB decks.json. */
@@ -274,6 +278,20 @@ function addListIndex(artifacts: Map<string, unknown>, event: NormalizedEvent, d
   if (listIndex !== null) {
     artifacts.set('lists.json', listIndex);
   }
+}
+
+/**
+ * The rounds files a fresh build would write, from an event's published decks
+ * and matches, for events built before the files existed. Grouping by
+ * archetype reads neither synonyms nor canonical prints, so none are needed.
+ * @param decks - The event's decks.json rows
+ * @param playerMatches - The event's playerMatches.json rows
+ * @returns Rounds bodies keyed by path relative to the event folder
+ */
+export function eventRoundsFiles(decks: DeckArtifactRow[], playerMatches: PlayerMatchRow[]): Map<string, unknown> {
+  const roundsOf = archetypeRoundsBuilder(decks, playerMatches);
+  const bundle = buildReportBundle(decks, null, '', { canonicalization: null, roundsOf });
+  return new Map([...bundle].filter(([path]) => path.endsWith('/rounds.json')));
 }
 
 /** A rolling-canonical binding for one event: the date plus its bound resolver. */
