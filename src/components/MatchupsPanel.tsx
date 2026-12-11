@@ -183,17 +183,26 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
   );
   const onSort = (key: SortKey) => setSort(prev => ({ key, descending: prev.key === key ? !prev.descending : true }));
   const hasData = () => Boolean(data.rounds() || data.profiles() || data.online());
+  // Only rounds can be recounted; the precomputed tables would show every list as if filtered.
+  const unfilterable = () => Boolean(props.lists) && !data.rounds();
 
   return (
     <div class='matchups' classList={{ 'is-waiting': props.waiting }} aria-busy={props.waiting}>
       <Show when={!data.loading()} fallback={<Skeleton height='320px' />}>
         <Show
-          when={hasData()}
+          when={hasData() && !unfilterable()}
           fallback={
-            <EmptyState
-              title='No matchups for this scope.'
-              description='Head-to-head win rates are generated per major event and for the online meta. Pick one from the tournament selector.'
-            />
+            <Show
+              when={unfilterable()}
+              fallback={
+                <EmptyState
+                  title='No matchups for this scope.'
+                  description='Head-to-head win rates are generated per major event and for the online meta. Pick one from the tournament selector.'
+                />
+              }
+            >
+              <EmptyState title="This scope's matchups can't be filtered." />
+            </Show>
           }
         >
           <Show when={summary().tracked > 0}>

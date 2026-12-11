@@ -133,6 +133,15 @@ export function subset(pool: FilterPool, spec: FilterSpec, skip: string | null =
   return pool.lists.filter(list => inScope(list, spec) && spec.rules.every(r => r.key === skip || passes(list, r)));
 }
 
+/**
+ * The lists All cards counts: the scope's own that pass, unless a venue is
+ * picked, which counts that venue's lists wherever they came from (In person
+ * on the online scope is only the majors it adds).
+ */
+export function cardLists(pool: FilterPool, spec: FilterSpec): PoolList[] {
+  return subset(pool, spec).filter(list => spec.venue !== 'all' || !list.list.secondary);
+}
+
 /** Whether any filter narrows the lists. */
 export function isFiltered(spec: FilterSpec): boolean {
   return spec.rules.length > 0 || spec.finish !== 'all' || spec.venue !== 'all';

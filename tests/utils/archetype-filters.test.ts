@@ -11,6 +11,7 @@ import type { ArchetypeList } from '../../src/pages/archetypePage/listsModel.ts'
 import {
   ANY,
   buildPool,
+  cardLists,
   type CardRule,
   type FilterPool,
   type FilterSpec,
@@ -229,4 +230,18 @@ test('two cards sharing a name are told apart by set, and filtered cards lead th
   const judge = rule(pool, 'Judge', ANY);
   assert.equal(ruleText(judge, 'Judge'), 'Judge');
   assert.equal(stripCards(pool, spec([judge])).main[0].key, 'Judge');
+});
+
+test("All cards counts a picked venue's lists wherever they came from", () => {
+  const own = list([card('Iono', 4)]);
+  const major: ArchetypeList = { ...list([card('Iono', 3)]), venue: 'live', secondary: true };
+  const pool = buildPool([own, major]);
+  assert.deepEqual(
+    cardLists(pool, spec()).map(l => l.list),
+    [own]
+  );
+  assert.deepEqual(
+    cardLists(pool, { ...spec(), venue: 'live' }).map(l => l.list),
+    [major]
+  );
 });

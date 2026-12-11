@@ -45,7 +45,7 @@ import { estimateDeckCost } from '../lib/deckCost';
 import { cardSections } from './archetypePage/cardSections';
 import { shareTrend } from './archetypePage/shareTrend';
 import { createListsState, ListsControls } from './archetypePage/listsControls';
-import { buildPool, isFiltered, poolItems, subset } from './archetypePage/filterModel';
+import { buildPool, cardLists, type FilterSpec, isFiltered, poolItems, subset } from './archetypePage/filterModel';
 import { FilterStrip } from './archetypePage/FilterStrip';
 import '../styles/pages/archetype.css';
 import '../styles/pages/archetype-tiers.css';
@@ -330,10 +330,9 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
   // has nothing to filter: it keeps the report, and the controls stay in place
   // but inert, so the page doesn't shift when that becomes known.
   const filterable = () => (pool()?.lists.length ?? 1) > 0;
-  // Filtered, All cards counts the lists the filters leave, from the report's
-  // own source (not the majors the online scope's Lists add); otherwise it
-  // shows the report. A filter set before the lists land keeps the report on
-  // screen, dimmed, until there is something to count.
+  // Filtered, All cards counts the lists the filters leave (see cardLists);
+  // otherwise it shows the report. A filter set before the lists land keeps
+  // the report on screen, dimmed, until there is something to count.
   const filtered = () => filterable() && isFiltered(listsState.spec());
   const waiting = () => filtered() && !pool();
   const cardItems = createMemo<CardItem[]>(() => {
@@ -342,25 +341,22 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     if (!filtered() || !p) {
       return items;
     }
-    const own = subset(p, listsState.spec()).filter(l => !l.list.secondary);
-    return poolItems(p, own, items);
+    return poolItems(p, cardLists(p, listsState.spec()), items);
   });
   const sections = createMemo(() => cardSections(cardItems()));
   // Matchups count the rounds of the scope's own pilots whose lists pass. The
   // venue doesn't apply, as the scope's rounds are all its own venue's, so it
-  // clears when Matchups opens.
-  createEffect(() => {
-    if (props.tab === 'matchups') {
-      listsState.setVenue('all');
-    }
-  });
+  // is ignored there and kept for the other tabs.
+  const matchupSpec = (): FilterSpec => ({ ...listsState.spec(), venue: 'all' });
+  const matchupFiltered = () => filterable() && isFiltered(matchupSpec());
   const matchupLists = createMemo(() => {
     const p = pool();
-    if (!filtered() || !p) {
+    const spec = matchupSpec();
+    if (!matchupFiltered() || !p) {
       return null;
     }
     const ids = new Set(
-      subset(p, listsState.spec())
+      subset(p, spec)
         .filter(l => !l.list.secondary)
         .map(l => l.list.record.id)
     );
@@ -417,7 +413,11 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
             <ListsControls state={listsState} bothVenues={props.tab !== 'matchups' && bothVenues()} />
           </div>
         </div>
-        <FilterStrip pool={pool()} state={listsState} label={props.label} />
+        <FilterStrip
+          pool={pool()}
+          state={props.tab === 'matchups' ? { ...listsState, spec: matchupSpec } : listsState}
+          label={props.label}
+        />
 
         <TabPanel tabs='archetype' selected={props.tab}>
           <Show when={props.tab === 'cards'}>
@@ -470,7 +470,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               tournament={props.tournament}
               indexEntries={props.indexEntries}
               lists={matchupLists()}
-              waiting={waiting()}
+              waiting={matchupFiltered() && !pool()}
             />
           </Show>
         </TabPanel>

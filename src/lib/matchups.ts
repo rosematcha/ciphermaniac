@@ -193,8 +193,8 @@ export function mirrorRecord(
   doubleLosses: number
 ): { wins: number; losses: number; winRate: number } {
   const decisive = Math.max(0, matches - ties - doubleLosses);
-  const half = Math.round(decisive / 2);
-  return { wins: half, losses: half, winRate: 50 };
+  const wins = Math.floor(decisive / 2);
+  return { wins, losses: decisive - wins, winRate: 50 };
 }
 
 /**

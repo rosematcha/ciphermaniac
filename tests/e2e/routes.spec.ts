@@ -621,6 +621,58 @@ test('matchups count only the rounds of lists that pass the card filter', async 
   await expect(page.getByRole('columnheader', { name: 'vs all' })).toBeVisible();
 });
 
+test('matchups without rounds say a filter cannot apply instead of ignoring it', async ({ page }) => {
+  await routeOnlineLists(page);
+  await page.route('**/archetypes/Dragapult/rounds.json', route => route.fulfill({ status: 404, body: '' }));
+  await gotoClean(page, '/archetypes/Dragapult?tab=matchups');
+  await expect(page.locator('.mx-table')).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Finish', exact: true }).selectOption({ label: 'Top 8' });
+  await expect(page.getByText("This scope's matchups can't be filtered.")).toBeVisible();
+  await expect(page.locator('.mx-table')).toHaveCount(0);
+});
+
+test('Matchups ignores a venue picked on All cards and keeps it for the other tabs', async ({ page }) => {
+  await page.route('**/lists.json', route => {
+    if (!/\/online\//i.test(decodeURIComponent(route.request().url()))) {
+      return route.fulfill({ status: 404, body: '' });
+    }
+    return route.fulfill({
+      json: {
+        schemaVersion: 1,
+        tags: [],
+        archetypes: ['Dragapult'],
+        // A Play event (online) and one from off Play (in person).
+        events: [
+          ['0123456789abcdef01234567', 'Weekly', '2026-10-20', 64],
+          ['t1', 'Regional', '2026-10-18', 900]
+        ],
+        cards: [
+          ['Iono', 'PAL', '185', 'trainer'],
+          ['Mew ex', 'MEW', '151', 'pokemon']
+        ],
+        decks: [
+          ['Mew', 'US', 1, 0, 0, 0, [0, 4, 1, 1]],
+          ['Kai', 'US', 2, 0, 1, 0, [0, 2]]
+        ]
+      }
+    });
+  });
+  await gotoClean(page, '/archetypes/Dragapult');
+  const venue = page.getByRole('combobox', { name: 'Venue', exact: true });
+  await venue.selectOption({ label: 'In person' });
+  await page.getByRole('tab', { name: 'Matchups', exact: true }).click();
+  await expect(page.locator('.matchups')).toBeVisible();
+  // Its card menu counts every venue too: the online list's card stays pickable.
+  await page.getByRole('button', { name: 'Find a card' }).click();
+  await page.getByRole('searchbox', { name: 'Search cards' }).fill('mew');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: /With it/ })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'All cards', exact: true }).click();
+  await expect(venue).toHaveValue('live');
+});
+
 test('trends renders its chart and preserves vertical touch scrolling @mobile', async ({ page }) => {
   await page.route('**/trends.json', route =>
     route.fulfill({

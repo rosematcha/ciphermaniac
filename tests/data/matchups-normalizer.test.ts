@@ -150,4 +150,6 @@ test('online: mirror is symmetric at 50%', () => {
 test('mirrorRecord splits decisive games evenly and drops double-losses', () => {
   assert.deepEqual(mirrorRecord(191, 29, 0), { wins: 81, losses: 81, winRate: 50 });
   assert.deepEqual(mirrorRecord(10, 0, 2), { wins: 4, losses: 4, winRate: 50 });
+  // An odd decisive count splits so the record still sums to the matches.
+  assert.deepEqual(mirrorRecord(443, 73, 1), { wins: 184, losses: 185, winRate: 50 });
 });
