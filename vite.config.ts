@@ -44,6 +44,9 @@ export function appConfig(release: unknown): UserConfig {
           // Keep entry + chunk filenames predictable so cache busting is by hash only.
           entryFileNames: 'assets/[name]-[hash].js',
           chunkFileNames: 'assets/[hash].js',
+          // base36 since 12-11: renamed every file once so browsers that cached
+          // the HTML fallback under a chunk URL during a deploy fetch fresh ones.
+          hashCharacters: 'base36',
           assetFileNames: 'assets/[name]-[hash][extname]',
           codeSplitting: {
             groups: [
