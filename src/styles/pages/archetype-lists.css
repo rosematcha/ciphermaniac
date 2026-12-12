@@ -2,15 +2,6 @@
    Every list of the archetype, identical 60s folded into one row, best finish
    first. Columns have fixed widths so opening a row or changing a filter never
    moves anything; on a phone the table becomes two-line rows. */
-.lists-techs-btn {
-  height: var(--control-h);
-  padding: 0 12px;
-  font: inherit;
-  font-size: 13px;
-}
-.lists-techs-btn.is-on {
-  border-color: var(--fg);
-}
 .lists-techs {
   margin-bottom: 14px;
 }

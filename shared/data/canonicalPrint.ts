@@ -7,10 +7,6 @@
  * energies invert the age rule: they are worthless, so we take the newest
  * cheap print instead.
  *
- * Mirror of `choose_canonical_print` in `download-tournament.py` —
- * keep the two implementations in sync until the Python one retires after
- * parity.
- *
  * The set catalog is imported from the same JSON the `.mjs` and Python read, so
  * there is a single source of truth for set ordering, legality, promos, and
  * basic-energy names.
