@@ -99,7 +99,8 @@ test('every page is HTTPS-only and refuses to be framed by another site', () => 
   }
 });
 
-test('missing bundles get a real 404 page instead of the cached SPA shell', () => {
+test('missing bundles and fonts get a real 404 page instead of the cached SPA shell', () => {
   assert.ok(existsSync(new URL('../../static/assets/404.html', import.meta.url)));
+  assert.ok(existsSync(new URL('../../static/fonts/404.html', import.meta.url)));
   assert.ok(!existsSync(new URL('../../static/404.html', import.meta.url)));
 });

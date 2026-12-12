@@ -1,0 +1,9 @@
+<!doctype html>
+<!--
+  Missing /fonts/* files get a real 404, as static/assets/404.html does for
+  bundles. A tab built before a deploy can still ask for a font the deploy
+  removed, and the SPA shell would come back as 200 under the year-long
+  immutable /fonts/* header.
+-->
+<title>Not found</title>
+<p>Not found</p>

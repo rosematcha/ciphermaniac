@@ -1,12 +1,7 @@
 // Builds a self-contained @font-face stylesheet (woff2 inlined as base64 data: URIs)
 // for feeding to modern-screenshot's `font.cssText` option. The exported image is
 // rasterized via an SVG <foreignObject>, where url() refs to same-origin fonts don't
-// resolve — so the font binaries must be inlined as data: URIs, and the cross-origin
-// Google Fonts dependency is bypassed entirely, making the export deterministic.
-
-// Only the weights social-graphics.css actually paints (600/700/800). The 900s
-// in that stylesheet have no woff2 and fall back at render time.
-const WEIGHTS = [600, 700, 800] as const;
+// resolve — so the font binaries must be inlined as data: URIs.
 
 const SUBSETS = [
   {
@@ -24,7 +19,11 @@ const SUBSETS = [
 let cached: Promise<string> | null = null;
 
 async function woff2DataUri(url: string): Promise<string> {
-  const buf = await (await fetch(url)).arrayBuffer();
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`${url}: HTTP ${res.status}`);
+  }
+  const buf = await res.arrayBuffer();
   const bytes = new Uint8Array(buf);
   // Chunk the fromCharCode spread — passing an entire multi-KB Uint8Array as
   // args blows the call-stack limit on large fonts.
@@ -37,21 +36,19 @@ async function woff2DataUri(url: string): Promise<string> {
 }
 
 /**
- * Returns a memoized @font-face stylesheet for Inter (weights 400-800, latin +
- * latin-ext), with each woff2 inlined as a base64 data: URI. Pass as
- * `font: { cssText }` to modern-screenshot so the export embeds Inter reliably
- * instead of relying on a runtime fetch of the cross-origin Google Fonts CSS.
+ * Returns a memoized @font-face stylesheet for Inter, the same variable latin and
+ * latin-ext files the page loads, each inlined as a base64 data: URI. The range stops
+ * at 600 because exports have always drawn 400-weight text at 600. Pass as
+ * `font: { cssText }` to modern-screenshot.
  */
 export function interEmbedCss(): Promise<string> {
   if (!cached) {
     const attempt = (async () => {
       const rules = await Promise.all(
-        SUBSETS.flatMap(subset =>
-          WEIGHTS.map(async weight => {
-            const uri = await woff2DataUri(`/fonts/inter-${subset.name}-${weight}.woff2`);
-            return `@font-face{font-family:'Inter';font-style:normal;font-weight:${weight};font-display:swap;src:url(${uri}) format('woff2');unicode-range:${subset.range};}`;
-          })
-        )
+        SUBSETS.map(async subset => {
+          const uri = await woff2DataUri(`/fonts/inter-${subset.name}-var.woff2`);
+          return `@font-face{font-family:'Inter';font-style:normal;font-weight:600 800;font-display:swap;src:url(${uri}) format('woff2');unicode-range:${subset.range};}`;
+        })
       );
       return rules.join('');
     })();
