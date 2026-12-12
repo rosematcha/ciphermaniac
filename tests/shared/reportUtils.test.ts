@@ -7,7 +7,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  assignRanks,
   calculatePercentage,
   composeCategoryPath,
   createDistFromHistogram,
@@ -116,13 +115,4 @@ test('sortReportItems does not mutate original array', () => {
   sortReportItems(items);
 
   assert.strictEqual(items[0], originalFirst);
-});
-
-test('assignRanks adds 1-based rank to items', () => {
-  assert.deepStrictEqual(assignRanks([{ name: 'First' }, { name: 'Second' }, { name: 'Third' }]), [
-    { name: 'First', rank: 1 },
-    { name: 'Second', rank: 2 },
-    { name: 'Third', rank: 3 }
-  ]);
-  assert.deepStrictEqual(assignRanks([]), []);
 });

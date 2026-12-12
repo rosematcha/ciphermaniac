@@ -13,10 +13,6 @@
     "max-depth:4b32b5440162677f0c1bddff7fa44a8022eba593d52d1ab2859421808c504265:Blocks are nested too deeply (4). Maximum allowed is 3.",
     "complexity:4b32b5440162677f0c1bddff7fa44a8022eba593d52d1ab2859421808c504265:Async function 'generateSynonyms' has a complexity of 13. Maximum allowed is 12."
   ],
-  "functions/api/archetype/filter-report.ts": [
-    "complexity:83ae641fd563fb7fef93cbca93a2a464b74e5b896b252c9186410887dbc30541:Function 'normalizeFilter' has a complexity of 19. Maximum allowed is 12.",
-    "complexity:57ca299927db69f7f8c1b6f6a842aa4d5b83fb2631a5f5fd4229dfd84f975d50:Function 'normalizePayload' has a complexity of 24. Maximum allowed is 12."
-  ],
   "functions/sitemap.xml.ts": [
     "complexity:add42e34bcaf31cc2b4332aeb04d5f515eadef337642ab98a84319c6fc35ed73:Async function 'onRequest' has a complexity of 13. Maximum allowed is 12."
   ],
@@ -41,10 +37,6 @@
   ],
   "shared/api/limitless.ts": [
     "complexity:586275ed21c60c9ac5c04d95d99d0ca71de0ad41fee58da247960bb14df30b85:Async function 'fetchLimitlessJson' has a complexity of 18. Maximum allowed is 12."
-  ],
-  "shared/clientSideFiltering.ts": [
-    "complexity:fb9a16dfa56ea8d2ceecb0ac78259055a58437713dd66b120222d4f97797dcdd:Function 'deriveSuccessTags' has a complexity of 29. Maximum allowed is 12.",
-    "complexity:edb8e2584349705e8fcf778cc855b5baacfd0fe4d3728c35d8bca23005539afa:Arrow function has a complexity of 17. Maximum allowed is 12."
   ],
   "shared/data/adapters/labsSource.ts": [
     "max-params:b57b2d6ab0dab59ca961672260eed1c437e452e4888f6d6f44e26d4df3839595:Function 'deriveOutcome' has too many parameters (5). Maximum allowed is 4.",

@@ -128,15 +128,3 @@ export function sortReportItems<T extends { pct: number; found: number; name: st
     return (left.uid || '').localeCompare(right.uid || '');
   });
 }
-
-/**
- * Assign ranks to sorted items (1-based).
- * @param items - Array of items to rank
- * @returns New array with rank property added
- */
-export function assignRanks<T>(items: T[]): (T & { rank: number })[] {
-  return items.map((item, index) => ({
-    ...item,
-    rank: index + 1
-  }));
-}

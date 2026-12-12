@@ -9,8 +9,14 @@
  * Both were originally local to AdvancedPanel; lifted here so the card-impact
  * analyzer counts cards exactly the same way.
  */
-import type { DeckCard } from './deckTypes.js';
 import { buildCardId, cardUid, getCanonicalCardFromData, parseCardUid } from './data/cardIdentity';
+
+interface DeckCard {
+  name?: string;
+  set?: string;
+  number?: string | number;
+  count?: number;
+}
 
 export { buildCardId };
 
@@ -22,7 +28,7 @@ export { buildCardId };
  * The synonym DB keys numbers in zero-padded form (e.g. JTG::098) but deck cards
  * carry the raw integer (e.g. JTG/98), so normalize before the lookup.
  */
-export function canonicalizeDeckCard(card: DeckCard, db: Parameters<typeof getCanonicalCardFromData>[0]): DeckCard {
+function canonicalizeDeckCard(card: DeckCard, db: Parameters<typeof getCanonicalCardFromData>[0]): DeckCard {
   if (!card?.name || !card?.set || card.number === undefined || card.number === null) {
     return card;
   }

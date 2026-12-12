@@ -11,7 +11,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { generateReportFromDecks, listedDeckCount } from '../../shared/data/reports/cardReport.ts';
-import { generateReportForFilters } from '../../shared/clientSideFiltering.ts';
 import { buildArchetypeReports } from '../../shared/data/archetypes/build.ts';
 import { onlineArchetypeOptions } from '../../shared/data/reports/onlineArtifacts.ts';
 
@@ -87,17 +86,5 @@ describe('master reports exclude listless decks from the denominator', () => {
     const master = generateReportFromDecks(DECKS, listedDeckCount(DECKS), null);
     assert.equal(master.deckTotal, 2);
     assert.equal(master.items.find(i => i.name === 'Blaziken ex')!.pct, 100);
-  });
-});
-
-describe('the filters panel excludes listless decks from the denominator', () => {
-  it('reads 100% for a card in every published list of the filtered set', () => {
-    const report = generateReportForFilters(
-      DECKS.map((deck, i) => ({ ...deck, id: `d${i}` })) as never,
-      'Dragapult Blaziken',
-      []
-    );
-    assert.equal(report.deckTotal, 2);
-    assert.equal(report.items.find(i => i.name === 'Blaziken ex')!.pct, 100);
   });
 });
