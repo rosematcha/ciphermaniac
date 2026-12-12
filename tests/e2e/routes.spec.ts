@@ -386,10 +386,10 @@ for (const [path, view, link] of [
   });
 }
 
-test('archetype thumbnails take the smallest tier that covers their slot', async ({ page }) => {
-  // Fixed tiers had home's stories fetch SM and its archetype tiles XS of the
-  // same art. With a `sizes` hint both resolve to XS at 1x, so it is one file.
-  // Served art, or the srcset pick fails over to the XS retry and proves nothing.
+// Fixed tiers had home's stories fetch SM and its archetype tiles XS of the
+// same art. With a `sizes` hint both resolve to XS at 1x, so it is one file.
+// Served art, or the srcset pick fails over to the XS retry and proves nothing.
+async function expectXsArchetypeArt(page: import('@playwright/test').Page) {
   await page.route('**/thumbnails/**', route =>
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: CARD_ART })
   );
@@ -397,6 +397,19 @@ test('archetype thumbnails take the smallest tier that covers their slot', async
   const art = page.locator('.arche-thumb img').first();
   await expect(art).toHaveAttribute('data-loaded', '', { timeout: 10_000 });
   expect(await art.evaluate(el => (el as HTMLImageElement).currentSrc)).toMatch(/\/thumbnails\/xs\//);
+}
+
+test('archetype thumbnails take the smallest tier that covers their slot', async ({ page }) => {
+  await expectXsArchetypeArt(page);
+});
+
+test.describe('on a 3x phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+  // The 43px slot needs 129 pixels, inside XS's 136; a 48px hint asked for SM.
+  test('archetype thumbnails still take XS', async ({ page }) => {
+    await expectXsArchetypeArt(page);
+  });
 });
 
 test('an archetype page renders its card list', async ({ page }) => {

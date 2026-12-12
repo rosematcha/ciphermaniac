@@ -82,8 +82,14 @@ export function ArchetypeCard(props: ArchetypeCardProps) {
       onFocus={prefetchArchetypePage}
     >
       <div class='arche-thumb' aria-hidden='true'>
-        {/* Slot widths, measured: ~43px in a narrow gallery, ≤90px otherwise. */}
-        <CardStack thumbnails={thumbnails()} size='sm' sizes='(max-width: 640px) 48px, 92px' lazy={!props.eagerImage} />
+        {/* Slot widths, measured: 43-45px to a 400px viewport, under 48px to 640px, at most 90px
+            beyond. The first band keeps 3x phones under XS's 136 pixels; 48px would ask for SM. */}
+        <CardStack
+          thumbnails={thumbnails()}
+          size='sm'
+          sizes='(max-width: 400px) 45px, (max-width: 640px) 48px, 92px'
+          lazy={!props.eagerImage}
+        />
       </div>
       <div class='arche-name'>{props.entry.label || props.entry.name}</div>
       <div class='arche-stats'>
