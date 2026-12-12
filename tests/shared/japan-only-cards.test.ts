@@ -30,9 +30,9 @@ test('Limitless spellings of a Japanese set code', () => {
 });
 
 test('image keys pad the number and uppercase the set', () => {
-  assert.equal(jpCardImageKey('M6', '62', 'XS'), 'jp-card-images/M6/M6_062_XS.webp');
-  assert.equal(jpCardImageKey('M6', '062', 'XS'), 'jp-card-images/M6/M6_062_XS.webp');
-  assert.equal(jpCardImageKey('MP', '151', 'LG'), 'jp-card-images/MP/MP_151_LG.webp');
+  assert.equal(jpCardImageKey('M6', '62', 'XS'), 'jp-card-images/M6/M6_062_XS.avif');
+  assert.equal(jpCardImageKey('M6', '062', 'XS'), 'jp-card-images/M6/M6_062_XS.avif');
+  assert.equal(jpCardImageKey('MP', '151', 'LG'), 'jp-card-images/MP/MP_151_LG.avif');
 });
 
 test('a list holds a fan-translated card when any card has a JP- set', () => {

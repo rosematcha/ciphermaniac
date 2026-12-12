@@ -13,7 +13,7 @@ import {
   type ProxyImageStore
 } from '../../.github/scripts/lib/cityLeagues/proxies';
 import PROXY_SETS from '../../.github/scripts/data/jp-proxy-sets.json';
-import { PRINT_MAP_KEY } from '../../.github/scripts/lib/cityLeagues/keys';
+import { PRINT_MAP_KEY, PROXY_MANIFEST_KEY } from '../../.github/scripts/lib/cityLeagues/keys';
 import type { JpPrintMap } from '../../.github/scripts/lib/cityLeagues/types';
 import { jpCardImageKey } from '../../shared/data/japanOnlyCards';
 
@@ -58,8 +58,8 @@ test('every prefix in the bundle is mapped or deliberately left unmapped', () =>
 });
 
 test('image keys: our own prefix, uppercase set, padded number, one per tier', () => {
-  assert.equal(jpCardImageKey('M6', '62', 'SM'), 'jp-card-images/M6/M6_062_SM.webp');
-  assert.equal(jpCardImageKey('m6a', '015', 'LG'), 'jp-card-images/M6A/M6A_015_LG.webp');
+  assert.equal(jpCardImageKey('M6', '62', 'SM'), 'jp-card-images/M6/M6_062_SM.avif');
+  assert.equal(jpCardImageKey('m6a', '015', 'LG'), 'jp-card-images/M6A/M6A_015_LG.avif');
 });
 
 function memoryImageStore(): ProxyImageStore & { objects: Map<string, string>; json: Map<string, unknown> } {
@@ -100,9 +100,9 @@ test('mirror: every mapped image once, under its Japanese print', async () => {
 
   assert.deepEqual(stats, { mirrored: 131, current: 0, unmapped: 0 });
   assert.equal(store.objects.size, 131 * 3);
-  assert.equal(store.objects.get('jp-card-images/M6/M6_062_SM.webp'), 'image/webp:2');
-  assert.ok(store.objects.has('jp-card-images/MEE/MEE_009_LG.webp'), 'Eevee ex from the 6e starter set');
-  assert.ok(store.objects.has('jp-card-images/M7/M7_057_SM.webp'), 'Mega Lucario Z ex from 7a');
+  assert.equal(store.objects.get('jp-card-images/M6/M6_062_SM.avif'), 'image/avif:2');
+  assert.ok(store.objects.has('jp-card-images/MEE/MEE_009_LG.avif'), 'Eevee ex from the 6e starter set');
+  assert.ok(store.objects.has('jp-card-images/M7/M7_057_SM.avif'), 'Mega Lucario Z ex from 7a');
   assert.ok(site.fetched.includes('https://www.pokemonproxies.com/assets/6a-062-Talonflame_ex-BvFdJqJQ.png'));
 });
 
@@ -184,7 +184,19 @@ test('mirror: an unmapped prefix is counted, not downloaded, until the print map
   store.json.set(PRINT_MAP_KEY, printMapOf(M7_PRINTS));
   const placed = await mirrorProxyImages({ store, ...site, now: NOW, encode, prefixes: WITHOUT_7A });
   assert.deepEqual(placed, { mirrored: 19, current: 112, unmapped: 0 });
-  assert.ok(store.objects.has('jp-card-images/M7/M7_057_SM.webp'));
+  assert.ok(store.objects.has('jp-card-images/M7/M7_057_SM.avif'));
+});
+
+test('mirror: images a WebP-era manifest lists are mirrored again as AVIF', async () => {
+  const store = memoryImageStore();
+  await mirrorProxyImages({ store, ...proxySite(fixture('proxies-bundle.js.txt')), now: NOW, encode });
+  const manifest = store.json.get(PROXY_MANIFEST_KEY) as { schemaVersion: number };
+  store.json.set(PROXY_MANIFEST_KEY, { ...manifest, schemaVersion: 1 });
+
+  const again = proxySite(fixture('proxies-bundle.js.txt'));
+  const stats = await mirrorProxyImages({ store, ...again, now: NOW, encode });
+  assert.equal(stats.mirrored, 131);
+  assert.equal(again.fetched.length, 131);
 });
 
 test('mirror: a bundle with no card images fails loudly', async () => {
@@ -212,7 +224,7 @@ test('mirror: a second run downloads nothing, a re-exported image is mirrored ag
   assert.deepEqual(reexported.fetched, ['https://www.pokemonproxies.com/assets/6a-062-Talonflame_ex-NEWHASH0.png']);
 });
 
-test('encode: a WebP per tier at the widths CardImage asks for', async () => {
+test('encode: an AVIF per tier at the widths CardImage asks for', async () => {
   const png = await sharp({ create: { width: 734, height: 1024, channels: 3, background: '#c33' } })
     .png()
     .toBuffer();
@@ -223,7 +235,8 @@ test('encode: a WebP per tier at the widths CardImage asks for', async () => {
     ['LG', 460]
   ] as const) {
     const meta = await sharp(tiers[tier]).metadata();
-    assert.equal(meta.format, 'webp');
+    assert.equal(meta.format, 'heif');
+    assert.equal(meta.compression, 'av1');
     assert.equal(meta.width, width);
   }
 });

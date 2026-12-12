@@ -1,15 +1,18 @@
 import { createEffect, createMemo, createSignal, For, on, onMount, Show, untrack } from 'solid-js';
-import { createReadinessProbe, preloadImage } from './cardImage/loading';
+import { checkAvif, createReadinessProbe, preloadImage } from './cardImage/loading';
 import { type ArtSource, buildAttempts, buildSrcset, type CardImageSize, printOnR2From } from './cardImage/sources';
+import { isJapanOnlySet } from '../../shared/data/japanOnlyCards';
 
 /**
- * Our R2 bucket serves the same art re-encoded as WebP at ~25% of the PNG
- * weight (scripts/convert-card-images.ts). Gated on a `_ready` marker the
- * pipeline writes after its first successful run, so an empty or stale bucket
- * never 404-storms — until then everything goes straight to limitless.
- * The probe result is cached per session.
+ * Our R2 bucket serves the same art re-encoded as AVIF at about a quarter of
+ * the PNG weight (scripts/convert-card-images.ts). Gated on a `_ready` marker
+ * the pipeline writes after its first successful run, so an empty or stale
+ * bucket never 404-storms, and on this browser decoding AVIF. Until both hold,
+ * everything goes to the PNG proxy. The marker is cached per session.
  */
-const [r2Ready, setR2Ready] = createSignal(false);
+const [markerReady, setMarkerReady] = createSignal(false);
+// Undefined until the decode check answers, which a first visit waits a few milliseconds for.
+const [avifDecodes, setAvifDecodes] = createSignal<boolean | undefined>(undefined);
 // Whether every printing is mirrored too, not only the cards tournaments played, and the cards
 // no source had, which R2 therefore lacks.
 const [printsReady, setPrintsReady] = createSignal(false);
@@ -20,18 +23,23 @@ export function printOnR2(set: string, number: string | number): boolean {
   return printOnR2From({ prints: printsReady(), unmirrored: unmirrored() }, set, number);
 }
 
-/**
- * Kicks off the R2 readiness probe. Called once from app startup (main.tsx)
- * so it's resolved (or at least in flight) before the first `CardImage`
- * mounts — probing lazily on first mount instead delayed first paint of card
- * art on cold loads. Safe to call more than once; only fires the network
- * request when nothing is cached yet.
- */
-export const probeR2Ready = createReadinessProbe(readiness => {
-  setR2Ready(true);
+const probeMarker = createReadinessProbe(readiness => {
+  setMarkerReady(true);
   setUnmirrored(new Set(readiness.unmirrored));
   setPrintsReady(readiness.prints);
 });
+
+/**
+ * Kicks off the R2 readiness probe and the AVIF decode check. Called once from
+ * app startup (main.tsx) so both are resolved (or at least in flight) before
+ * the first `CardImage` mounts — probing lazily on first mount instead delayed
+ * first paint of card art on cold loads. The marker request fires only when
+ * nothing is cached yet.
+ */
+export function probeR2Ready(): void {
+  probeMarker();
+  checkAvif(setAvifDecodes);
+}
 
 interface CardImageProps {
   set: string;
@@ -45,7 +53,7 @@ interface CardImageProps {
   /** Whether to lazy-load (default true). Set false for above-the-fold images. */
   lazy?: boolean;
   /**
-   * Skip the R2 WebP tier and go straight to the same-origin proxy.
+   * Skip the R2 AVIF tier and go straight to the same-origin proxy.
    *
    * The conversion pipeline only re-encodes cards it has SEEN in a recent
    * tournament, so any printing outside that set is absent from R2 and its
@@ -56,7 +64,7 @@ interface CardImageProps {
    * one card page, on a throttled connection.
    *
    * Set this where most images are expected to be outside the converted set.
-   * The proxy is same-origin and edge-cached, so the only cost is the WebP
+   * The proxy is same-origin and edge-cached, so the only cost is the AVIF
    * size saving — which is smallest at the `xs` tier these callers use.
    */
   skipR2?: boolean;
@@ -80,14 +88,28 @@ interface CardImageProps {
 /** The props that pick where art is loaded from, shared with the preloaders. */
 type SourceOptions = Pick<CardImageProps, 'skipR2' | 'hotlink'>;
 
-/** Hotlink when asked, R2 once probed unless skipped, else the proxy. */
-function artSource(r2Probed: boolean, options: SourceOptions): ArtSource {
-  return options.hotlink ? 'hotlink' : r2Probed && !options.skipR2 ? 'r2' : 'proxy';
+/** What the boot checks had answered when an image was asked for. */
+interface Checks {
+  marker: boolean;
+  avif: boolean | undefined;
+}
+
+const checks = (): Checks => ({ marker: markerReady(), avif: avifDecodes() });
+
+/**
+ * Hotlink when asked, R2 once both checks pass unless skipped, else the proxy. Fan translations of
+ * Japanese-only cards exist only on R2, outside the marker's pipeline, so decoding alone gates them.
+ */
+function artSource(set: string, checked: Checks, options: SourceOptions): ArtSource {
+  if (isJapanOnlySet(set)) {
+    return checked.avif ? 'r2' : 'proxy';
+  }
+  return options.hotlink ? 'hotlink' : checked.marker && checked.avif && !options.skipR2 ? 'r2' : 'proxy';
 }
 
 /**
  * Renders a Pokémon TCG card image. Source preference, most to least:
- *   1. Our R2 WebP bucket (when the conversion pipeline has run) — our domain,
+ *   1. Our R2 AVIF bucket (when the conversion pipeline has run) — our domain,
  *      ~25% of the PNG weight.
  *   2. The same-origin `/thumbnails/{size}/{set}/{number}` Pages Function, which
  *      proxies the LimitlessTCG CDN server-side.
@@ -126,8 +148,13 @@ export function preloadCardImage(
   options: SourceOptions = {}
 ): Promise<void> {
   // Must mirror CardImage's source choice, or the preload warms a URL the
-  // render never requests and the "cache hit" is a second round trip.
-  const url = buildAttempts(set, number, size, artSource(r2Ready(), options))[0];
+  // render never requests and the "cache hit" is a second round trip. Before
+  // the decode check answers, the render may still pick either, so warm nothing.
+  const checked = checks();
+  if (checked.avif === undefined) {
+    return Promise.resolve();
+  }
+  const url = buildAttempts(set, number, size, artSource(set, checked, options))[0];
   return url ? preloadImage(url) : Promise.resolve();
 }
 
@@ -145,13 +172,13 @@ export function CardImage(props: CardImageProps) {
 
   // Read again only when the image asked for changes (a new card, or the previewed printing), so a
   // marker that answers after mount reaches the next request without re-sourcing loaded art.
-  const r2Probed = createMemo(
+  const checked = createMemo(
     on(
       () => [props.set, props.number],
-      () => untrack(r2Ready)
+      () => untrack(checks)
     )
   );
-  const source = createMemo(() => artSource(r2Probed(), props));
+  const source = createMemo(() => artSource(props.set, checked(), props));
   const attempts = createMemo(() => buildAttempts(props.set, props.number, props.size ?? 'sm', source()));
   const [attemptIndex, setAttemptIndex] = createSignal(0);
   const [errored, setErrored] = createSignal(false);

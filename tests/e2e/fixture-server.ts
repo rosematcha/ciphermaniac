@@ -17,26 +17,26 @@ import { fixtureLegacyPath } from './release-fixture';
 
 const FIXTURE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../fixtures/e2e');
 
-const CARD_IMAGE_PATH = /^\/card-images\/[^/]+\/[^/]+_(XS|SM|LG)\.webp$/;
+const CARD_IMAGE_PATH = /^\/card-images\/[^/]+\/[^/]+_(XS|SM|LG)\.avif$/;
 
 /**
  * Answer R2's card-image prefix from one sample per tier, so a run takes the
- * production WebP path instead of falling back to the /thumbnails proxy.
+ * production AVIF path instead of falling back to the /thumbnails proxy.
  * @returns True when the request was a card-image request
  */
 function serveCardImage(path: string, dir: string, res: ServerResponse, headers: Record<string, string>): boolean {
   if (path === '/card-images/_ready') {
-    res.writeHead(200, headers);
-    res.end('ok');
+    res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
+    res.end('{"avif":true}');
     return true;
   }
   const tier = CARD_IMAGE_PATH.exec(path)?.[1];
   if (!tier) {
     return false;
   }
-  readFile(join(dir, `${tier}.webp`)).then(
+  readFile(join(dir, `${tier}.avif`)).then(
     body => {
-      res.writeHead(200, { ...headers, 'Content-Type': 'image/webp' });
+      res.writeHead(200, { ...headers, 'Content-Type': 'image/avif' });
       res.end(body);
     },
     () => {
@@ -58,7 +58,7 @@ export interface FixtureServer {
  * Start the fixture server.
  * @param port - Port to bind; 0 picks an ephemeral one
  * @param root - Fixture directory; defaults to tests/fixtures/e2e
- * @param cardImages - Directory of XS/SM/LG.webp samples; omitted, card images 404 like an unready bucket
+ * @param cardImages - Directory of XS/SM/LG.avif samples; omitted, card images 404 like an unready bucket
  * @returns The running server, its origin, and the request log
  */
 export async function startFixtureServer(

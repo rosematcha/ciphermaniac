@@ -16,10 +16,10 @@ import { buildAttempts, buildSrcset } from '../../src/components/cardImage/sourc
 const R2 = 'r2.ciphermaniac.com/card-images';
 const PROXY = '/thumbnails';
 
-test('with R2 available the first attempt is the WebP tier', () => {
+test('with R2 available the first attempt is the AVIF tier', () => {
   const attempts: string[] = buildAttempts('SVI', '181', 'lg', 'r2');
   assert.ok(attempts[0].includes(R2), attempts[0]);
-  assert.ok(attempts[0].endsWith('_LG.webp'));
+  assert.ok(attempts[0].endsWith('_LG.avif'));
 });
 
 test('skipR2 removes the R2 attempt entirely and preserves the size fallback chain and its order', () => {
@@ -77,7 +77,7 @@ test('a vintage set prefers its R2 mirror and keeps pokemontcg.io behind it', ()
   // The mirror re-encodes pokemontcg.io scans into the Limitless tiers, so R2
   // serves vintage art under the same key scheme as every other set.
   const attempts = buildAttempts('P4', '10', 'lg', 'r2');
-  assert.equal(attempts[0], `https://${R2}/P4/P4_010_R_EN_LG.webp`);
+  assert.equal(attempts[0], `https://${R2}/P4/P4_010_R_EN_LG.avif`);
   assert.deepEqual(attempts.slice(1), buildAttempts('P4', '10', 'lg', 'proxy'));
   assert.equal(
     attempts.some(u => u.startsWith(`${PROXY}/lg/`)),
@@ -86,7 +86,7 @@ test('a vintage set prefers its R2 mirror and keeps pokemontcg.io behind it', ()
   );
   assert.equal(
     buildSrcset('P4', '10', 'sm', 'r2'),
-    `https://${R2}/P4/P4_010_R_EN_XS.webp 136w, https://${R2}/P4/P4_010_R_EN_SM.webp 274w`
+    `https://${R2}/P4/P4_010_R_EN_XS.avif 136w, https://${R2}/P4/P4_010_R_EN_SM.avif 274w`
   );
 });
 
@@ -162,25 +162,32 @@ test('every fallback URL is unique, preserves tier order, and ends at xs', () =>
 });
 
 test('a Japanese-only print starts at our copy of its fan image, then the Japanese scan', () => {
-  for (const source of ['r2', 'proxy', 'hotlink'] as const) {
-    assert.deepEqual(buildAttempts('JP-M6', '62', 'lg', source), [
-      'https://r2.ciphermaniac.com/jp-card-images/M6/M6_062_LG.webp',
-      `${PROXY}/lg/JP-M6/062`,
-      `${PROXY}/sm/JP-M6/062`,
-      `${PROXY}/xs/JP-M6/062`
-    ]);
-  }
+  assert.deepEqual(buildAttempts('JP-M6', '62', 'lg', 'r2'), [
+    'https://r2.ciphermaniac.com/jp-card-images/M6/M6_062_LG.avif',
+    `${PROXY}/lg/JP-M6/062`,
+    `${PROXY}/sm/JP-M6/062`,
+    `${PROXY}/xs/JP-M6/062`
+  ]);
   // Our codes are uppercase, whatever the case the card arrived in.
   assert.equal(
     buildAttempts('jp-m6a', '15', 'xs', 'r2')[0],
-    'https://r2.ciphermaniac.com/jp-card-images/M6A/M6A_015_XS.webp'
+    'https://r2.ciphermaniac.com/jp-card-images/M6A/M6A_015_XS.avif'
   );
+});
+
+test('a Japanese-only print on a browser without AVIF goes straight to the Japanese scan', () => {
+  assert.deepEqual(buildAttempts('JP-M6', '62', 'lg', 'proxy'), [
+    `${PROXY}/lg/JP-M6/062`,
+    `${PROXY}/sm/JP-M6/062`,
+    `${PROXY}/xs/JP-M6/062`
+  ]);
+  assert.equal(buildSrcset('JP-M6', '62', 'sm', 'proxy'), `${PROXY}/xs/JP-M6/062 136w, ${PROXY}/sm/JP-M6/062 274w`);
 });
 
 test('a Japanese-only print offers its fan image tiers as the srcset', () => {
   assert.equal(
-    buildSrcset('JP-M6', '62', 'sm', 'proxy'),
-    'https://r2.ciphermaniac.com/jp-card-images/M6/M6_062_XS.webp 136w, ' +
-      'https://r2.ciphermaniac.com/jp-card-images/M6/M6_062_SM.webp 274w'
+    buildSrcset('JP-M6', '62', 'sm', 'r2'),
+    'https://r2.ciphermaniac.com/jp-card-images/M6/M6_062_XS.avif 136w, ' +
+      'https://r2.ciphermaniac.com/jp-card-images/M6/M6_062_SM.avif 274w'
   );
 });

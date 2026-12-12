@@ -1,9 +1,9 @@
 /**
- * Card-image WebP pipeline (mobile plan P1.1).
+ * Card-image AVIF pipeline (mobile plan P1.1).
  *
- * Converts card art from the limitless CDN's PNGs (~17/52/118KB per
- * XS/SM/LG tier) into WebP (~4/12/25KB) hosted in our own R2 bucket, cutting
- * the dominant mobile payload by ~75%. Vintage sets the CDN lacks (see
+ * Converts card art from the limitless CDN's PNGs (~18/56/133KB per
+ * XS/SM/LG tier) into AVIF (~5/16/35KB) hosted in our own R2 bucket, cutting
+ * the dominant mobile payload by ~70%. Vintage sets the CDN lacks (see
  * src/utils/ptcgio.ts) come from pokemontcg.io's single hi-res scan instead,
  * resized to the same three tier widths, so every set lands under one key
  * scheme. Idempotent and incremental: cards already in R2 are skipped, so run
@@ -13,7 +13,7 @@
  * (live tournaments from R2, the online meta, every published format, local
  * Snapshots) and archetype thumbnails.
  *
- * Upload target: card-images/{SET}/{SET}_{NUM}_R_EN_{TIER}.webp
+ * Upload target: card-images/{SET}/{SET}_{NUM}_R_EN_{TIER}.avif
  * plus a `card-images/_ready` marker written after the first successful run —
  * CardImage.tsx only starts preferring R2 once that marker exists, so the
  * site never 404-storms against an empty bucket.
@@ -29,8 +29,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
-import sharp from 'sharp';
 import { isMissingObject } from './cdnObject';
+import { encodeCardArt } from '../.github/scripts/lib/cardArt';
 import { loadEventSources, productionScopeRoot } from '../.github/scripts/lib/build/productionRelease';
 import { releaseFormatRoots } from '../.github/scripts/lib/build/formatReports';
 import {
@@ -38,6 +38,7 @@ import {
   mirrorable,
   PRINTS_KEY,
   readyMarker,
+  staleCardImages,
   stripInventory,
   SYNONYMS_KEY,
   type Tier,
@@ -45,7 +46,7 @@ import {
   unconvertedPrints
 } from './cardImageSource';
 // The browser builds image URLs with the same normalization, so every key written is one it asks for.
-import { imageKey, paddedNumber } from '../src/components/cardImage/sources';
+import { cardImageKey, imageKey, paddedNumber } from '../src/components/cardImage/sources';
 import { createR2Client, putJsonIfChanged, readJson, runR2Batch, withR2Retry } from '../.github/scripts/lib/r2.mjs';
 import { deleteR2Keys, listR2Keys } from '../.github/scripts/lib/r2Inventory.mjs';
 import { withinPruneCeiling } from '../.github/scripts/lib/build/pruneCeiling';
@@ -55,8 +56,6 @@ const STATIC_BASE = join(ROOT, 'static');
 const R2_BASE = 'https://r2.ciphermaniac.com';
 
 const TIERS: readonly Tier[] = ['XS', 'SM', 'LG'];
-// q=80 is visually transparent for card art at these display sizes.
-const WEBP_QUALITY = 80;
 const CONCURRENCY = 8;
 
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -113,7 +112,7 @@ function collectFromItems(items: unknown, out: Map<string, CardRef>): void {
 let printsRead: Array<{ set: string; number: string }> | null = null;
 
 /**
- * Every printing the card page's printings strip can show, so the strip can load our WebP rather
+ * Every printing the card page's printings strip can show, so the strip can load our AVIF rather
  * than call the thumbnail Function. Read from staging, which is what the next release captures.
  */
 function collectFromPrints(payload: unknown, graph: unknown, out: Map<string, CardRef>): void {
@@ -240,7 +239,7 @@ async function discoverCards(): Promise<CardRef[]> {
   return [...cards.values()];
 }
 
-const stats = { uploaded: 0, skipped: 0, missingSource: 0, failed: 0, pngBytes: 0, webpBytes: 0 };
+const stats = { uploaded: 0, skipped: 0, missingSource: 0, failed: 0, pngBytes: 0, avifBytes: 0 };
 // Cards with a tier no source has, so the ready marker can say which ones R2 lacks.
 const unmirrored = new Set<string>();
 
@@ -290,16 +289,10 @@ async function fetchFirstSource(urls: readonly string[]): Promise<SourceFetch> {
   return { kind: 'missing' };
 }
 
-function encodeWebp(png: ArrayBuffer, width: number | null): Promise<Buffer> {
-  const image = sharp(Buffer.from(png));
-  const sized = width === null ? image : image.resize({ width, withoutEnlargement: true });
-  return sized.webp({ quality: WEBP_QUALITY }).toBuffer();
-}
-
 async function convertCard(ref: CardRef, tier: Tier, existing: Set<string>): Promise<void> {
   const setU = ref.set.toUpperCase();
   const num = paddedNumber(ref.number);
-  const key = `card-images/${setU}/${setU}_${num}_R_EN_${tier}.webp`;
+  const key = cardImageKey(setU, num, tier);
   if (existing.has(key)) {
     stats.skipped++;
     return;
@@ -318,17 +311,17 @@ async function convertCard(ref: CardRef, tier: Tier, existing: Set<string>): Pro
   }
   const png: ArrayBuffer = source.buffer;
   try {
-    const webp = await encodeWebp(png, width);
+    const avif = await encodeCardArt(png, width);
     stats.pngBytes += png.byteLength;
-    stats.webpBytes += webp.byteLength;
+    stats.avifBytes += avif.byteLength;
     if (!DRY_RUN && s3Client && r2Bucket) {
       await withR2Retry(() =>
         s3Client!.send(
           new PutObjectCommand({
             Bucket: r2Bucket!,
             Key: key,
-            Body: webp,
-            ContentType: 'image/webp',
+            Body: avif,
+            ContentType: 'image/avif',
             // Card art for a given set/number/tier never changes.
             CacheControl: 'public, max-age=31536000, immutable'
           })
@@ -369,7 +362,7 @@ function expectedImageKeys(cards: CardRef[]): Set<string> {
     ...cards.flatMap(ref => {
       const set = ref.set.toUpperCase();
       const number = paddedNumber(ref.number);
-      return TIERS.map(tier => `card-images/${set}/${set}_${number}_R_EN_${tier}.webp`);
+      return TIERS.map(tier => cardImageKey(set, number, tier));
     })
   ]);
 }
@@ -379,13 +372,9 @@ async function pruneCardImages(cards: CardRef[], existing: Set<string>): Promise
   if (DRY_RUN || !s3Client || !r2Bucket || !mayPrune(stats.failed, printsRead)) {
     return;
   }
-  const expected = expectedImageKeys(cards);
-  const listed = [...existing];
-  const stale = listed.filter(key => !expected.has(key));
-  if (!withinPruneCeiling(listed.length, stale.length)) {
-    console.log(
-      `::warning::Kept ${stale.length} of ${listed.length} card images: too many to be drift, check discovery.`
-    );
+  const { prunable, stale } = staleCardImages(existing, expectedImageKeys(cards));
+  if (!withinPruneCeiling(prunable, stale.length)) {
+    console.log(`::warning::Kept ${stale.length} of ${prunable} card images: too many to be drift, check discovery.`);
     return;
   }
   await deleteR2Keys(s3Client, r2Bucket, stale);
@@ -397,8 +386,8 @@ function logSummary(): void {
   console.log(
     `\nDone. uploaded=${stats.uploaded} skipped(existing)=${stats.skipped} ` +
       `missing-source=${stats.missingSource} failed=${stats.failed}\n` +
-      `PNG ${mb(stats.pngBytes)}MB -> WebP ${mb(stats.webpBytes)}MB ` +
-      `(${stats.pngBytes > 0 ? Math.round(100 - (stats.webpBytes / stats.pngBytes) * 100) : 0}% smaller)`
+      `PNG ${mb(stats.pngBytes)}MB -> AVIF ${mb(stats.avifBytes)}MB ` +
+      `(${stats.pngBytes > 0 ? Math.round(100 - (stats.avifBytes / stats.pngBytes) * 100) : 0}% smaller)`
   );
 }
 
@@ -413,7 +402,7 @@ async function writeReadyMarker(cards: CardRef[]): Promise<void> {
     value: readyMarker(cards.length, printsRead, unmirrored),
     cacheControl: 'public, max-age=86400'
   });
-  console.log(`${changed ? 'Wrote' : 'Kept'} card-images/_ready marker — CardImage will prefer R2 WebP.`);
+  console.log(`${changed ? 'Wrote' : 'Kept'} card-images/_ready marker — CardImage will prefer R2 AVIF.`);
 }
 
 function exitOnFailure(): void {

@@ -104,8 +104,10 @@ export function stripInventory(
 }
 
 /**
- * What `card-images/_ready` says: how many cards were mirrored, whether every printing is (only when
- * the printings list was read), and which cards no source had, so a page skips R2 for those.
+ * What `card-images/_ready` says: that the art is AVIF, how many cards were mirrored, whether every
+ * printing is (only when the printings list was read), and which cards no source had, so a page
+ * skips R2 for those. Browsers trust only a marker that says AVIF, so one a WebP run wrote never
+ * sends them to art that is not there yet.
  * @param cards - Cards discovered
  * @param prints - The printings list as {@link printRefs} read it, or null when it could not be
  * @param unmirrored - `SET_NUM` image keys of cards with a tier no source had
@@ -114,8 +116,23 @@ export function readyMarker(
   cards: number,
   prints: readonly unknown[] | null,
   unmirrored: Iterable<string>
-): { cards: number; prints: boolean; unmirrored: string[] } {
-  return { cards, prints: prints !== null, unmirrored: [...unmirrored].sort() };
+): { avif: true; cards: number; prints: boolean; unmirrored: string[] } {
+  return { avif: true, cards, prints: prints !== null, unmirrored: [...unmirrored].sort() };
+}
+
+/**
+ * The card images a run may delete, and how many it weighs them against. The WebP copies written
+ * before AVIF are neither: they stay for clients cached from then, and as half the bucket they
+ * would read as drift and stop every prune.
+ * @param listed - Keys under `card-images/`
+ * @param expected - Keys this run's cards need
+ */
+export function staleCardImages(
+  listed: Iterable<string>,
+  expected: ReadonlySet<string>
+): { prunable: number; stale: string[] } {
+  const prunable = [...listed].filter(key => !key.endsWith('.webp'));
+  return { prunable: prunable.length, stale: prunable.filter(key => !expected.has(key)) };
 }
 
 /**

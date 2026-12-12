@@ -49,7 +49,7 @@ export type JpImageTier = 'XS' | 'SM' | 'LG';
 
 /**
  * R2 key of our copy of a card's fan-translated image (from
- * pokemonproxies.com), one WebP per tier: `jp-card-images/M6/M6_062_SM.webp`.
+ * pokemonproxies.com), one AVIF per tier: `jp-card-images/M6/M6_062_SM.avif`.
  * Outside `card-images/`, whose pipeline prunes anything it did not convert.
  * @param jpSet - Japanese set code, without the `JP-` prefix
  * @param number - Collector number, padded or not
@@ -58,7 +58,7 @@ export type JpImageTier = 'XS' | 'SM' | 'LG';
 export function jpCardImageKey(jpSet: string, number: string, tier: JpImageTier): string {
   const set = jpSet.toUpperCase();
   const digits = number.replace(/^0+(?=\d)/, '');
-  return `jp-card-images/${set}/${set}_${digits.padStart(3, '0')}_${tier}.webp`;
+  return `jp-card-images/${set}/${set}_${digits.padStart(3, '0')}_${tier}.avif`;
 }
 
 /** Whether any of the cards is a Japanese-only print. */

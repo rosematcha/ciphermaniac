@@ -14,11 +14,18 @@ import {
   printRefs,
   PRINTS_KEY,
   readyMarker,
+  staleCardImages,
   stripInventory,
   tierSource,
   unconvertedPrints
 } from '../../scripts/cardImageSource.ts';
-import { buildAttempts, imageKey, paddedNumber, printOnR2From } from '../../src/components/cardImage/sources.ts';
+import {
+  buildAttempts,
+  cardImageKey,
+  imageKey,
+  paddedNumber,
+  printOnR2From
+} from '../../src/components/cardImage/sources.ts';
 
 test('a set on the Limitless CDN mirrors its pre-sized tier as is', () => {
   assert.deepEqual(tierSource('SVI', '181', 'SM'), {
@@ -57,7 +64,7 @@ test('the mirror converts gallery and suffixed printings under the keys the brow
     ['SUM', 'P', 'SUM_P']
   ]) {
     assert.ok(mirrorable(set, number), `${set} ${number}`);
-    const key = `card-images/${set}/${set}_${paddedNumber(number)}_R_EN_XS.webp`;
+    const key = cardImageKey(set, paddedNumber(number), 'XS');
     assert.ok(key.includes(expected), key);
     assert.ok(buildAttempts(set, number, 'xs', 'r2')[0].endsWith(key), buildAttempts(set, number, 'xs', 'r2')[0]);
   }
@@ -67,12 +74,13 @@ test('the mirror converts gallery and suffixed printings under the keys the brow
 test('the ready marker claims every printing only when the staged printings list was read', () => {
   assert.equal(PRINTS_KEY, 'assets/card-prints.json', 'staging, which the next release captures');
   assert.deepEqual(readyMarker(5, null, ['B_002', 'A_001']), {
+    avif: true,
     cards: 5,
     prints: false,
     unmirrored: ['A_001', 'B_002']
   });
   const prints = printRefs({ prints: { 'Iono::PAL::185': 0.25 } });
-  assert.deepEqual(readyMarker(5, prints, []), { cards: 5, prints: true, unmirrored: [] });
+  assert.deepEqual(readyMarker(5, prints, []), { avif: true, cards: 5, prints: true, unmirrored: [] });
   assert.equal(readyMarker(5, printRefs({ prints: [] }), []).prints, false);
 });
 
@@ -119,4 +127,16 @@ test('coverage needs both inventories, so an unreadable graph cannot get graph-o
   assert.equal(stripInventory(undefined, graph).covered, null);
   assert.equal(mayPrune(0, stripInventory(prints, undefined).covered), false);
   assert.deepEqual(stripInventory(prints, undefined).strip, [{ set: 'SVI', number: '001' }]);
+});
+
+test('a prune weighs and deletes only AVIF art, leaving the WebP copies for older clients', () => {
+  const expected = new Set(['card-images/_ready', 'card-images/A/A_001_R_EN_XS.avif']);
+  const listed = [
+    'card-images/_ready',
+    'card-images/A/A_001_R_EN_XS.avif',
+    'card-images/A/A_001_R_EN_XS.webp',
+    'card-images/B/B_002_R_EN_XS.webp',
+    'card-images/C/C_003_R_EN_XS.avif'
+  ];
+  assert.deepEqual(staleCardImages(listed, expected), { prunable: 3, stale: ['card-images/C/C_003_R_EN_XS.avif'] });
 });

@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 for (const exhausted of [false, true]) {
   test(`card hero ${exhausted ? 'exhausts each fallback once' : 'decodes the first successful fallback'} @mobile`, async ({
     page
   }) => {
-    await page.addInitScript(() => sessionStorage.setItem('cm:r2CardImages', '0'));
+    await page.addInitScript(() => sessionStorage.setItem('cm:r2CardImagesAvif', '0'));
     const attempts: string[] = [];
     await page.route('**/*', route => {
       const request = route.request();
@@ -50,7 +51,7 @@ test('a printing picked after a late ready marker loads its mirrored art', async
   await page.route('**/card-images/_ready', async route => {
     await markerHeld;
     await route.fulfill({
-      json: { cards: 1, prints: true, unmirrored: [] },
+      json: { avif: true, cards: 1, prints: true, unmirrored: [] },
       headers: { 'access-control-allow-origin': '*' }
     });
   });
@@ -67,12 +68,81 @@ test('a printing picked after a late ready marker loads its mirrored art', async
   const frames = page.locator('.ps-frame');
   await expect(frames.nth(1)).toBeVisible();
   releaseMarker();
-  await page.waitForFunction(() => sessionStorage.getItem('cm:r2CardImages')?.startsWith('{'));
+  await page.waitForFunction(() => sessionStorage.getItem('cm:r2CardImagesAvif')?.startsWith('{'));
   await frames.nth(1).click();
   const label = (await frames.nth(1).getAttribute('title')) ?? '';
   const [set, number] = label.split(' · ')[0].split(' ');
   await expect(page.locator('.card-image-real img')).toHaveAttribute(
     'src',
-    new RegExp(`/card-images/${set}/${set}_0*${number}_R_EN_(LG|SM|XS)\\.webp`, 'i')
+    new RegExp(`/card-images/${set}/${set}_0*${number}_R_EN_(LG|SM|XS)\\.avif`, 'i')
   );
+});
+
+test('a browser that cannot decode AVIF keeps card art on the PNG proxy @mobile', async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDisabledImageTypes', { imageTypes: ['avif'] });
+  // The marker is known before the first card mounts, so only the decode check holds art back.
+  await page.addInitScript(() =>
+    sessionStorage.setItem('cm:r2CardImagesAvif', '{"avif":true,"prints":true,"unmirrored":[]}')
+  );
+  const r2: string[] = [];
+  await page.route('**/*', route => {
+    if (route.request().resourceType() !== 'image') {
+      return route.fallback();
+    }
+    if (route.request().url().includes('/card-images/')) {
+      r2.push(route.request().url());
+    }
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="274" height="381"/>'
+    });
+  });
+  await page.goto('/cards/MEG/114');
+  const image = page.locator('.card-image-real img');
+  await expect(image).toHaveAttribute('data-loaded', '');
+  await expect(image).toHaveAttribute('src', '/thumbnails/lg/MEG/114');
+  const frames = page.locator('.ps-frame');
+  await frames.nth(1).click();
+  await expect(image).toHaveAttribute('src', /^\/thumbnails\/lg\//);
+  await expect(image).not.toHaveAttribute('src', '/thumbnails/lg/MEG/114');
+  expect(r2).toEqual([]);
+});
+
+test('a hover before the AVIF check answers warms nothing the preview will not use', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('cm:r2CardImagesAvif', '{"avif":true,"prints":true,"unmirrored":[]}');
+    // Hold the boot decode check until the hover's preload has had its chance to start.
+    const { decode } = HTMLImageElement.prototype;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    Object.assign(window, { releaseAvif: release });
+    HTMLImageElement.prototype.decode = function () {
+      return this.src.startsWith('data:image/avif') ? held.then(() => decode.call(this)) : decode.call(this);
+    };
+  });
+  const art: string[] = [];
+  page.on('request', request => {
+    if (request.resourceType() === 'image') {
+      art.push(new URL(request.url()).pathname);
+    }
+  });
+  const avif = readFileSync('tests/fixtures/lighthouse/card-images/XS.avif');
+  const png = readFileSync('static/img/substitute.png');
+  await page.route('**/card-images/**/*.avif', route => route.fulfill({ body: avif, contentType: 'image/avif' }));
+  await page.route('**/thumbnails/**', route => route.fulfill({ body: png, contentType: 'image/png' }));
+  await page.goto('/cards');
+  await page.getByRole('radio', { name: 'List' }).click();
+  const anchor = page.locator('.card-hover-anchor').first();
+  // The preload starts on mouseenter; the preview mounts after the dwell, once the check has answered.
+  await anchor.hover();
+  await page.evaluate(() => (window as unknown as { releaseAvif: () => void }).releaseAvif());
+  const img = page.locator('.card-hover-preview img');
+  await expect(img).toHaveAttribute('src', /_R_EN_XS\.avif$/);
+  const [, set, number] =
+    /\/card-images\/([^/]+)\/[^_]+_([^_]+)_R_EN_XS\.avif$/.exec((await img.getAttribute('src')) ?? '') ?? [];
+  expect(set).toBeTruthy();
+  expect(art).not.toContain(`/thumbnails/xs/${set}/${number}`);
 });

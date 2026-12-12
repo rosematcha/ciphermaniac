@@ -12,9 +12,9 @@
  * collector number. A prefix with no row there is matched from the City League
  * print map instead (see {@link inferPrefixSets}).
  */
-import sharp from 'sharp';
 import PROXY_SETS from '../../data/jp-proxy-sets.json';
 import { jpCardImageKey, type JpImageTier } from '../../../../shared/data/japanOnlyCards';
+import { encodeCardArt } from '../cardArt';
 import { PRINT_MAP_KEY, PROXY_MANIFEST_KEY } from './keys';
 import type { CityLeagueStore, JpPrintMap } from './types';
 
@@ -22,7 +22,6 @@ export const PROXY_ORIGIN = 'https://www.pokemonproxies.com';
 
 /** Widths of the tiers CardImage requests, as for the English art. */
 const TIER_WIDTHS: Record<JpImageTier, number> = { XS: 136, SM: 274, LG: 460 };
-const WEBP_QUALITY = 80;
 
 export interface ProxyAsset {
   /** Site folder, e.g. `Delta_Reign`. */
@@ -161,9 +160,13 @@ interface ProxyManifestEntry {
   mirroredAt: string;
 }
 
-/** What has been mirrored, keyed `{SET}/{NNN}`, so a re-exported image (new hash) is mirrored again. */
+/**
+ * What has been mirrored, keyed `{SET}/{NNN}`, so a re-exported image (new hash) is mirrored again.
+ * Version 2 is the AVIF mirror; a version 1 manifest listed WebP copies, so every image is mirrored
+ * again once.
+ */
 interface ProxyManifest {
-  schemaVersion: 1;
+  schemaVersion: 2;
   updatedAt: string;
   images: Record<string, ProxyManifestEntry>;
 }
@@ -174,15 +177,12 @@ export interface ProxyImageStore extends Pick<CityLeagueStore, 'read' | 'write'>
 
 export type EncodeTiers = (png: Uint8Array) => Promise<Record<JpImageTier, Uint8Array>>;
 
-/** The PNG as one WebP per tier, never enlarged. */
+/** The PNG as one AVIF per tier, never enlarged, encoded like the English art. */
 export const encodeTiers: EncodeTiers = async png => {
   const entries = await Promise.all(
     (Object.keys(TIER_WIDTHS) as JpImageTier[]).map(async tier => {
-      const webp = await sharp(png)
-        .resize({ width: TIER_WIDTHS[tier], withoutEnlargement: true })
-        .webp({ quality: WEBP_QUALITY })
-        .toBuffer();
-      return [tier, new Uint8Array(webp)] as const;
+      const avif = await encodeCardArt(png, TIER_WIDTHS[tier]);
+      return [tier, new Uint8Array(avif)] as const;
     })
   );
   return Object.fromEntries(entries) as Record<JpImageTier, Uint8Array>;
@@ -193,7 +193,7 @@ export interface MirrorProxyImagesOptions {
   fetchText(url: string): Promise<string>;
   fetchBytes(url: string): Promise<Uint8Array>;
   now: Date;
-  /** Test seam for the WebP encode. */
+  /** Test seam for the AVIF encode. */
   encode?: EncodeTiers;
   prefixes?: Record<string, string | null>;
 }
@@ -202,13 +202,13 @@ async function mirrorOne(entry: ProxyAsset & { set: string }, options: MirrorPro
   const png = await options.fetchBytes(`${PROXY_ORIGIN}${entry.asset}`);
   const tiers = await (options.encode ?? encodeTiers)(png);
   for (const tier of Object.keys(tiers) as JpImageTier[]) {
-    await options.store.putObject(jpCardImageKey(entry.set, entry.number, tier), tiers[tier], 'image/webp');
+    await options.store.putObject(jpCardImageKey(entry.set, entry.number, tier), tiers[tier], 'image/avif');
   }
 }
 
 async function loadManifest(store: ProxyImageStore): Promise<ProxyManifest> {
   const stored = await store.read<ProxyManifest>(PROXY_MANIFEST_KEY);
-  return stored?.schemaVersion === 1 ? stored : { schemaVersion: 1, updatedAt: '', images: {} };
+  return stored?.schemaVersion === 2 ? stored : { schemaVersion: 2, updatedAt: '', images: {} };
 }
 
 /**

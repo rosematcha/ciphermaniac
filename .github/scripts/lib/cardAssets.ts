@@ -158,6 +158,7 @@ async function images(store: Store): Promise<void> {
       'scripts/convert-card-images.ts',
       'scripts/cardImageSource.ts',
       'scripts/cdnObject.ts',
+      '.github/scripts/lib/cardArt.ts',
       'src/components/cardImage/sources.ts',
       'src/utils/ptcgio.ts',
       '.github/scripts/lib/build/formatReports.ts',
