@@ -41,8 +41,6 @@ export interface FilterSpec {
 export interface PoolList {
   list: ArchetypeList;
   counts: ReadonlyMap<string, number>;
-  /** The 60, as a string: equal for identical lists. */
-  sig: string;
 }
 
 /** Every list of the archetype, counted, and a printing to show for each card. */
@@ -93,11 +91,7 @@ export function buildPool(lists: readonly ArchetypeList[]): FilterPool {
         faces.set(key, card);
       }
     }
-    const sig = [...counts]
-      .map(([key, count]) => `${count} ${key}`)
-      .sort()
-      .join('|');
-    return { list, counts, sig };
+    return { list, counts };
   });
   return { lists: pooled, faces, labels: labelsFor(faces) };
 }
@@ -158,7 +152,7 @@ function copyTally(lists: readonly PoolList[], key: string): number[] {
 
 /** Share of the lists running the card, as a percent. */
 function runShare(lists: readonly PoolList[], key: string): number {
-  return lists.length ? (100 * lists.filter(list => list.counts.has(key)).length) / lists.length : 0;
+  return lists.length ? (100 * lists.reduce((n, list) => n + Number(list.counts.has(key)), 0)) / lists.length : 0;
 }
 
 /** Copy counts the card is really run at across these lists. */
@@ -179,8 +173,10 @@ export interface StripCard {
 export function splitters(pool: FilterPool, lists: readonly PoolList[]): (StripCard & { counts: number[] })[] {
   return [...pool.faces]
     .filter(([, card]) => !isBasicEnergy(card.name))
-    .map(([key, card]) => ({ key, card, share: runShare(lists, key), counts: runCounts(lists, key) }))
-    .filter(s => s.share > SPLIT_MIN_SHARE && s.counts.length > 1)
+    .map(([key, card]) => ({ key, card, share: runShare(lists, key) }))
+    .filter(s => s.share > SPLIT_MIN_SHARE)
+    .map(s => ({ ...s, counts: runCounts(lists, s.key) }))
+    .filter(s => s.counts.length > 1)
     .sort((a, b) => b.share - a.share);
 }
 
@@ -208,7 +204,25 @@ export interface Lift {
   outside: number;
 }
 
-const distinct = (lists: readonly PoolList[]): number => new Set(lists.map(list => list.sig)).size;
+/** The 60 as a string, equal for identical lists; built on first use, since only lift asks. */
+const sigs = new WeakMap<PoolList, string>();
+function sigOf(list: PoolList): string {
+  let sig = sigs.get(list);
+  if (sig === undefined) {
+    sig = [...list.counts]
+      .map(([key, count]) => `${count} ${key}`)
+      .sort()
+      .join('|');
+    sigs.set(list, sig);
+  }
+  return sig;
+}
+
+/** Whether the lists hold at least `n` different 60s. */
+function hasDistinct(lists: readonly PoolList[], n: number): boolean {
+  const seen = new Set<string>();
+  return lists.some(list => seen.add(sigOf(list)).size >= n);
+}
 
 function liftOf(key: string, inside: readonly PoolList[], outside: readonly PoolList[]): Omit<Lift, 'card'> | null {
   const hits = inside.filter(list => list.counts.has(key));
@@ -217,7 +231,7 @@ function liftOf(key: string, inside: readonly PoolList[], outside: readonly Pool
   }
   const a = hits.length / inside.length;
   const b = outside.filter(list => list.counts.has(key)).length / outside.length;
-  if ((a > LIFT_CERTAIN_IN && b > LIFT_CERTAIN_OUT) || a - b < LIFT_MIN_RISE || distinct(hits) < LIFT_MIN_DISTINCT) {
+  if ((a > LIFT_CERTAIN_IN && b > LIFT_CERTAIN_OUT) || a - b < LIFT_MIN_RISE || !hasDistinct(hits, LIFT_MIN_DISTINCT)) {
     return null;
   }
   return { key, inside: a, outside: b };
