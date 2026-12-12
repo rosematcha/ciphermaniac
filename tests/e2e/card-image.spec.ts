@@ -118,7 +118,17 @@ test('a hover before the AVIF check answers warms nothing the preview will not u
     const held = new Promise<void>(resolve => {
       release = resolve;
     });
-    Object.assign(window, { releaseAvif: release });
+    // Answer the check right after the hovered anchor's mouseenter handler has run, inside the
+    // 130 ms dwell. Releasing from the test instead raced the dwell on a loaded runner.
+    document.addEventListener(
+      'mouseover',
+      event => {
+        if (event.target instanceof Element && event.target.closest('.card-hover-anchor')) {
+          setTimeout(release);
+        }
+      },
+      { capture: true }
+    );
     HTMLImageElement.prototype.decode = function () {
       return this.src.startsWith('data:image/avif') ? held.then(() => decode.call(this)) : decode.call(this);
     };
@@ -138,7 +148,6 @@ test('a hover before the AVIF check answers warms nothing the preview will not u
   const anchor = page.locator('.card-hover-anchor').first();
   // The preload starts on mouseenter; the preview mounts after the dwell, once the check has answered.
   await anchor.hover();
-  await page.evaluate(() => (window as unknown as { releaseAvif: () => void }).releaseAvif());
   const img = page.locator('.card-hover-preview img');
   await expect(img).toHaveAttribute('src', /_R_EN_XS\.avif$/);
   const [, set, number] =
