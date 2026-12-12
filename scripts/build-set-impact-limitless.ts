@@ -47,6 +47,7 @@ import {
   PROMO_WINDOWS,
   toImpactDecks
 } from '../shared/setImpact/limitless';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = join(ROOT, '.cache', 'limitless-day2');
@@ -60,12 +61,6 @@ const MIN_LEGAL_SHARE = 0.95;
 /** The first set our catalog dates; older sets take Limitless's release dates. */
 const CATALOG_DATES_FROM = '2020-02-07';
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 ciphermaniac-set-impact (one-off)' };
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => {
-    setTimeout(resolve, ms);
-  });
-}
 
 async function fetchText(url: string): Promise<string | null> {
   for (let attempt = 0; attempt < 3; attempt++) {

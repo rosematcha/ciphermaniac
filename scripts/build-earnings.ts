@@ -36,6 +36,7 @@ import type {
   EarningsPlayer
 } from '../shared/earningsTypes';
 import { payoutFor, seasonList, TIER_OF_TYPE, totalsFor } from '../shared/earningsPayouts';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE_DIR = join(ROOT, '.cache', 'limitless');
@@ -49,12 +50,6 @@ const USER_AGENT = 'ciphermaniac-earnings/1.0 (+https://ciphermaniac.com)';
 const RATE_LIMIT_MS = 250;
 
 const PAYOUT_SOURCE = 'https://championships.pokemon.com/en-us/about/pokemon-regional-and-special-championships';
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => {
-    setTimeout(resolve, ms);
-  });
-}
 
 /* ---------------- tournament tiers ---------------- */
 

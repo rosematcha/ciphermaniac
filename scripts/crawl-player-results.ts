@@ -34,6 +34,7 @@ import process from 'node:process';
 import * as cheerio from 'cheerio';
 import type { CrawledPlayer, CrawledResult } from '../shared/earningsTypes';
 import { parseCash, parseCrawledIds, parsePlace, parseSeasonKey, parseTournamentRef } from '../shared/earningsParse';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE_DIR = join(ROOT, '.cache', 'limitless');
@@ -62,12 +63,6 @@ const MAX_ATTEMPTS = 6;
 const MAX_PLAYER_ID = Number(process.env.MAX_PLAYER_ID ?? 15200);
 if (!Number.isInteger(MAX_PLAYER_ID) || MAX_PLAYER_ID < 1) {
   throw new Error(`MAX_PLAYER_ID must be a positive integer, got ${JSON.stringify(process.env.MAX_PLAYER_ID)}`);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => {
-    setTimeout(resolve, ms);
-  });
 }
 
 /** Fetch HTML, retrying transient failures. Returns null on a 404 (dead id). */

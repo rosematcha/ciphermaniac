@@ -8,6 +8,7 @@
 import { promises as fs } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join } from 'path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -648,17 +649,6 @@ export function parseCardPage(html) {
     ...(attackDetails.length ? { attackDetails } : {}),
     ...(Object.keys(legality).length ? { legality } : {})
   };
-}
-
-/**
- * Sleep for a given number of milliseconds
- * @param {number} ms
- * @returns {Promise<void>}
- */
-function sleep(ms) {
-  return new Promise(resolve => {
-    setTimeout(resolve, ms);
-  });
 }
 
 /**
