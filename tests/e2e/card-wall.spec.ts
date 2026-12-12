@@ -164,7 +164,8 @@ test('images arriving while paused trigger one redraw @mobile', async ({ page })
     });
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/tools/card-wall');
+  // Held art can start before the load event, which would then never fire.
+  await page.goto('/tools/card-wall', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.cw-canvas')).toBeVisible();
   expect(await step(page)).toBe(0);
   const unloaded = await pixels(page);
