@@ -48,8 +48,12 @@
       if (!(el instanceof HTMLScriptElement) || el.type !== 'module') { return; }
       if (sessionStorage.getItem('cm-shell-recovered')) { return; }
       sessionStorage.setItem('cm-shell-recovered', '1');
-      caches?.delete?.('cm-shell-v3');
-      location.reload();
+      // Every shell generation, so a service-worker VERSION bump can't strand it.
+      Promise.resolve()
+        .then(() => window.caches?.keys())
+        .then(keys => Promise.all((keys || []).filter(key => key.startsWith('cm-shell-')).map(key => caches.delete(key))))
+        .catch(() => {})
+        .then(() => location.reload());
     }, true);
   </script>
   <script type="module" src="/src/main.tsx"></script>

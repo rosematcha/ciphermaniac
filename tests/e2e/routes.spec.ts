@@ -11,6 +11,7 @@
  * unit tests, where it is cheaper and more precise.
  */
 
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Route, test } from '@playwright/test';
 
@@ -1342,6 +1343,48 @@ test('a lazy route whose chunk a deploy removed recovers with one reload', async
   await expect(page.locator('.sg-controls, .tool-notice')).toBeVisible({ timeout: 15_000 });
   expect(poisoned, 'the stale-chunk response should have been served once').toBe(true);
   expect(errors, 'the preload failure should be handled, not thrown').toEqual([]);
+});
+
+test('an entry bundle that fails to load clears the current shell cache before its one reload', async ({ page }) => {
+  const version = /const VERSION = '([^']+)'/.exec(readFileSync('static/sw.js', 'utf8'))?.[1];
+  const shell = `cm-shell-${version}`;
+  await page.goto('/about', { waitUntil: 'load' });
+  await page.evaluate(name => caches.open(name), shell);
+  let poisoned = false;
+  await page.route('**/assets/index-*.js', async route => {
+    if (poisoned) {
+      await route.continue();
+      return;
+    }
+    poisoned = true;
+    await route.abort();
+  });
+  await page.reload();
+  await expect(page.locator('main')).toBeVisible();
+  expect(poisoned, 'the entry bundle should have failed once').toBe(true);
+  expect(await page.evaluate(name => caches.has(name), shell)).toBe(false);
+});
+
+test('an entry bundle that fails to load still reloads when the cache API throws', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'caches', {
+      get: () => {
+        throw new DOMException('blocked', 'SecurityError');
+      }
+    });
+  });
+  let poisoned = false;
+  await page.route('**/assets/index-*.js', async route => {
+    if (poisoned) {
+      await route.continue();
+      return;
+    }
+    poisoned = true;
+    await route.abort();
+  });
+  await page.goto('/about');
+  await expect(page.locator('main')).toBeVisible();
+  expect(poisoned, 'the entry bundle should have failed once').toBe(true);
 });
 
 test('a tier list link can open straight onto Formats, and the tabs keep the URL in step', async ({ page }) => {
