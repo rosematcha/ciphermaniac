@@ -1124,6 +1124,9 @@
   height: auto;
   user-select: none;
   -webkit-user-drag: none;
+}
+/* Only art that arrives late fades in; art decoded soon after mount paints at once. */
+.card-img[data-loaded][data-fade] {
   transition: opacity var(--ms-base) var(--ease-base);
 }
 /* Art appears whole or not at all: a streaming image would otherwise paint

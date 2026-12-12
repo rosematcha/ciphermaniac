@@ -85,6 +85,9 @@ interface CardImageProps {
   sizes?: string;
 }
 
+// Art decoded this soon after mount skips the fade. Cached art took up to 405 ms at 6x CPU throttling.
+const FADE_AFTER_MS = 450;
+
 /** The props that pick where art is loaded from, shared with the preloaders. */
 type SourceOptions = Pick<CardImageProps, 'skipR2' | 'hotlink'>;
 
@@ -184,10 +187,14 @@ export function CardImage(props: CardImageProps) {
   const [errored, setErrored] = createSignal(false);
   const [loaded, setLoaded] = createSignal(false);
   let img!: HTMLImageElement;
+  let mountedAt = Infinity;
 
   // Art already in the memory cache is complete before first paint: reveal it
-  // now, or every revisit would replay the fade-in over art that never left.
-  onMount(() => setLoaded(img.complete && img.naturalWidth > 0));
+  // now instead of leaving it blank until its load event and decode land.
+  onMount(() => {
+    mountedAt = performance.now();
+    setLoaded(img.complete && img.naturalWidth > 0);
+  });
 
   // Reset retries when the card, preferred size, or source changes.
   // `loaded` survives the swap: the browser keeps painting A until B is ready,
@@ -208,6 +215,7 @@ export function CardImage(props: CardImageProps) {
       .catch(() => {})
       .then(() => {
         if (src() === loadedSrc) {
+          img.toggleAttribute('data-fade', performance.now() - mountedAt > FADE_AFTER_MS);
           setLoaded(true);
         }
       });
