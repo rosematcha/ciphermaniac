@@ -43,7 +43,6 @@
     "complexity:586275ed21c60c9ac5c04d95d99d0ca71de0ad41fee58da247960bb14df30b85:Async function 'fetchLimitlessJson' has a complexity of 18. Maximum allowed is 12."
   ],
   "shared/clientSideFiltering.ts": [
-    "complexity:af61790c10b35fbd31594d72db01aebf0a816a2cbcb54b6f25285943e361ad1e:Arrow function has a complexity of 24. Maximum allowed is 12.",
     "complexity:fb9a16dfa56ea8d2ceecb0ac78259055a58437713dd66b120222d4f97797dcdd:Function 'deriveSuccessTags' has a complexity of 29. Maximum allowed is 12.",
     "complexity:edb8e2584349705e8fcf778cc855b5baacfd0fe4d3728c35d8bca23005539afa:Arrow function has a complexity of 17. Maximum allowed is 12."
   ],

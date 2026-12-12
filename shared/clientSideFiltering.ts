@@ -40,7 +40,6 @@ interface CardUsage {
   name: string;
   set?: string;
   number?: string | number;
-  normalizedNumber?: string | null;
   category?: string;
   trainerType?: string;
   energyType?: string;
@@ -48,7 +47,6 @@ interface CardUsage {
   supertype?: string;
   uid?: string;
   found: number;
-  deckInstances: Array<{ deckId: string; count: number; archetype?: string }>;
   histogram: Map<number, number>;
 }
 
@@ -148,16 +146,6 @@ export function getDeckCards(deck: Deck): Card[] {
   return [];
 }
 
-export function deriveDeckId(deck: Deck, fallbackIndex: number): string {
-  return (
-    deck?.id ||
-    deck?.deckId ||
-    deck?.deckHash ||
-    (typeof deck?.slug === 'string' && deck.slug) ||
-    `client-deck-${fallbackIndex}`
-  );
-}
-
 export function buildCardKeyFromCard(card: Card): string | null {
   const setCode = typeof card?.set === 'string' ? card.set.trim().toUpperCase() : '';
   if (!setCode) {
@@ -167,7 +155,7 @@ export function buildCardKeyFromCard(card: Card): string | null {
   if (!normalizedNumber) {
     return null;
   }
-  return buildCardId(setCode, normalizedNumber);
+  return `${setCode}~${normalizedNumber}`;
 }
 
 function buildDeckCardCounts(deck: Deck): Map<string, number> {
@@ -253,36 +241,18 @@ function deckMatchesFilters(deck: Deck, filters: Filter[]): boolean {
   });
 }
 
-interface AggregateOptions {
-  /**
-   * Materialize the per-card `deckInstances` array (deckId/count/archetype for
-   * every occurrence). Off by default because the archetype "filters" panel —
-   * the only client-side caller — never reads it, and building + `.slice()`ing
-   * it is O(decks×cards) of pure waste. Server reports carry deckInstances from
-   * the pipeline; this flag only governs the client-side aggregation.
-   */
-  deckInstances?: boolean;
-}
-
-interface AggregateResult {
-  report: FilteredReport;
-}
-
 /**
  * Aggregate a deck subset into a report.
  * @param decks
- * @param options
  */
-function aggregateDecks(decks: Deck[], options: AggregateOptions = {}): AggregateResult {
-  const wantDeckInstances = options.deckInstances ?? false;
+function aggregateDecks(decks: Deck[]): FilteredReport {
   const cardUsage = new Map<string, CardUsage>();
 
-  decks.forEach((deck, deckIndex) => {
+  decks.forEach(deck => {
     const cards = getDeckCards(deck);
     if (!cards.length) {
       return;
     }
-    const deckId = deriveDeckId(deck, deckIndex);
     // Collapse duplicate printings within THIS deck before counting: two
     // printings of the same card canonicalized to one cardId must credit
     // `usage.found` once (never >100% playrate) with their copies summed for
@@ -295,39 +265,30 @@ function aggregateDecks(decks: Deck[], options: AggregateOptions = {}): Aggregat
       }
 
       if (!cardUsage.has(cardId)) {
-        const normalizedNumber = normalizeCardNumber(card?.number);
+        const normalizedNumber = normalizeCardNumber(card.number);
         cardUsage.set(cardId, {
           cardId,
-          name: card?.name || 'Unknown Card',
-          set: card?.set,
-          number: card?.number || normalizedNumber,
-          normalizedNumber,
-          category: card?.category,
-          trainerType: card?.trainerType,
-          energyType: card?.energyType,
-          aceSpec: Boolean(card?.aceSpec),
-          supertype: card?.supertype,
-          uid: card?.uid || cardUid(card?.name, card?.set, normalizedNumber) || undefined,
+          name: card.name || 'Unknown Card',
+          set: card.set,
+          number: card.number || normalizedNumber,
+          category: card.category,
+          trainerType: card.trainerType,
+          energyType: card.energyType,
+          aceSpec: Boolean(card.aceSpec),
+          supertype: card.supertype,
+          uid: card.uid || cardUid(card.name, card.set, normalizedNumber) || undefined,
           found: 0,
-          deckInstances: [],
           histogram: new Map()
         });
       }
 
-      const cardCount = Number(card?.count ?? card?.copies ?? 0);
+      const cardCount = Number(card.count ?? card.copies ?? 0);
       perDeck.set(cardId, (perDeck.get(cardId) ?? 0) + cardCount);
     });
 
     for (const [cardId, totalCount] of perDeck) {
       const usage = cardUsage.get(cardId)!;
       usage.found += 1;
-      if (wantDeckInstances) {
-        usage.deckInstances.push({
-          deckId,
-          count: totalCount,
-          archetype: deck?.archetype
-        });
-      }
       usage.histogram.set(totalCount, (usage.histogram.get(totalCount) || 0) + 1);
     }
   });
@@ -362,17 +323,13 @@ function aggregateDecks(decks: Deck[], options: AggregateOptions = {}): Aggregat
       total: deckTotal,
       pct,
       dist,
-      deckInstances: wantDeckInstances ? usage.deckInstances.slice() : usage.deckInstances,
+      deckInstances: [],
       rank: 0
     };
   });
 
   // Use shared sorting and ranking
-  const sortedItems = sortReportItems(items);
-  const rankedItems = assignRanks(sortedItems);
-
-  const report: FilteredReport = { deckTotal, items: rankedItems };
-  return { report };
+  return { deckTotal, items: assignRanks(sortReportItems(items)) };
 }
 
 function deriveSuccessTags(
@@ -481,13 +438,6 @@ function summarizeFilters(filters: Filter[]): string {
 }
 
 /**
- * Generate filtered report for multiple filters.
- * @param decks - Array of deck objects to filter
- * @param archetypeBase - Base archetype name
- * @param filters - Array of filter objects with cardId, operator, expectedCount
- * @returns Filtered report with cards array
- */
-/**
  * Return the decks matching an archetype + filter set, without aggregating into
  * a report. Shares the exact matching logic `generateReportForFilters` uses, so
  * callers that need the matching deck subset (e.g. co-occurrence analysis) see
@@ -498,7 +448,10 @@ function summarizeFilters(filters: Filter[]): string {
  * @returns The matching decks
  */
 export function filterDecks(decks: Deck[], archetypeBase: string, filters: any[]): Deck[] {
-  const normalizedFilters = normalizeFilters(filters);
+  return matching(decks, archetypeBase, normalizeFilters(filters));
+}
+
+function matching(decks: Deck[], archetypeBase: string, normalizedFilters: Filter[]): Deck[] {
   const normalizedBase = normalizeArchetypeName(archetypeBase);
   const archetypeDecks = decks.filter(deck => deckMatchesArchetype(deck, normalizedBase));
   return normalizedFilters.length
@@ -508,7 +461,7 @@ export function filterDecks(decks: Deck[], archetypeBase: string, filters: any[]
 
 export function generateReportForFilters(decks: Deck[], archetypeBase: string, filters: any[]): FilteredReport {
   const normalizedFilters = normalizeFilters(filters);
-  const matchingDecks = filterDecks(decks, archetypeBase, filters);
+  const matchingDecks = matching(decks, archetypeBase, normalizedFilters);
 
   logger.info('Generated client-side report for filters', {
     archetypeBase,
@@ -517,7 +470,7 @@ export function generateReportForFilters(decks: Deck[], archetypeBase: string, f
     filters: summarizeFilters(normalizedFilters)
   });
 
-  const { report } = aggregateDecks(matchingDecks);
+  const report = aggregateDecks(matchingDecks);
   return {
     ...report,
     raw: {

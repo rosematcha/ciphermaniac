@@ -143,7 +143,12 @@ function scanDeck(
     scanCard(card, deckCounts, context);
   }
   for (const [uid, count] of deckCounts) {
-    state.counts.set(uid, [...(state.counts.get(uid) ?? []), count]);
+    const counts = state.counts.get(uid);
+    if (counts) {
+      counts.push(count);
+    } else {
+      state.counts.set(uid, [count]);
+    }
   }
 }
 

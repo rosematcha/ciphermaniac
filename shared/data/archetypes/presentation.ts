@@ -694,8 +694,7 @@ function cardInThumbnails(card: PresentationItem, thumbnails: string[]): boolean
 }
 
 // ============================================================================
-// Icons — authority: download-tournament.py (the only icon implementation;
-// ported to TypeScript per the plan's one authorized Python port)
+// Archetype icons
 // ============================================================================
 
 /**
