@@ -4,8 +4,8 @@
  *
  * Documentation and machine-readable repo state drift silently: a README table
  * advertises an npm script that was renamed, a workflow pins a Node major the
- * package no longer supports, two migration decisions end up sharing an ID. All
- * of those are cheap to assert and expensive to notice by eye, so they run in CI.
+ * package no longer supports. Both are cheap to assert and expensive to notice
+ * by eye, so they run in CI.
  *
  * Scope is deliberately narrow — facts that exist in two places and must agree.
  * Prose is not validated; that stays a human's job.
@@ -54,23 +54,7 @@ interface PackageJson {
   scripts?: Record<string, string>;
 }
 
-interface SemanticDifference {
-  id?: string;
-  legacy?: string;
-  decision?: string;
-}
-
-interface MigrationStatus {
-  planDocument?: string;
-  updatedAt?: string;
-  currentPhase?: number;
-  phases?: Record<string, { title?: string; status?: string; completedGates?: unknown; outstandingGates?: unknown }>;
-  semanticDifferences?: SemanticDifference[];
-  measuredBaselines?: { r2?: { inventoryFile?: string }; browser?: { benchmarkFile?: string } };
-}
-
 const pkg = readJson<PackageJson>('package.json');
-const migration = readJson<MigrationStatus>('.github/data-migration-status.json');
 const readme = readText('README.md');
 
 /** Minimum supported Node major, from `engines.node` (the single source of truth). */
@@ -82,96 +66,6 @@ const supportedNodeMajor = (() => {
   }
   return Number(match[1]);
 })();
-
-// ---------------------------------------------------------------------------
-// Migration status
-// ---------------------------------------------------------------------------
-
-check('migration decision IDs are unique', () => {
-  const diffs = migration.semanticDifferences ?? [];
-  if (diffs.length === 0) {
-    return ['semanticDifferences is empty or missing'];
-  }
-  const seen = new Map<string, number>();
-  const problems: string[] = [];
-  diffs.forEach((diff, i) => {
-    const { id } = diff;
-    if (!id) {
-      problems.push(`semanticDifferences[${i}] has no id`);
-      return;
-    }
-    if (!/^D\d+$/.test(id)) {
-      problems.push(`semanticDifferences[${i}] id ${JSON.stringify(id)} is not of the form D<number>`);
-    }
-    const first = seen.get(id);
-    if (first !== undefined) {
-      problems.push(`id ${id} is used by both semanticDifferences[${first}] and [${i}]`);
-    } else {
-      seen.set(id, i);
-    }
-  });
-  return problems;
-});
-
-check('migration decisions each state a legacy behavior and a decision', () => {
-  const problems: string[] = [];
-  for (const diff of migration.semanticDifferences ?? []) {
-    if (!diff.legacy?.trim()) {
-      problems.push(`${diff.id ?? '<no id>'} has no "legacy" text`);
-    }
-    if (!diff.decision?.trim()) {
-      problems.push(`${diff.id ?? '<no id>'} has no "decision" text`);
-    }
-  }
-  return problems;
-});
-
-check('migration phases are well-formed and currentPhase exists', () => {
-  const phases = migration.phases ?? {};
-  const problems: string[] = [];
-  const keys = Object.keys(phases);
-  if (keys.length === 0) {
-    return ['phases is empty or missing'];
-  }
-  for (const [key, phase] of Object.entries(phases)) {
-    if (!/^\d+$/.test(key)) {
-      problems.push(`phase key ${JSON.stringify(key)} is not a number`);
-    }
-    if (!phase.title?.trim()) {
-      problems.push(`phase ${key} has no title`);
-    }
-    if (!phase.status?.trim()) {
-      problems.push(`phase ${key} has no status`);
-    }
-    for (const field of ['completedGates', 'outstandingGates'] as const) {
-      if (phase[field] !== undefined && !Array.isArray(phase[field])) {
-        problems.push(`phase ${key}.${field} is not an array`);
-      }
-    }
-  }
-  if (migration.currentPhase !== undefined && !keys.includes(String(migration.currentPhase))) {
-    problems.push(`currentPhase ${migration.currentPhase} has no entry in phases`);
-  }
-  return problems;
-});
-
-check('migration updatedAt is an ISO date', () => {
-  const value = migration.updatedAt ?? '';
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? [] : [`updatedAt ${JSON.stringify(value)} is not YYYY-MM-DD`];
-});
-
-check('migration baseline files exist', () => {
-  // `planDocument` is deliberately NOT checked: `*.md` is gitignored in this
-  // repo, so the plan lives outside version control by convention.
-  const referenced = [
-    migration.measuredBaselines?.r2?.inventoryFile,
-    migration.measuredBaselines?.browser?.benchmarkFile
-  ];
-  return referenced
-    .filter((path): path is string => Boolean(path))
-    .filter(path => !existsSync(join(ROOT, path)))
-    .map(path => `referenced baseline ${path} does not exist`);
-});
 
 // ---------------------------------------------------------------------------
 // Documentation vs package.json

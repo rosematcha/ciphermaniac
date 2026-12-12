@@ -148,7 +148,7 @@ test('the whole artifact set is permutation-invariant', () => {
 test('D13: decklist-less decks are excluded from master deckTotal (all scopes)', () => {
   // A deck record with hasDecklist:false + no cards is a field entry with no
   // list; it must not inflate the denominator (unifies online with event
-  // semantics; see semanticDifferences D13).
+  // semantics).
   const withEmpty: NormalizedEvent = JSON.parse(JSON.stringify(labs)) as NormalizedEvent;
   const donor = withEmpty.decks[0];
   withEmpty.decks = [

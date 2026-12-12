@@ -23,9 +23,6 @@
   "scripts/check-design-drift.ts": [
     "max-depth:7f75f128cd06cf5456cb5fddb1e465b3cca755f31077a59d4c29f8f90935a89f:Blocks are nested too deeply (4). Maximum allowed is 3."
   ],
-  "scripts/check-repo-metadata.ts": [
-    "complexity:c21af4540805551014039cae8f8f692027449d1c8236f2bab58e70f3b7533633:Arrow function has a complexity of 14. Maximum allowed is 12."
-  ],
   "shared/analysis/archetypeClassifier.ts": [
     "complexity:c6663a8a044c6cb56eaea99f324e5480841a463f3f4782eba47df4312966604c:Function 'resolveArchetypeClassification' has a complexity of 44. Maximum allowed is 12."
   ],

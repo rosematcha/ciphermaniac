@@ -6,10 +6,8 @@
  * reference in it actually resolves. Everything it reads is public, so it needs
  * no credentials and can be run by anyone before promoting.
  *
- * This exists because the migration status is hand-maintained prose that can
- * drift from production — one note claimed a decision was pending for five
- * weeks after it shipped. Structural checks (scripts/check-repo-metadata.ts)
- * cannot catch that; only asking production can.
+ * Structural checks (scripts/check-repo-metadata.ts) cannot tell whether
+ * production matches; only asking production can.
  *
  * Usage:
  *   npx tsx scripts/verify-release.ts                 # production channel
