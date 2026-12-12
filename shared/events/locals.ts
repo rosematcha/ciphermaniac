@@ -136,7 +136,9 @@ function collect(
     } else if (result.event.date > window.end) {
       stats.later++;
     } else {
-      byLeague.set(league, [...(byLeague.get(league) ?? []), { event: result.event, listed: !isUtcLocal(fields) }]);
+      const bucket = byLeague.get(league) ?? [];
+      bucket.push({ event: result.event, listed: !isUtcLocal(fields) });
+      byLeague.set(league, bucket);
     }
   }
   return { byLeague, stats };
@@ -249,7 +251,9 @@ function venueOf(league: string, occurrences: LocatorEvent[], window: Window): L
   const bySlot = new Map<string, LocatorEvent[]>();
   for (const event of occurrences) {
     const key = `${weekdayOf(event.date)}|${event.time}|${event.reportedTimes?.join(',') ?? ''}`;
-    bySlot.set(key, [...(bySlot.get(key) ?? []), event]);
+    const bucket = bySlot.get(key) ?? [];
+    bucket.push(event);
+    bySlot.set(key, bucket);
   }
   const slots = [...bySlot.values()]
     .map(events => slotOf(events, window))

@@ -38,7 +38,9 @@ export function shardByCell<T extends { lat: number; lon: number }>(items: reado
   const cells = new Map<string, T[]>();
   for (const item of items) {
     const key = cellKeyFor(item.lat, item.lon);
-    cells.set(key, [...(cells.get(key) ?? []), item]);
+    const bucket = cells.get(key) ?? [];
+    bucket.push(item);
+    cells.set(key, bucket);
   }
   return new Map([...cells.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }

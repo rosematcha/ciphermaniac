@@ -91,7 +91,7 @@ export function CardsIndexPage() {
   // The input binds the raw `query` signal so typing echoes instantly; the
   // filter → sort → 60-tile render chain reads this debounced view so it runs
   // once per pause instead of once per keystroke.
-  const debouncedQuery = debounced(query, 150);
+  const debouncedQuery = debounced(query, 32);
 
   const priceFor = (item: CardItem): number | null => priceOf(rows().prices, item);
 

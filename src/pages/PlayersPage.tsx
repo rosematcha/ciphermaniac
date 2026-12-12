@@ -1,6 +1,7 @@
 import { createMemo, createResource, For, onMount, Show } from 'solid-js';
 import { A, useSearchParams } from '@solidjs/router';
 import { fetchPlayerIndexSlim, fetchPlayerTop } from '../lib/data';
+import { isDefaultRanking } from '../lib/data/players';
 import { resolved } from '../lib/resource';
 import { Section } from '../components/Section';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
@@ -38,16 +39,13 @@ const RANK_OPTIONS: { value: PlayerSortKey; label: string }[] = [
  */
 export function PlayersPage() {
   const [index] = createResource(fetchPlayerIndexSlim);
-  // The first page, a few KB, to show while the full index (about 300 KB) loads.
-  const [top] = createResource(fetchPlayerTop);
-
   // Filter/sort/page state lives in the URL so a refresh, a shared link, or
   // coming back from a profile lands on the same view. Every write replaces —
   // typing and re-sorting must not pile up history entries. Defaults are
   // omitted from the URL so the bare /players stays canonical.
   const [params, setParams] = useSearchParams<{ q?: string; sort?: string; dir?: string; page?: string }>();
   const query = () => (typeof params.q === 'string' ? params.q : '');
-  const debouncedQuery = debounced(query, 120);
+  const debouncedQuery = debounced(query, 32);
   const setQuery = (v: string) => setParams({ q: v || undefined, page: undefined }, { replace: true });
   const sortKey = (): PlayerSortKey => {
     const s = params.sort;
@@ -62,7 +60,8 @@ export function PlayersPage() {
   // Non-suspending read: keeps navigation instant and lets the skeleton /
   // error fallbacks below actually render (see lib/resource.ts).
   const indexData = () => resolved(index);
-  const defaultView = () => !query() && !params.sort && !params.dir && (!params.page || params.page === '1');
+  const defaultView = () => isDefaultRanking(query(), params.sort, params.dir, params.page);
+  const [top] = createResource(() => defaultView() && index.loading, fetchPlayerTop);
   // While the index loads, the default view shows the published first page; anything else waits,
   // and an index that failed shows its error rather than 50 rows passing for the whole list.
   const indexFailed = () => Boolean(index.error) || indexData() === null;

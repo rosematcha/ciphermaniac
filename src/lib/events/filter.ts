@@ -6,7 +6,7 @@
 import type { EventKind, LocatorEvent } from '../../../shared/events/types';
 import { withoutOverlappingLocals } from '../../../shared/events/sessions';
 import { distanceKm, type LatLon } from './geo';
-import { daysBetween } from './format';
+import { addDays } from '../../../shared/events/locals';
 
 export interface LocatorQuery {
   center: LatLon;
@@ -39,19 +39,15 @@ export interface VenueMarker {
   firstId: string;
 }
 
-function inWindow(event: LocatorEvent, query: LocatorQuery): boolean {
-  const days = daysBetween(query.today, event.date);
-  return days >= 0 && (query.windowDays === null || days < query.windowDays);
-}
-
 /**
  * Events inside the circle, kind, and date window, soonest first. Ties go to
  * the nearer store, so a day's list reads outward from the visitor.
  */
 export function filterEvents(events: readonly LocatorEvent[], query: LocatorQuery): PlacedEvent[] {
+  const end = query.windowDays === null ? null : addDays(query.today, query.windowDays);
   const placed: PlacedEvent[] = [];
   for (const event of withoutOverlappingLocals(events)) {
-    if (!query.kinds.has(event.kind) || !inWindow(event, query)) {
+    if (!query.kinds.has(event.kind) || event.date < query.today || (end !== null && event.date >= end)) {
       continue;
     }
     const km = distanceKm(query.center, event);

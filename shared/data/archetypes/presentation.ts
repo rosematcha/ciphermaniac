@@ -155,7 +155,7 @@ function normalizeDeckLabel(label: unknown): string {
 
 /**
  * Normalize a deck label for override-config reconciliation, PYTHON flavor:
- * strips curly quotes as well. Source: download-tournament.py
+ * strips curly quotes as well. Source: the retired Python builder
  * `normalize_deck_label`; used only by the icon resolver, whose authority is
  * the Python implementation.
  */
@@ -328,7 +328,7 @@ export function buildMetaUsage(masterReport: PresentationReport | null | undefin
 // ============================================================================
 
 // A VSTAR, VMAX or V-UNION faces its deck over the V every list plays beside
-// it (Lugia VSTAR, not Lugia V). Mirrored in download-tournament.py.
+// it (Lugia VSTAR, not Lugia V).
 const EVOLVED_V = /\bV(?:STAR|MAX|-UNION)$/i;
 
 function evolvedVRank(name: unknown): number {
@@ -702,7 +702,7 @@ function cardInThumbnails(card: PresentationItem, thumbnails: string[]): boolean
  * suffix stripped). e.g. "Raging Bolt ex" → "raging-bolt", "Dragapult ex" →
  * "dragapult". Form variants (greninja-mega, lucario-mega) can't be recovered
  * from the card name — those live in the override config (archetype-icons.json).
- * Source: download-tournament.py `slugify_pokemon_icon` (quote handling covers
+ * Source: the retired Python builder `slugify_pokemon_icon` (quote handling covers
  * straight AND curly quotes, composing Python's two-step strip).
  * @param name - Pokémon card name
  * @returns Icon slug
@@ -720,7 +720,7 @@ export function slugifyPokemonIcon(name: unknown): string {
  * names and slugify them. The thumbnail engine already picked the deck's face
  * Pokémon (Stage 1-3), so this reuses that work rather than re-tokenizing the
  * archetype name (which can't tell "Raging Bolt" is one Pokémon, not two).
- * Source: download-tournament.py `_derive_icons_from_thumbnails`.
+ * Source: the retired Python builder `_derive_icons_from_thumbnails`.
  */
 function deriveIconsFromThumbnails(thumbnails: string[], reportData: PresentationReport | null | undefined): string[] {
   if (!thumbnails.length) {
@@ -762,7 +762,7 @@ function deriveIconsFromThumbnails(thumbnails: string[], reportData: Presentatio
 
 /**
  * Resolve an archetype's icon slugs. Fallback order (source:
- * download-tournament.py `resolve_archetype_icons`):
+ * the retired Python builder `resolve_archetype_icons`):
  * 1. Override config hit on the display name, its underscore→space form, or the
  *    filename base — capped at {@link AUTO_THUMB_MAX} (unlike thumbnails, whose
  *    explicit overrides are returned whole).

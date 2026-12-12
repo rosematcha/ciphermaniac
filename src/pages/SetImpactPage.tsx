@@ -28,22 +28,18 @@ const ATTRIBUTION_OPTIONS: { value: SetImpactAttribution; label: string }[] = [
   { value: 'legal', label: 'Keeps it legal' }
 ];
 const THUMBNAILS = 4;
-/** Must match the phone breakpoint in set-impact.css, which hides the wide columns. */
-const PHONE_QUERY = '(max-width: 640px)';
-const WIDE_COLUMNS = 2;
-
-/**
- * The columns a row spans. Cells hidden with display: none leave the table's
- * grid, so the panel row has to span only the columns still showing, or the
- * table grows phantom columns and squeezes the rest.
- */
-function createVisibleColumns(): () => number {
-  const query = window.matchMedia(PHONE_QUERY);
-  const [phone, setPhone] = createSignal(query.matches);
-  const update = () => setPhone(query.matches);
-  query.addEventListener('change', update);
-  onCleanup(() => query.removeEventListener('change', update));
-  return () => COLUMNS.length + 1 - (phone() ? WIDE_COLUMNS : 0);
+// The detail sits beside the table on desktop. Inline, it spans only the visible columns.
+function createInlineSpan() {
+  const phone = window.matchMedia('(max-width: 640px)');
+  const inline = window.matchMedia('(max-width: 900px)');
+  const columns = () => (inline.matches ? COLUMNS.length + 1 - (phone.matches ? 2 : 0) : 0);
+  const [span, setSpan] = createSignal(columns());
+  const update = () => setSpan(columns());
+  for (const query of [phone, inline]) {
+    query.addEventListener('change', update);
+    onCleanup(() => query.removeEventListener('change', update));
+  }
+  return span;
 }
 
 export function SetImpactPage() {
@@ -66,10 +62,13 @@ export function SetImpactPage() {
     setSortDirection(defaultDirection(column));
   };
 
-  const rows = createMemo(() => {
+  const span = createInlineSpan();
+  const derived = createMemo(() => {
     const loaded = data();
-    return loaded ? sortSetImpactRows(setImpactRows(loaded, attribution()), sortColumn(), sortDirection()) : [];
+    return loaded ? setImpactRows(loaded, attribution()) : [];
   });
+
+  const rows = createMemo(() => sortSetImpactRows(derived(), sortColumn(), sortDirection()));
 
   // The panel shows the picked set, or the table's first row until one is picked.
   const [picked, setPicked] = createSignal<string | null>(null);
@@ -115,6 +114,7 @@ export function SetImpactPage() {
             <div>
               <ImpactTable
                 rows={rows()}
+                span={span()}
                 sortColumn={sortColumn()}
                 sortDirection={sortDirection()}
                 onSort={toggleSort}
@@ -123,7 +123,7 @@ export function SetImpactPage() {
               />
               <p class='set-impact-note'>* Predicted. Greyed sets were seen at fewer than {MIN_MAJORS} majors.</p>
             </div>
-            <Show when={selected()}>
+            <Show when={!span() && selected()}>
               {row => (
                 <aside class='set-impact-panel'>
                   <SetPanel row={row()} />
@@ -147,14 +147,14 @@ const ART_COLUMN = { label: 'Most played', class: 'col-secondary set-impact-art'
 
 function ImpactTable(props: {
   rows: SetImpactRow[];
+  span: number;
   sortColumn: SetImpactSortColumn;
   sortDirection: SortDirection;
   onSort: (column: SetImpactSortColumn) => void;
   selected: string | null;
   onSelect: (code: string) => void;
 }) {
-  const maxLifetime = () => Math.max(0, ...props.rows.filter(row => row.ranked).map(row => row.lifetime));
-  const span = createVisibleColumns();
+  const maxLifetime = createMemo(() => Math.max(0, ...props.rows.filter(row => row.ranked).map(row => row.lifetime)));
   return (
     <div class='table-wrap set-impact-table'>
       <table class='data' aria-label='Set impact'>
@@ -183,7 +183,7 @@ function ImpactTable(props: {
               <ImpactRow
                 row={row}
                 maxLifetime={maxLifetime()}
-                span={span()}
+                span={props.span}
                 selected={props.selected === row.code}
                 onSelect={() => props.onSelect(row.code)}
               />
@@ -231,22 +231,24 @@ function ImpactRow(props: {
           </div>
         </td>
         <td class={ART_COLUMN.class}>
-          <div class='set-impact-thumbs'>
-            <For each={props.row.cards.slice(0, THUMBNAILS)}>
-              {card => (
-                <A
-                  href={`/cards/${card.set}/${card.number}`}
-                  title={`${card.name} · ${formatShare(card.share)}`}
-                  onClick={e => e.stopPropagation()}
-                >
-                  <CardImage set={card.set} number={card.number} size='xs' alt={card.name} />
-                </A>
-              )}
-            </For>
-          </div>
+          <Show when={props.span === COLUMNS.length + 1}>
+            <div class='set-impact-thumbs'>
+              <For each={props.row.cards.slice(0, THUMBNAILS)}>
+                {card => (
+                  <A
+                    href={`/cards/${card.set}/${card.number}`}
+                    title={`${card.name} · ${formatShare(card.share)}`}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <CardImage set={card.set} number={card.number} size='xs' alt={card.name} />
+                  </A>
+                )}
+              </For>
+            </div>
+          </Show>
         </td>
       </tr>
-      <Show when={props.selected}>
+      <Show when={props.selected && props.span}>
         <tr class='set-impact-inline'>
           <td colspan={props.span}>
             <SetPanel row={props.row} />

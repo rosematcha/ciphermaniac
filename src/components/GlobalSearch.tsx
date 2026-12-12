@@ -72,7 +72,7 @@ function createSearchState(onChosen: () => void) {
   // Bumped when the box reopens after a failed load, so the resources retry.
   const [attempt, setAttempt] = createSignal(0);
   // eslint-disable-next-line solid/reactivity -- debounced reads `query` inside its own createEffect (a tracked scope); the analyzer can't see through the helper
-  const settled = debounced(query, 120);
+  const settled = debounced(query, 32);
 
   // Nothing fetches until the box is first opened; cards and archetypes follow the scope.
   const scoped = () => (activated() ? { scope: tournament(), attempt: attempt() } : false);
@@ -83,14 +83,13 @@ function createSearchState(onChosen: () => void) {
   const [tournaments] = createResource(global, () => loader.tournaments());
   const sources = [cards, archetypes, players, tournaments];
 
-  const index = createMemo(() =>
-    buildSearchIndex({
-      cards: latestValue(cards),
-      archetypes: latestValue(archetypes),
-      players: latestValue(players),
-      tournaments: latestValue(tournaments)
-    })
+  // Keep the large player index intact when the tournament changes.
+  const people = createMemo(() => buildSearchIndex({ players: latestValue(players) }));
+  const events = createMemo(() => buildSearchIndex({ tournaments: latestValue(tournaments) }));
+  const scopedEntries = createMemo(() =>
+    buildSearchIndex({ cards: latestValue(cards), archetypes: latestValue(archetypes) })
   );
+  const index = createMemo(() => scopedEntries().concat(people(), events()));
   const results = createMemo(() => searchTiered(index(), settled()));
   const loading = () => sources.some(r => r.loading);
   const hasQuery = () => query().trim().length > 0;

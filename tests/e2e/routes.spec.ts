@@ -430,6 +430,36 @@ test('an archetype section holds its cards under 10% behind an end cell', async 
   await expect(pokemon.locator('.card-tile')).toHaveCount(12);
 });
 
+test('default cards render before the tournament catalog resolves', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/tournaments.json', async route => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await page.goto('/cards', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('a.card-tile').first()).toBeVisible();
+  } finally {
+    release();
+  }
+});
+
+test('a remembered tournament opens without loading the default report', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('cm:tournament', '2026-06-12, International Championship New Orleans');
+    localStorage.setItem('cm:lastSeen', String(Date.now()));
+  });
+  const requests: string[] = [];
+  page.on('request', request => requests.push(decodeURIComponent(request.url())));
+  await page.goto('/archetypes');
+  await expect(page.locator('body')).toContainText('Event Dragapult');
+  await expect(page).toHaveURL(/scope=2026-06-12-international-championship-new-orleans/);
+  expect(requests.filter(url => url.includes('Online - Last 14 Days/archetypes'))).toEqual([]);
+});
+
 test('a scope deep link loads the selected tournament', async ({ page }) => {
   await gotoClean(page, '/archetypes?scope=2026-06-12-international-championship-new-orleans');
   await expect(page.locator('body')).toContainText('Event Dragapult');
@@ -945,6 +975,19 @@ test('set impact ranks sets by lifetime and keeps its toggles in the URL', async
   await page.getByRole('button', { name: /^Set/ }).click();
   const names = await page.locator('.set-impact-pick').allTextContents();
   expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+});
+
+test('set impact reuses rows and mounts only visible art and detail on resize', async ({ page }) => {
+  await gotoClean(page, '/tools/set-impact');
+  const first = await page.locator('.set-impact-pick').first().elementHandle();
+  await page.getByRole('button', { name: /^Set/ }).click();
+  expect(await first.evaluate(button => button.isConnected)).toBe(true);
+  for (const width of [390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect(page.locator('.set-impact-detail')).toHaveCount(1);
+    await expect(page.locator(width === 1024 ? '.set-impact-panel' : '.set-impact-inline')).toBeVisible();
+    await expect(page.locator('.set-impact-thumbs').first()).toHaveCount(width === 768 ? 1 : 0);
+  }
 });
 
 test('set impact explains its figures without sorting on a tap', async ({ page }) => {

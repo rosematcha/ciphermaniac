@@ -10,7 +10,7 @@
  * synonym-edge decks (two printings in one deck; a synonym canonical rewrite).
  *
  * conversion — the only current producer is Python's
- * `download-tournament.py::build_conversion_index`, which cannot run in the JS
+ * `the retired Python builder::build_conversion_index`, which cannot run in the JS
  * test suite. We hand-port its semantics into expected outputs covering per-deck
  * Day 2 dedup, canonical merge of two printings, missing decklists, the bare-name
  * skip guard, and the `day2Total === 0` (no conversion emitted) case.

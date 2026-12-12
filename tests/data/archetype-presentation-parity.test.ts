@@ -13,7 +13,7 @@
  * synonym-edge decks.
  *
  * Icons — the only implementation was Python
- * (`download-tournament.py::resolve_archetype_icons`), which cannot run in the
+ * (`the retired Python builder::resolve_archetype_icons`), which cannot run in the
  * JS suite. Its semantics are hand-ported into expected outputs covering the
  * override cap, underscore/label reconciliation (including Python's
  * curly-quote handling), thumbnail-derived slugs with padding-insensitive id
@@ -326,7 +326,7 @@ test('icons: derived from thumbnail Pokémon with padding-insensitive ids and sp
     ]
   };
 
-  // Hand-ported from download-tournament.py::_derive_icons_from_thumbnails:
+  // Hand-ported from the retired Python builder::_derive_icons_from_thumbnails:
   // "OBF/125" -> "Charizard ex" -> slug "charizard".
   assert.deepStrictEqual(resolveArchetypeIcons('base', 'No Override', ['OBF/125'], report, {}), ['charizard']);
 
@@ -344,7 +344,7 @@ test('icons: derived from thumbnail Pokémon with padding-insensitive ids and sp
 });
 
 test('icons: slugifyPokemonIcon matches Python slugify_pokemon_icon', () => {
-  // Hand-ported expectations from download-tournament.py.
+  // Hand-ported expectations from the retired Python builder.
   assert.strictEqual(slugifyPokemonIcon('Raging Bolt ex'), 'raging-bolt');
   assert.strictEqual(slugifyPokemonIcon('Dragapult ex'), 'dragapult');
   assert.strictEqual(slugifyPokemonIcon('Iron Thorns ex'), 'iron-thorns');
@@ -356,7 +356,7 @@ test('icons: slugifyPokemonIcon matches Python slugify_pokemon_icon', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Python-profile build shape (hand-ported download-tournament.py expectations)
+// Python-profile build shape (hand-ported the retired Python builder expectations)
 // ---------------------------------------------------------------------------
 
 test('build: python profile emits icons, six-decimal percent, and (-deckCount, label) index order', () => {

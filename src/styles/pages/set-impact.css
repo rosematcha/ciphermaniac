@@ -181,10 +181,6 @@
   cursor: pointer;
 }
 
-.set-impact-inline {
-  display: none;
-}
-
 .set-impact-detail h2 {
   margin: 0;
   font-size: var(--text-lg);
@@ -328,14 +324,6 @@
 @media (max-width: 900px) {
   .set-impact-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .set-impact-panel {
-    display: none;
-  }
-
-  .set-impact-inline {
-    display: table-row;
   }
 
   .set-impact-table .data .set-impact-inline td {

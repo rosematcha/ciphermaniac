@@ -63,7 +63,7 @@ export interface LegacyConversionIndex {
 
 /**
  * Build the legacy `conversion.json` index for one tournament — a faithful port
- * of Python's `build_conversion_index`. Buckets decks by their `madePhase2`
+ * of the retired Python `build_conversion_index`. Buckets decks by their `madePhase2`
  * flag, dedupes cards per deck by canonical UID, and counts Day 1 / Day 2 decks
  * per card. Cards without a canonicalizable set+number are skipped.
  * @param allDecks - Every deck in the tournament

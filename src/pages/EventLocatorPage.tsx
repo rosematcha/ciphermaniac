@@ -129,17 +129,23 @@ export function EventLocatorPage() {
     const li = resolved(localsIndex);
     return li ? addDays(li.updatedAt.slice(0, 10), li.horizonDays) : addDays(today(), 21);
   };
-  const placed = createMemo(() => {
-    const c = center();
+  const listings = createMemo(() => {
     const events = usable();
-    if (!c || !events) {
+    if (!events) {
       return [];
     }
     const merged = withStoreNights(events, localsOn() ? usableLocals() : null, latestValue(storesIndex) ?? null, {
       today: today(),
       horizon: localsHorizon()
     });
-    return filterEvents([...merged.listed, ...merged.locals], {
+    return [...merged.listed, ...merged.locals];
+  });
+  const placed = createMemo(() => {
+    const c = center();
+    if (!c) {
+      return [];
+    }
+    return filterEvents(listings(), {
       center: c,
       radiusKm: radiusKm(),
       kinds: kinds(),

@@ -11,7 +11,16 @@ import {
 } from 'solid-js';
 import { ONLINE_META_NAME } from './constants';
 import { fetchScopeKeys } from './data/reports';
-import { isScopeAwarePath, rememberedScope, resolveInitialScope, scopeParam, writeScopeParam } from './scopeUrl';
+import {
+  isScopeAwarePath,
+  readStored,
+  resolveInitialScope,
+  scopeParam,
+  SEEN_KEY,
+  startsOnline,
+  STORAGE_KEY,
+  writeScopeParam
+} from './scopeUrl';
 
 interface TournamentContextValue {
   /** Currently-selected tournament key (e.g. `"Online - Last 14 Days"`). */
@@ -21,19 +30,6 @@ interface TournamentContextValue {
 }
 
 const TournamentContext = createContext<TournamentContextValue>();
-
-const STORAGE_KEY = 'cm:tournament';
-/** When the site was last used, so a scope chosen long ago doesn't greet a new visit. */
-const SEEN_KEY = 'cm:lastSeen';
-
-function readStored(): string | null {
-  try {
-    const v = localStorage.getItem(STORAGE_KEY);
-    return rememberedScope(v && v.length > 0 ? v : null, Number(localStorage.getItem(SEEN_KEY)), Date.now());
-  } catch {
-    return null;
-  }
-}
 
 function markSeen(): void {
   try {
@@ -61,7 +57,7 @@ export const TournamentProvider: ParentComponent = props => {
   const navigate = useNavigate();
   const storedAtMount = readStored();
   const [tournament, setTournamentSig] = createSignal(storedAtMount ?? ONLINE_META_NAME);
-  const [ready, setReady] = createSignal(false);
+  const [ready, setReady] = createSignal(startsOnline(location.search, storedAtMount));
   const [tournaments] = createResource(async () => {
     try {
       return await fetchScopeKeys();
@@ -89,6 +85,11 @@ export const TournamentProvider: ParentComponent = props => {
     }
   }
 
+  // A pick made before the catalog arrived outranks the stored and default scopes.
+  function initialKey(slug: string | undefined, keys: string[]): string {
+    return allowedFreshKey ?? resolveInitialScope(slug, untrack(tournament), keys).key;
+  }
+
   function adopt(key: string): void {
     setTournamentSig(key);
     persist(key);
@@ -114,9 +115,9 @@ export const TournamentProvider: ParentComponent = props => {
     }
     const slug = isScopeAwarePath(location.pathname) ? (params.get('scope') ?? undefined) : undefined;
     if (!initialized) {
-      const initial = resolveInitialScope(slug, storedAtMount, keys);
-      adopt(initial.key);
-      replaceUrl(initial.key);
+      const initial = initialKey(slug, keys);
+      adopt(initial);
+      replaceUrl(initial);
       initialized = true;
       setReady(true);
     } else if (slug) {
@@ -138,7 +139,7 @@ export const TournamentProvider: ParentComponent = props => {
 
   const setTournament = (key: string, options?: { history?: 'push' | 'replace' }) => {
     const keys = tournaments();
-    allowedFreshKey = keys?.includes(key) === false ? key : undefined;
+    allowedFreshKey = keys?.includes(key) ? undefined : key;
     adopt(key);
     if (!isScopeAwarePath(location.pathname)) {
       return;

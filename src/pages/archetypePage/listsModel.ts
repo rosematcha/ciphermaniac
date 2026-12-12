@@ -163,11 +163,20 @@ export interface Same60Group {
   others: ArchetypeList[];
 }
 
+// Filtering keeps the same immutable records, so each deck needs sorting only once.
+const signatures = new WeakMap<ListRecord, string>();
+
 function signature(record: ListRecord): string {
-  return mergedCards(record)
+  const cached = signatures.get(record);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const key = mergedCards(record)
     .map(card => pairKey(cardIdentity(card, record), card.count))
     .sort()
     .join(';');
+  signatures.set(record, key);
+  return key;
 }
 
 const byFinish = (a: ArchetypeList, b: ArchetypeList): number => compareFinish(a.record, b.record);

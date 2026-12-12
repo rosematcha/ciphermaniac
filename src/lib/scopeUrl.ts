@@ -16,6 +16,25 @@ export function rememberedScope(stored: string | null, lastSeenMs: number, nowMs
   return lastSeenMs > 0 && nowMs - lastSeenMs <= STORED_SCOPE_TTL_MS ? stored : null;
 }
 
+export const STORAGE_KEY = 'cm:tournament';
+/** When the site was last used, so a scope chosen long ago doesn't greet a new visit. */
+export const SEEN_KEY = 'cm:lastSeen';
+
+export function readStored(): string | null {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    return rememberedScope(v && v.length > 0 ? v : null, Number(localStorage.getItem(SEEN_KEY)), Date.now());
+  } catch {
+    return null;
+  }
+}
+
+/** A default visit needs no catalog lookup. Explicit links and remembered events still wait. */
+export function startsOnline(search: string, stored: string | null): boolean {
+  const params = new URLSearchParams(search);
+  return !params.has('scope') && !params.has('tour') && (!stored || stored === ONLINE_META_NAME);
+}
+
 export function resolveInitialScope(
   urlSlug: string | undefined,
   storedKey: string | null,

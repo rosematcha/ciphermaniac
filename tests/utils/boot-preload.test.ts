@@ -13,7 +13,7 @@ function requests(t: TestContext, stored: string | null = null): string[] {
   });
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
-    value: { getItem: () => stored }
+    value: { getItem: (key: string) => (key === 'cm:lastSeen' ? String(Date.now()) : stored) }
   });
   t.after(() => Reflect.deleteProperty(globalThis, 'localStorage'));
   return requested;
@@ -83,4 +83,12 @@ test('a cold players page starts its first page and its index at boot', async t 
   await settle();
   assert.ok(requested.some(path => path.endsWith('/players/top.json')));
   assert.ok(requested.some(path => path.endsWith('/players/index-slim.json')));
+});
+
+test('a custom player ranking skips the default preview', async t => {
+  const requested = requests(t);
+  preloadRoute('/players', '?page=2');
+  await settle();
+  assert.ok(requested.some(path => path.endsWith('/players/index-slim.json')));
+  assert.ok(!requested.some(path => path.endsWith('/players/top.json')));
 });

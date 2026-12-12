@@ -62,6 +62,12 @@ export async function fetchPlayerIndexSlim(): Promise<PlayerIndexSlimEntry[] | n
   return decodeSlimIndex(await fetchPlayerJson<PlayerIndexEntry[]>('/players/index.json'));
 }
 
+type Param = string | null | undefined;
+
+export function isDefaultRanking(query: Param, sort: Param, dir: Param, page: Param): boolean {
+  return !query && !sort && !dir && (!page || page === '1');
+}
+
 /**
  * The players page's first page under its default ranking, so the table paints before the full
  * index arrives. Null in releases from before the file, and the page then waits for the index.

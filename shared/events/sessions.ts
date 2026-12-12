@@ -39,7 +39,9 @@ export function withoutOverlappingLocals(events: readonly LocatorEvent[]): Locat
   const scheduled = new Map<string, LocatorEvent[]>();
   for (const event of events) {
     if (event.kind !== 'local') {
-      scheduled.set(event.date, [...(scheduled.get(event.date) ?? []), event]);
+      const bucket = scheduled.get(event.date) ?? [];
+      bucket.push(event);
+      scheduled.set(event.date, bucket);
     }
   }
   return events.filter(

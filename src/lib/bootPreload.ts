@@ -11,29 +11,11 @@ import { ONLINE_META_NAME } from './constants';
 import { fetchCardUsage } from './data/cards';
 import { fetchArchetype, fetchArchetypes } from './data/archetypes';
 import { fetchPrices, fetchPricesFor, fetchPrintPrices } from './data/prices';
-import { fetchPlayerIndexSlim, fetchPlayerTop } from './data/players';
+import { readStored, startsOnline } from './scopeUrl';
+import { fetchPlayerIndexSlim, fetchPlayerTop, isDefaultRanking } from './data/players';
 import { fetchMaster } from './data/reports';
 import { fetchOnlineTrendReport } from './data/trends';
 import { getSynonymDatabase } from '../utils/cardSynonyms';
-
-/**
- * The scope the page will open on, when it is known before the scope list loads: the online meta,
- * unless the URL names a scope (`scope`, or the legacy `tour`) or the visitor last picked another.
- * A guess at the wrong scope could 404, and a 404 on release data spends the tab's one recovery
- * reload.
- */
-function knownScope(search: string): string | null {
-  const params = new URLSearchParams(search);
-  if (params.has('scope') || params.has('tour')) {
-    return null;
-  }
-  try {
-    const stored = localStorage.getItem('cm:tournament');
-    return !stored || stored === ONLINE_META_NAME ? ONLINE_META_NAME : null;
-  } catch {
-    return ONLINE_META_NAME;
-  }
-}
 
 function cardPage(scope: string | null): Array<Promise<unknown>> {
   const shared = [getSynonymDatabase(), fetchPrices(), fetchPrintPrices()];
@@ -55,13 +37,16 @@ function archetypePage(slug: string, scope: string | null): Array<Promise<unknow
 }
 
 function routeFetches(pathname: string, search: string): Array<Promise<unknown>> {
-  const scope = knownScope(search);
+  const scope = startsOnline(search, readStored()) ? ONLINE_META_NAME : null;
   const [, section, first, second, extra] = pathname.split('/').map(decodeURIComponent);
   if (section === 'cards' && first && second && extra === undefined) {
     return cardPage(scope);
   }
   if (section === 'players' && first === undefined) {
-    return [fetchPlayerTop(), fetchPlayerIndexSlim()];
+    const params = new URLSearchParams(search);
+    return isDefaultRanking(params.get('q'), params.get('sort'), params.get('dir'), params.get('page'))
+      ? [fetchPlayerTop(), fetchPlayerIndexSlim()]
+      : [fetchPlayerIndexSlim()];
   }
   return section === 'archetypes' && first && second === undefined ? archetypePage(first, scope) : [];
 }

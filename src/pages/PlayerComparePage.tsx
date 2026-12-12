@@ -137,9 +137,16 @@ function PlayerSlot(props: {
     if (!q) {
       return [];
     }
-    return props.index
-      .filter(p => p.playerId !== props.otherId && foldSearch(p.name).includes(q))
-      .slice(0, PICKER_LIMIT);
+    const hits: PlayerIndexSlimEntry[] = [];
+    for (const player of props.index) {
+      if (player.playerId !== props.otherId && foldSearch(player.name).includes(q)) {
+        hits.push(player);
+        if (hits.length === PICKER_LIMIT) {
+          break;
+        }
+      }
+    }
+    return hits;
   });
 
   const pick = (id: string) => {
