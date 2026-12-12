@@ -1,4 +1,4 @@
-import { createResource, For, type JSX, Show } from 'solid-js';
+import { createResource, For, Show } from 'solid-js';
 import { A } from '@solidjs/router';
 import {
   fetchMajorWinners,
@@ -12,6 +12,7 @@ import { nameFromTournamentKey, parseISODate, shortDateParts } from '../../lib/f
 import { scopeHref } from '../../lib/scopeUrl';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import { EmptyState } from '../../components/EmptyState';
+import { Section } from '../../components/Section';
 import type { UpcomingEvent, UpcomingPayload } from '../../../shared/upcomingTypes.js';
 
 const ROWS = 5;
@@ -60,17 +61,6 @@ function RowsSkeleton() {
   );
 }
 
-function Column(props: { title: string; children: JSX.Element }) {
-  return (
-    <section>
-      <div class='section-head'>
-        <h2>{props.title}</h2>
-      </div>
-      {props.children}
-    </section>
-  );
-}
-
 /** Recent majors beside upcoming ones: one ruled row each, the winner's deck or the countdown at the end. */
 export function MajorsSplit(props: {
   tournaments: string[] | undefined;
@@ -84,7 +74,7 @@ export function MajorsSplit(props: {
 
   return (
     <div class='home-split'>
-      <Column title='Recent majors'>
+      <Section title='Recent majors'>
         <Show when={props.tournaments} fallback={<RowsSkeleton />}>
           <Show when={recent().length > 0} fallback={<EmptyState title='No recent majors.' />}>
             <ul class='home-majors'>
@@ -117,8 +107,8 @@ export function MajorsSplit(props: {
             </ul>
           </Show>
         </Show>
-      </Column>
-      <Column title='Upcoming majors'>
+      </Section>
+      <Section title='Upcoming majors'>
         <Show
           when={props.upcoming}
           fallback={
@@ -133,7 +123,7 @@ export function MajorsSplit(props: {
             </ul>
           </Show>
         </Show>
-      </Column>
+      </Section>
     </div>
   );
 }
