@@ -635,11 +635,36 @@ test('reset keeps published outbox rows for an event that still has dirty votes'
   assert.equal(dirtyCount(), 1);
 });
 
-test('a sweep with nothing to publish costs one indexed D1 read', async () => {
+test('a sweep costs one indexed D1 read even with pending reports', async () => {
   const counted = countingTrips(fakeDb());
   const store = createVoteStore(counted.db);
   assert.deepEqual(await store.pending(), []);
   assert.equal(counted.trips(), 1);
   await createVoteStore(fakeDb()).settle([report('Dragapult', 1)], 0);
   assert.deepEqual(await store.pending(), [SLUG]);
+  assert.equal(counted.trips(), 2);
+});
+
+test('overlapping reports share validation reads only until they resolve', async () => {
+  const bucket = fakeBucket(files);
+  const reads: string[] = [];
+  const env = {
+    LIVE_DB: fakeDb(),
+    REPORTS: {
+      ...bucket,
+      get(key: string) {
+        reads.push(key);
+        return bucket.get(key);
+      }
+    }
+  };
+  const send = (n: number) => post(report('Unknown deck name', n), env);
+  const responses = await Promise.all([send(1), send(2)]);
+  assert.deepEqual(
+    responses.map(response => response.status),
+    [400, 400]
+  );
+  assert.equal(reads.length, 3);
+  await send(3);
+  assert.equal(reads.length, 6);
 });

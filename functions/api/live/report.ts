@@ -25,6 +25,7 @@
  * from one address and are not a flood. Every other rule still applies to them.
  */
 
+import { coalescedRead } from '../../../shared/coalesce.js';
 import {
   type DeckReport,
   leadingArchetype,
@@ -98,8 +99,13 @@ async function readJson<T>(bucket: LiveBucket, key: string): Promise<T | null> {
   return object ? (JSON.parse(await object.text()) as T) : null;
 }
 
+const readSchedule = coalescedRead<LiveSchedule | null>();
+const readLabels = coalescedRead<string[]>();
+
 async function isLiveEvent(bucket: LiveBucket, slug: string): Promise<boolean> {
-  const schedule = await readJson<LiveSchedule>(bucket, LIVE_SCHEDULE_KEY);
+  const schedule = await readSchedule(bucket, LIVE_SCHEDULE_KEY, () =>
+    readJson<LiveSchedule>(bucket, LIVE_SCHEDULE_KEY)
+  );
   const event = schedule?.events.find(candidate => candidate.slug === slug);
   return event !== undefined && isEventLive(event, new Date());
 }
@@ -122,7 +128,7 @@ async function refuse(bucket: LiveBucket, slug: string, reports: readonly DeckRe
   const named = reports.flatMap(report => (report.archetype === null ? [] : [report.archetype]));
   const [live, known] = await Promise.all([
     isLiveEvent(bucket, slug),
-    named.length > 0 ? knownArchetypes(bucket) : Promise.resolve([])
+    named.length > 0 ? readLabels(bucket, ARCHETYPE_INDEX_KEY, () => knownArchetypes(bucket)) : Promise.resolve([])
   ]);
   if (!live) {
     return jsonError('No such live event', 404);
