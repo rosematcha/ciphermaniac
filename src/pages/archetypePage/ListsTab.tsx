@@ -18,6 +18,7 @@ import {
   slotStats
 } from './listsModel';
 import { type FilterPool, isFiltered, isNone, subset } from './filterModel';
+import '../../styles/deck-lists.css';
 import '../../styles/pages/archetype-lists.css';
 
 /** Builds shown before "Show more", and how many each press adds. */
@@ -135,7 +136,7 @@ function ListsTable(props: { groups: Same60Group[]; stats: SlotStats; oneEvent: 
           <Show when={props.groups.length > limit()}>
             <tr class='lists-foot'>
               <td colSpan={columns()}>
-                <button type='button' class='lists-linkbtn' onClick={() => setLimit(n => n + PAGE_STEP)}>
+                <button type='button' class='link-btn' onClick={() => setLimit(n => n + PAGE_STEP)}>
                   Show more
                 </button>{' '}
                 <span class='lists-showing'>
@@ -281,7 +282,7 @@ function ListDetail(props: { group: Same60Group; odd: OddSlot[]; techs: Readonly
           </For>
         </p>
       </Show>
-      <div class='lists-body-foot'>
+      <div class='deck-list-foot'>
         <CopyDeckButton cards={record().cards} />
         <Show when={props.group.face.venue === 'online' && record().event}>
           {ev => (
@@ -323,7 +324,7 @@ function Same60(props: { others: ArchetypeList[]; oneEvent: boolean }) {
         )}
       </For>
       <Show when={props.others.length > SAME60_FIRST}>
-        <button type='button' class='lists-linkbtn' onClick={() => setAll(v => !v)}>
+        <button type='button' class='link-btn' onClick={() => setAll(v => !v)}>
           {all() ? 'Show fewer' : `Show ${(props.others.length - SAME60_FIRST).toLocaleString()} more`}
         </button>
       </Show>

@@ -352,3 +352,13 @@
   top: auto;
   bottom: 100%;
 }
+/* Lifetime sits at the table's right edge, where a centred bubble was cut off
+   by the table's clip, so its bubble hangs left from the marker. */
+.set-impact-table th.set-impact-lifetime .info-tip-bubble {
+  left: auto;
+  right: -4px;
+  transform: translateY(2px);
+}
+.set-impact-table th.set-impact-lifetime .info-tip:is(:hover, :focus-visible, .open) .info-tip-bubble {
+  transform: none;
+}

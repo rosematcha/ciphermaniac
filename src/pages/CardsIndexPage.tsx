@@ -182,7 +182,7 @@ export function CardsIndexPage() {
             <Segmented<SortKey> options={SORT_OPTIONS} selected={sortKey()} onSelect={setSort} ariaLabel='Sort by' />
           </div>
           <Show when={panelOpen()}>
-            <div class='cards-filter-panel' id='cards-filter-panel'>
+            <div class='cards-filter-panel filter-room' id='cards-filter-panel'>
               <FilterGroups filters={filters} />
             </div>
           </Show>

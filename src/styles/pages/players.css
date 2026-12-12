@@ -90,7 +90,7 @@
    another fact about the player rather than something to press. */
 .player-compare {
   flex: none;
-  padding: 7px 12px;
+  padding-inline: 12px;
 }
 .player-tabs .tabs {
   margin-bottom: 20px;
@@ -155,6 +155,10 @@
    orange names blew the page's accent budget on its least important column and
    left nothing for the win rate and the top cuts. Same treatment the opponent
    links in an opened event's rounds already use. */
+/* Body size, though the cell is a muted one: the names are recoloured to ink. */
+.history-table .history-deck {
+  font-size: 13px;
+}
 .history-deck a {
   color: var(--fg);
   transition: color var(--ms-fast);

@@ -32,7 +32,7 @@ export function Actions(props: ActionsProps): JSX.Element {
     <div class='tl-actions'>
       <button
         type='button'
-        class='tl-btn'
+        class='btn btn-secondary tl-btn'
         classList={{ warn: armed() }}
         onClick={() => {
           if (armed()) {
@@ -44,10 +44,10 @@ export function Actions(props: ActionsProps): JSX.Element {
       >
         {armed() ? 'Reset everything?' : 'Reset'}
       </button>
-      <button type='button' class='tl-btn' onClick={() => props.onShare()}>
+      <button type='button' class='btn btn-secondary tl-btn' onClick={() => props.onShare()}>
         Share
       </button>
-      <button type='button' class='tl-btn primary' disabled={props.busy} onClick={() => props.onExport()}>
+      <button type='button' class='btn btn-primary tl-btn' disabled={props.busy} onClick={() => props.onExport()}>
         {props.busy ? 'Rendering…' : 'Export JPG'}
       </button>
     </div>
@@ -67,7 +67,7 @@ export function DockStrip(props: DockStripProps): JSX.Element {
         {label => (
           <>
             <span>Place {label()} in a tier</span>
-            <button type='button' class='tl-btn' onClick={() => props.onCancel()}>
+            <button type='button' class='btn btn-secondary tl-btn' onClick={() => props.onCancel()}>
               Cancel
             </button>
           </>

@@ -434,42 +434,24 @@
    BottomSheet component is shared, so its styles cannot live in one
    page's stylesheet. The sheet's groups, footer and apply button went
    with them; what remains below is cards-only (captions, inline groups,
-   Clear) and the .cards-filter-panel twins. */
+   Clear), shared with the desktop panel through .filter-room. */
 
-/* The desktop panel's twin of the sheet's "filter room" (components.css). */
-.cards-filter-panel .group {
-  padding-bottom: 18px;
-  margin-bottom: 18px;
-  border-bottom: 1px solid var(--rule);
-}
-.cards-filter-panel .group:last-child {
-  padding-bottom: 0;
-  margin-bottom: 0;
-  border-bottom: 0;
-}
-.cards-filter-panel .group-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg);
-  letter-spacing: 0.01em;
-  margin: 0 0 8px;
-}
 .sheet-body .group-caption,
-.cards-filter-panel .group-caption {
+.filter-room .group-caption {
   font-size: 11px;
   color: var(--muted);
   margin: -4px 0 9px;
 }
 /* Ace Spec collapses to one inline row: label left, toggle chip right. */
 .sheet-body .group-inline,
-.cards-filter-panel .group-inline {
+.filter-room .group-inline {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 .sheet-body .group-inline .group-label,
-.cards-filter-panel .group-inline .group-label {
+.filter-room .group-inline .group-label {
   margin: 0;
 }
 
@@ -534,19 +516,6 @@
 .pi-fold {
   padding: 10px 0 6px;
   border-top: 1px solid var(--rule);
-}
-.pi-linkbtn {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent-ink-hover);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-.pi-linkbtn:hover {
-  text-decoration: underline;
 }
 
 /* An opened archetype keeps a faint band down to its last line, edged by
@@ -651,33 +620,11 @@
 .pi-list-body {
   padding: 8px 0 14px 28px;
 }
-.deck-inline-list .is-marked {
-  font-weight: 700;
-  box-shadow: inset 2px 0 0 var(--accent);
-  padding-left: 7px;
-  margin-left: -9px;
-}
 .pi-list-body .deck-inline-list a {
   color: var(--fg);
   text-decoration: none;
 }
 .pi-list-body .deck-inline-list a:hover {
-  color: var(--accent-ink-hover);
-}
-.pi-list-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-top: 14px;
-  font-size: 12px;
-}
-.pi-list-foot .btn {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-.pi-list-foot a {
   color: var(--accent-ink-hover);
 }
 .pi-lists-foot {

@@ -196,11 +196,11 @@ export const RULINGS: Ruling[] = [
   {
     element: 'Chip shape',
     found:
-      'Two shape languages running side by side: square chips at --radius-sm (.chip, .au-chip, .badge) and full pills (.mini-chip, .rf-chip, .fb-suggest-chip, .mu-lens-chip). Every literal is now a token, so the split is visible rather than buried in px.',
+      'Two shape languages running side by side: square chips at --radius-sm (.chip, .au-chip, .badge) and full pills (.mini-chip, .rf-chip, .mu-lens-chip). Every literal is now a token, so the split is visible rather than buried in px.',
     ruling:
       'Square, at --radius-sm. STAMP is a hard-edged print system and a pill fights it. --radius-pill is reserved for a removable token — one that carries its own dismiss control, like .mu-lens-chip.',
     status: 'settled',
-    sites: ['cards.css (.mini-chip)', 'components.css (.rf-chip, .fb-suggest-chip)']
+    sites: ['cards.css (.mini-chip)', 'components.css (.rf-chip)']
   },
   {
     element: 'Button',
@@ -209,13 +209,7 @@ export const RULINGS: Ruling[] = [
     ruling:
       '.btn plus a variant is the only button. A page class may position or size a button; it may not restate its chrome.',
     status: 'settled',
-    sites: [
-      'social-graphics.css (.sg-btn)',
-      'components.css (.fb-bar-btn)',
-      'cards.css (.filters-btn)',
-      'trends.css (.trend-add)',
-      'in-loving-memory.css (.ilm-back)'
-    ]
+    sites: ['cards.css (.filters-btn)', 'trends.css (.trend-add)', 'in-loving-memory.css (.ilm-back)']
   },
   {
     element: 'Progress bar',
@@ -224,11 +218,7 @@ export const RULINGS: Ruling[] = [
     ruling:
       '8px tall, --surface-2 track, --accent fill, --radius-sm, no border. The matchup deviation gauge is a different component and keeps its rule border and centre baseline.',
     status: 'settled',
-    sites: [
-      'components.css (.fb-bar-track, 4px)',
-      'cards.css (.au-dist-bar, 9px)',
-      'survey.css (.results .bar-track, 12px, pill, bordered)'
-    ]
+    sites: ['cards.css (.au-dist-bar, 9px)', 'survey.css (.results .bar-track, 12px, pill, bordered)']
   },
   {
     element: 'Field chrome',

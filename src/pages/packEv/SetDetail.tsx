@@ -32,18 +32,18 @@ export function SetDetail(props: SetDetailProps) {
         <dl class='packev-band'>
           <Show when={costPerPack()}>
             {cost => (
-              <div class='packev-stat'>
+              <div class='fig packev-stat'>
                 <dd>{money(cost())}</dd>
                 <dt>Sealed market price</dt>
               </div>
             )}
           </Show>
-          <div class='packev-stat is-lead'>
+          <div class='fig packev-stat is-lead'>
             <dd>{money(props.payload.ev.perPack)}</dd>
             <dt>Expected value</dt>
           </div>
           <Show when={loss() !== null}>
-            <div class='packev-stat'>
+            <div class='fig packev-stat'>
               <dd class={(loss() ?? 0) > 0 ? 'is-down' : 'is-up'}>{loss()}%</dd>
               <dt>Expected loss</dt>
             </div>

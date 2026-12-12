@@ -19,6 +19,7 @@ import {
   stripCards,
   subset
 } from './filterModel';
+import '../../styles/deck-lists.css';
 import '../../styles/pages/archetype-lists.css';
 import '../../styles/pages/archetype-filters.css';
 
@@ -333,7 +334,7 @@ function Chips(props: {
           )}
         </For>
         <Show when={props.state.rules().length > 1}>
-          <button type='button' class='lists-linkbtn arche-chips-clear' onClick={() => props.state.clearRules()}>
+          <button type='button' class='link-btn arche-chips-clear' onClick={() => props.state.clearRules()}>
             Clear
           </button>
         </Show>
@@ -399,7 +400,7 @@ function CardMenu(props: CardMenuProps) {
             <div class='arche-menu-title'>
               <Show when={props.backLabel}>
                 {label => (
-                  <button type='button' class='lists-linkbtn arche-menu-back' onClick={() => props.nav.back()}>
+                  <button type='button' class='link-btn arche-menu-back' onClick={() => props.nav.back()}>
                     ‹ {label()}
                   </button>
                 )}
@@ -439,7 +440,7 @@ function CardMenu(props: CardMenuProps) {
                   <>
                     {i() > 0 ? ', ' : ''}
                     <span class='arche-cmenu-often-i'>
-                      <button type='button' class='lists-linkbtn' onClick={() => props.nav.partner(p.key)}>
+                      <button type='button' class='link-btn' onClick={() => props.nav.partner(p.key)}>
                         {props.pool.labels.get(p.key) ?? p.card.name}
                       </button>{' '}
                       {pct(p.inside * 100)}

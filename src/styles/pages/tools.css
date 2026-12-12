@@ -4,6 +4,10 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   max-width: 1180px;
 }
+/* A longer description takes the extra height, so titles line up across a row. */
+.tools-featured .arche {
+  grid-template-rows: auto auto 1fr;
+}
 
 @media (max-width: 900px) {
   .tools-featured {

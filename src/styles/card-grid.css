@@ -1,0 +1,68 @@
+/* The card grid shared by In Loving Memory and Meta Binder. Matches .card-tile
+   on /cards: no border box around the art, just the card itself on the page. */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+@media (max-width: 560px) {
+  /* Two 160px-min columns plus gap need ~424px — too tight for 384-412px
+     phones. A narrower minimum keeps two comfortable columns. */
+  .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: var(--space-2);
+  }
+}
+.grid-card {
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: 8px;
+  transition: transform var(--ms-fast) var(--ease-base);
+  /* Offscreen tiles skip layout and image decode — these grids run to several
+     hundred cards. Mirrors .card-tile. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+.grid-card:hover {
+  transform: translateY(-2px);
+}
+@media (max-width: 860px) {
+  .grid-card:hover {
+    transform: none;
+  }
+}
+/* Loading placeholder — shares the card's box model, drops its affordances. */
+.grid-card-skeleton {
+  pointer-events: none;
+  content-visibility: visible;
+}
+.grid-card-skeleton .skeleton {
+  display: inline-block;
+  vertical-align: middle;
+}
+.grid-card-img {
+  position: relative;
+  aspect-ratio: 2.5 / 3.5;
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+/* `contain`, not `cover`: cropping the art to fill the box cut the card frame
+   off and made every tile look mis-scaled. */
+.grid-card-img img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.grid-card-img .card-image-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}

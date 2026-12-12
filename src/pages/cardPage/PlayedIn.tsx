@@ -27,6 +27,7 @@ import {
   type PlayedInGroup
 } from './playedInModel';
 import { CopyStrip } from './CopyStrip';
+import '../../styles/deck-lists.css';
 
 interface PlayedInProps {
   rows: ArchetypeUsageRow[];
@@ -110,7 +111,7 @@ export function PlayedIn(props: PlayedInProps) {
         </For>
         <Show when={hidden() > 0}>
           <div class='pi-fold'>
-            <button type='button' class='pi-linkbtn' onClick={() => setUnfolded(v => !v)}>
+            <button type='button' class='link-btn' onClick={() => setUnfolded(v => !v)}>
               {unfolded() ? 'Show fewer' : `Show ${hidden()} more archetypes`}
             </button>
           </div>
@@ -272,7 +273,7 @@ function GroupLists(props: {
         <div class='pi-lists-foot'>
           <button
             type='button'
-            class='pi-linkbtn'
+            class='link-btn'
             onClick={() => setLimit(n => (n < props.lists.length ? n + LISTS_PER_GROUP_MORE : LISTS_PER_GROUP))}
           >
             {limit() < props.lists.length ? 'Show more' : 'Show fewer'}
@@ -356,7 +357,7 @@ function Finish(props: { record: ListRecord }) {
 
 function ListFooter(props: { record: ListRecord; archetype: { name: string; label: string }; tournament: string }) {
   return (
-    <div class='pi-list-foot'>
+    <div class='deck-list-foot'>
       <CopyDeckButton cards={props.record.cards} />
       <A href={`/archetypes/${encodeURIComponent(props.archetype.name)}`}>{props.archetype.label} →</A>
       <Show when={isLimitlessPlayScope(props.tournament, ONLINE) && isPlayEventId(props.record.event?.id ?? '')}>

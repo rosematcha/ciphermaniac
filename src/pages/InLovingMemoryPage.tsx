@@ -6,6 +6,7 @@ import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 import { resolved } from '../lib/resource';
 import { cardSupercategory } from '../lib/cardStats';
+import '../styles/card-grid.css';
 import '../styles/pages/in-loving-memory.css';
 import { R2_ORIGIN } from '../lib/constants';
 
@@ -322,7 +323,7 @@ export function InLovingMemoryPage() {
             when={filteredItems().length > 0}
             fallback={<EmptyState title='No cards in this category.' description='Try another tab.' />}
           >
-            <div class='ilm-grid'>
+            <div class='card-grid'>
               <For each={filteredItems()}>{item => <Card item={item} />}</For>
             </div>
           </Show>
@@ -334,14 +335,14 @@ export function InLovingMemoryPage() {
 
 function MasterLoading() {
   return (
-    <div class='ilm-grid' aria-busy='true'>
-      {/* Shaped like `.ilm-card`: the art box is a 2.5:3.5 aspect, so a tile's
+    <div class='card-grid' aria-busy='true'>
+      {/* Shaped like `.grid-card`: the art box is a 2.5:3.5 aspect, so a tile's
           height follows its column width and a flat pixel value is only ever
           right at one breakpoint. */}
       <For each={Array.from({ length: 12 })}>
         {() => (
-          <div class='ilm-card ilm-card-skeleton'>
-            <div class='ilm-card-img' />
+          <div class='grid-card grid-card-skeleton'>
+            <div class='grid-card-img' />
             <div class='ilm-card-meta'>
               <div class='ilm-card-bar' />
               <div class='ilm-card-foot'>
@@ -359,8 +360,8 @@ function MasterLoading() {
 
 function Card(props: { item: MasterItem }) {
   return (
-    <div class='ilm-card'>
-      <div class='ilm-card-img'>
+    <div class='grid-card'>
+      <div class='grid-card-img'>
         {/* CardImage, not a hand-rolled /thumbnails URL. The old version built
             one proxy URL per card and latched to a permanent placeholder on the
             first onError, with no retry — and an archetype here is 110-290

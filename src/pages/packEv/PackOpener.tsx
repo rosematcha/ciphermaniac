@@ -231,20 +231,20 @@ export function PackOpener(props: PackOpenerProps) {
 
       <Show when={opened().packs > 0}>
         <dl class='packev-band'>
-          <div class='packev-stat'>
+          <div class='fig packev-stat'>
             <dd>{Math.round(shownPacks())}</dd>
             <dt>Packs opened</dt>
           </div>
-          <div class='packev-stat'>
+          <div class='fig packev-stat'>
             <dd>{money(shownValue())}</dd>
             <dt>Pulled</dt>
           </div>
           <Show when={spent() !== null}>
-            <div class='packev-stat'>
+            <div class='fig packev-stat'>
               <dd>{money(shownSpent())}</dd>
               <dt>Spent</dt>
             </div>
-            <div class='packev-stat'>
+            <div class='fig packev-stat'>
               <dd class={net() >= 0 ? 'is-up' : 'is-down'}>{signed(shownNet())}</dd>
               <dt>
                 Against cost

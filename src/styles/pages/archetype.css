@@ -33,11 +33,6 @@
   font-variant-numeric: tabular-nums;
 }
 .arche-fig {
-  display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  gap: 2px;
-  min-width: 0;
   padding: 0 20px;
   border-left: 1px solid var(--rule);
 }
@@ -47,28 +42,6 @@
 }
 .arche-fig:last-child {
   padding-right: 0;
-}
-.arche-fig dd,
-.arche-fig dt {
-  margin: 0;
-}
-.arche-fig dd {
-  color: var(--fg);
-  font-size: clamp(17px, 1.7vw, 21px);
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-.arche-fig dt {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  white-space: nowrap;
-}
-/* The figure a page is about carries the accent. */
-.arche-fig.is-lead dd {
-  color: var(--accent-ink);
 }
 /* A thin-sample win rate is shown, but not with the weight of a solid one. */
 .arche-fig.is-muted dd {

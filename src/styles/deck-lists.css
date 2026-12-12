@@ -1,0 +1,31 @@
+/* Pieces the card page's Played in and the archetype Lists tab both draw. */
+.link-btn {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-ink-hover);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+/* The row of actions under an opened deck list. */
+.deck-list-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 14px;
+  font-size: 12px;
+}
+.deck-list-foot .btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.deck-list-foot a {
+  color: var(--accent-ink-hover);
+}

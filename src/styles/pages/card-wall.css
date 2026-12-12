@@ -23,7 +23,6 @@
   position: relative;
   aspect-ratio: var(--cw-aspect, 1.7778);
   width: min(100%, calc(68vh * var(--cw-aspect, 1.7778)));
-  margin-inline: auto;
   overflow: hidden;
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-md);
@@ -78,7 +77,10 @@
 .cw-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  /* 10px between rows leaves room for each button's touch apron. */
+  gap: 10px var(--space-2);
+  /* Ghost buttons: pull their padding out so the words sit on the panel's edge. */
+  margin-inline: -14px;
   padding-bottom: var(--space-3);
   border-bottom: var(--border-width) solid var(--rule);
 }
@@ -182,7 +184,6 @@
   padding: 4px 10px;
   font-size: 12px;
 }
-
 
 /* Capped rather than collapsed: the list has to be visible enough that people
    discover they can curate it, without pushing the export controls off screen. */
@@ -294,7 +295,7 @@
 }
 
 @media (max-width: 640px) {
-  /* Finger-sized thumbs, matching the treatment the feedback sliders get. */
+  /* Finger-sized thumbs. */
   .cw-field input[type='range'] {
     height: 28px;
   }

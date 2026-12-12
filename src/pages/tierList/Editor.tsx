@@ -416,16 +416,16 @@ function Footer(props: {
     <footer>
       <Show when={props.existing}>
         {existing => (
-          <button type='button' class='tl-btn danger' onClick={() => props.onDelete(existing().id)}>
+          <button type='button' class='btn btn-secondary tl-btn danger' onClick={() => props.onDelete(existing().id)}>
             Delete
           </button>
         )}
       </Show>
       <span class='grow' />
-      <button type='button' class='tl-btn' onClick={() => props.onClose()}>
+      <button type='button' class='btn btn-secondary tl-btn' onClick={() => props.onClose()}>
         Cancel
       </button>
-      <button type='button' class='tl-btn primary' disabled={!props.canSave} onClick={() => props.onSave()}>
+      <button type='button' class='btn btn-primary tl-btn' disabled={!props.canSave} onClick={() => props.onSave()}>
         {props.existing ? 'Save' : 'Add'}
       </button>
     </footer>

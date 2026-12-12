@@ -227,7 +227,8 @@
   background: var(--surface);
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  height: var(--control-h);
+  padding: 0 10px;
 }
 
 .lm-field input[type='text']:focus-visible,
@@ -455,26 +456,4 @@
 }
 
 /* No phone breakpoints below: the tool itself is gated to 900px and up (see
-   .lm-warning), so anything narrower never renders the stage or controls. */
-
-/* ---- Desktop-only notice ---- */
-
-/* Shown instead of the tool under 900px. Mirrors .sg-warning on Social
-   Graphics so the two tools refuse the same way. */
-.lm-warning {
-  display: grid;
-  gap: 4px;
-  padding: var(--space-3) var(--space-4);
-  border: var(--border-width) solid #b3541e;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, #e07b4a 12%, var(--surface));
-  color: var(--fg);
-  font-size: 14px;
-  line-height: 1.45;
-}
-.lm-warning strong {
-  font-weight: 700;
-}
-.lm-warning span {
-  color: var(--muted);
-}
+   .tool-notice), so anything narrower never renders the stage or controls. */

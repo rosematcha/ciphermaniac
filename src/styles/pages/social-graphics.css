@@ -25,24 +25,6 @@
   padding: var(--space-4);
 }
 
-.sg-warning {
-  display: grid;
-  gap: 4px;
-  padding: var(--space-3) var(--space-4);
-  border: var(--border-width) solid #b3541e;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, #e07b4a 12%, var(--surface));
-  color: var(--fg);
-  font-size: 14px;
-  line-height: 1.45;
-}
-.sg-warning strong {
-  font-weight: 700;
-}
-.sg-warning span {
-  color: var(--muted);
-}
-
 .sg-row {
   display: flex;
   flex-wrap: wrap;
@@ -61,41 +43,6 @@
   margin-top: var(--space-2);
 }
 
-.sg-btn {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  padding: 9px 16px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--fg);
-  cursor: pointer;
-  transition:
-    transform var(--ms-fast) var(--ease-base),
-    background var(--ms-fast) var(--ease-base);
-}
-.sg-btn:hover {
-  background: var(--surface-2);
-}
-.sg-btn:active {
-  transform: scale(var(--press-scale));
-}
-.sg-btn.primary {
-  background: var(--accent-fill);
-  color: var(--accent-fg);
-  border-color: var(--accent);
-}
-.sg-btn.primary:hover {
-  background: var(--accent-fill-hover);
-}
-.sg-btn[disabled] {
-  opacity: 0.4;
-  cursor: not-allowed;
-  transform: none;
-}
-
 .sg-stage {
   overflow-x: auto;
   background: var(--surface-2);
@@ -103,7 +50,8 @@
   border-radius: var(--radius-md);
   padding: var(--space-5);
   display: flex;
-  justify-content: center;
+  /* `safe` keeps the canvas's left edge reachable when it is wider than the stage. */
+  justify-content: safe center;
   /* Break out of the page's max-width so the 1280px canvas fits on
      wider viewports. Falls back to horizontal scroll on narrow ones. */
   width: min(100vw - var(--space-4) * 2, 1400px);

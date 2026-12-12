@@ -99,7 +99,7 @@ export function QuickRank(props: QuickRankProps): JSX.Element {
     <div class='tl-queue' role='dialog' aria-modal='true' aria-label='Quick rank'>
       <div class='tl-qhead'>
         <span class='num'>{queue().length} left</span>
-        <button type='button' class='tl-btn' onClick={() => props.onClose()}>
+        <button type='button' class='btn btn-secondary tl-btn' onClick={() => props.onClose()}>
           Done
         </button>
       </div>
@@ -131,7 +131,7 @@ export function QuickRank(props: QuickRankProps): JSX.Element {
         </For>
       </div>
 
-      <button type='button' class='tl-btn tl-skip' disabled={queue().length < 2} onClick={skip}>
+      <button type='button' class='btn btn-secondary tl-btn tl-skip' disabled={queue().length < 2} onClick={skip}>
         Skip
       </button>
     </div>

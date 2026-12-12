@@ -1326,7 +1326,7 @@ test('a lazy route whose chunk a deploy removed recovers with one reload', async
   await page.goto('/tools/social-graphics', { waitUntil: 'load' });
   // The reload is what makes the route render at all; without recovery the
   // page stays on its Suspense fallback forever.
-  await expect(page.locator('.sg-controls, .sg-warning')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.sg-controls, .tool-notice')).toBeVisible({ timeout: 15_000 });
   expect(poisoned, 'the stale-chunk response should have been served once').toBe(true);
   expect(errors, 'the preload failure should be handled, not thrown').toEqual([]);
 });
@@ -1573,7 +1573,7 @@ test('on a touch pointer the export is shown on screen rather than navigated to 
   await gotoClean(page, '/tools/tier-list');
   await expect(page.locator('.tl-tray .tl-item').first()).toBeVisible();
 
-  await page.locator('.tl-actions .tl-btn.primary').tap();
+  await page.locator('.tl-actions .tl-btn.btn-primary').tap();
   const shot = page.locator('.tl-shot img');
   await expect(shot).toBeVisible({ timeout: 25_000 });
   await expect(shot).toHaveAttribute('src', /^blob:/);
@@ -1699,7 +1699,7 @@ test('the export inlines card art at the size it is drawn, not the size of its f
   }
   await expect(page.locator('.tl-board .card-stack-slot img[data-loaded]')).toHaveCount(12);
 
-  await page.locator('.tl-dockbar .tl-btn.primary').tap();
+  await page.locator('.tl-dockbar .tl-btn.btn-primary').tap();
   const svg = await page.waitForFunction(() => (window as unknown as { exportSvg?: string }).exportSvg);
   // The images alone, not the whole SVG: its embedded fonts and inline styles
   // run to a megabyte on their own and are not what this is about.

@@ -440,22 +440,6 @@ body:not(.tl-labels) .tl-ico {
   display: flex;
   gap: 6px;
 }
-.tl-btn {
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 7px 13px;
-  background: var(--surface);
-  color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.tl-btn.primary {
-  background: var(--accent-fill);
-  color: var(--accent-fg);
-  border-color: var(--accent);
-}
 .tl-btn.warn {
   border-color: var(--negative);
   color: var(--negative);
@@ -525,10 +509,6 @@ body:not(.tl-labels) .tl-ico {
 .tl-btn.danger {
   border-color: var(--negative);
   color: var(--negative);
-}
-.tl-btn[disabled] {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 .tl-picks {
   display: flex;
@@ -664,7 +644,7 @@ body:not(.tl-labels) .tl-ico {
   font-weight: 600;
   color: var(--muted);
   background: none;
-  border: 1px dashed var(--rule);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   padding: 8px 12px;
   cursor: pointer;
@@ -927,6 +907,8 @@ body:not(.tl-labels) .tl-ico {
      they take the 44px a finger needs rather than the 34px a mouse does. */
   .tl-actions .tl-btn {
     flex: 1;
+    justify-content: center;
+    padding-inline: 10px;
     min-height: 44px;
     white-space: nowrap;
   }

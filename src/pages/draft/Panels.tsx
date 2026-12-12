@@ -452,15 +452,15 @@ export function MyPicks(props: { store: DraftStore; onSignIn: OpenSignIn }) {
       </h2>
       <Show when={props.store.loaded()} fallback={<Skeleton height='160px' />}>
         <dl class='stat-band dr-stat-band'>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>Points</dt>
             <dd>{points(wallet().balance)}</dd>
           </div>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>Riding</dt>
             <dd>{points(riding(wallet()))}</dd>
           </div>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>Settled</dt>
             <dd>{signed(settledNet(wallet()))}</dd>
           </div>

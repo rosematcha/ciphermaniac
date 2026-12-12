@@ -256,7 +256,7 @@ export function SocialGraphicsPage() {
       <Show
         when={!isNarrow()}
         fallback={
-          <div class='sg-warning' role='note'>
+          <div class='tool-notice' role='note'>
             <strong>This tool is built for desktop.</strong>
             <span>
               Social Graphics composes a fixed 1280px export canvas for sharing on social media — it needs a larger
@@ -266,7 +266,7 @@ export function SocialGraphicsPage() {
         }
       >
         <Show when={isFirefox}>
-          <div class='sg-warning' role='alert'>
+          <div class='tool-notice' role='alert'>
             <strong>Heads up — exports misrender in Firefox.</strong>
             <span>
               The PNG/JPG export drops the #1 card&apos;s deck-count line and warps the hero image in Firefox, because
@@ -337,14 +337,19 @@ export function SocialGraphicsPage() {
 
           <div class='sg-actions'>
             <button
-              class='sg-btn primary'
+              class='btn btn-primary'
               type='button'
               disabled={exportBlocked()}
               onClick={() => void exportImage('png')}
             >
               {exportLabel('png')}
             </button>
-            <button class='sg-btn' type='button' disabled={exportBlocked()} onClick={() => void exportImage('jpg')}>
+            <button
+              class='btn btn-secondary'
+              type='button'
+              disabled={exportBlocked()}
+              onClick={() => void exportImage('jpg')}
+            >
               {exportLabel('jpg')}
             </button>
             <Show when={error()}>

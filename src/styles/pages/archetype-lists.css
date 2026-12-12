@@ -81,19 +81,6 @@
 .lists-empty {
   margin: 12px 0;
 }
-.lists-linkbtn {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent-ink-hover);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-.lists-linkbtn:hover {
-  text-decoration: underline;
-}
 
 .lists-table .data {
   table-layout: fixed;
@@ -208,13 +195,6 @@
 .lists-body .deck-inline-list a:hover {
   color: var(--accent-ink-hover);
 }
-/* The marked slots: the same edge the card page uses for its card. */
-.lists-body .deck-inline-list .is-marked {
-  font-weight: 700;
-  box-shadow: inset 2px 0 0 var(--accent);
-  padding-left: 7px;
-  margin-left: -9px;
-}
 .lists-skipped {
   margin: 12px 0 0;
   font-size: 13px;
@@ -225,22 +205,6 @@
   text-decoration: none;
 }
 .lists-skipped a:hover {
-  color: var(--accent-ink-hover);
-}
-.lists-body-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-top: 14px;
-  font-size: 12px;
-}
-.lists-body-foot .btn {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-.lists-body-foot a {
   color: var(--accent-ink-hover);
 }
 /* Pilots who ran the same 60: ruled rows under the deck, laid out like the table's. */
@@ -268,7 +232,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lists-same .lists-linkbtn {
+.lists-same .link-btn {
   margin-top: 8px;
 }
 

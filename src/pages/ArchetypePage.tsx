@@ -503,7 +503,7 @@ function Stat(props: {
   children: JSX.Element;
 }) {
   return (
-    <div class='arche-fig' classList={{ 'is-lead': props.lead, 'is-muted': props.muted }}>
+    <div class='fig arche-fig' classList={{ 'is-lead': props.lead, 'is-muted': props.muted }}>
       <dt>{props.label}</dt>
       <dd>
         {/* Inline and inside the line box, so the figure keeps its height when it lands. */}

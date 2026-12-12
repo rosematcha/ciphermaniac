@@ -21,6 +21,7 @@
 
 /* ---- The tile: the cards-page tile with the change over the art ---- */
 .trend-tile {
+  container: trend-tile / inline-size;
   content-visibility: visible;
 }
 .trend-tile .card-tile-card {
@@ -94,5 +95,18 @@
 @media (max-width: 480px) {
   .trends-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A tile under 120px is too narrow for the change and the share side by side,
+   so the share would be cut off at its edge. */
+@container trend-tile (width < 120px) {
+  .trend-tile .card-tile-overlay {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 4px;
+  }
+  .trend-tile .trend-tile-change {
+    font-size: 14px;
   }
 }

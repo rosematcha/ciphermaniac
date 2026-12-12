@@ -73,7 +73,6 @@
   font-size: 22px;
   color: var(--muted);
   background: var(--bg);
-  border-style: dashed;
   opacity: 1;
 }
 .arche-strip-add:disabled {
@@ -275,7 +274,7 @@
   font-size: 13px;
   color: var(--muted);
 }
-.arche-cmenu-often .lists-linkbtn {
+.arche-cmenu-often .link-btn {
   font-size: inherit;
 }
 .arche-cmenu-often-i {

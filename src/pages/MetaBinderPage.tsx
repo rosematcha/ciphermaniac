@@ -15,6 +15,7 @@ import { ONLINE_META_NAME } from '../lib/constants';
 import { latestValue, resolved } from '../lib/resource';
 import { type BinderArchetypeInput, type BinderCard, binderChecklist, buildBinder } from '../lib/metaBinder';
 import { escapeHtml } from '../lib/labelmaker/queue';
+import '../styles/card-grid.css';
 import '../styles/pages/meta-binder.css';
 
 /** Archetypes at or above this meta share are selected on first load. */
@@ -338,14 +339,14 @@ export function MetaBinderPage() {
 
 function BinderLoading() {
   return (
-    <div class='mb-grid' aria-busy='true'>
-      {/* Shaped like `.mb-card` rather than a flat block: the art box is a 2.5:3.5
+    <div class='card-grid' aria-busy='true'>
+      {/* Shaped like `.grid-card` rather than a flat block: the art box is a 2.5:3.5
           aspect, so a tile's height follows its column width and no single pixel
           value is right at more than one breakpoint. */}
       <For each={Array.from({ length: 12 })}>
         {() => (
-          <div class='mb-card mb-card-skeleton'>
-            <div class='mb-card-img' />
+          <div class='grid-card grid-card-skeleton'>
+            <div class='grid-card-img' />
             <div class='mb-card-meta'>
               <span class='mb-card-name'>
                 <Skeleton width='75%' height='1em' />
@@ -371,7 +372,7 @@ function BinderSection(props: { title: string; count: number; note?: string; chi
           <span class='mb-section-note'>{props.note}</span>
         </Show>
       </h2>
-      <div class='mb-grid'>{props.children as never}</div>
+      <div class='card-grid'>{props.children as never}</div>
     </section>
   );
 }
@@ -379,8 +380,8 @@ function BinderSection(props: { title: string; count: number; note?: string; chi
 function BinderTile(props: { card: BinderCard; price: number | null }) {
   const pct = () => Math.round(props.card.deckShare * 100);
   return (
-    <div class='mb-card'>
-      <div class='mb-card-img'>
+    <div class='grid-card'>
+      <div class='grid-card-img'>
         <Show
           when={props.card.set && props.card.number !== undefined}
           fallback={<div class='mb-card-ph'>{props.card.name}</div>}

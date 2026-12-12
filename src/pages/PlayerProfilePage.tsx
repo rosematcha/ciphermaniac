@@ -119,29 +119,29 @@ function ProfileBody(props: { profile: PlayerProfile; playerId: string }) {
         {/* dt before dd keeps the list valid; the band flips them so the figure
             reads first and the label sits under it. */}
         <dl class='stat-band player-stats'>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>Record</dt>
             <dd>{summary().record}</dd>
           </div>
-          <div class='stat-band-item is-lead'>
+          <div class='fig stat-band-item is-lead'>
             <dt>Win rate</dt>
             <dd>{summary().winRate == null ? '—' : `${summary().winRate}%`}</dd>
           </div>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>
               Day 2s <small>· {summary().day2Rate}%</small>
             </dt>
             <dd>{s().day2s}</dd>
           </div>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>Top cuts</dt>
             <dd>{s().topCuts}</dd>
           </div>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>{s().tournamentWins === 1 ? 'Title' : 'Titles'}</dt>
             <dd>{s().tournamentWins}</dd>
           </div>
-          <div class='stat-band-item'>
+          <div class='fig stat-band-item'>
             <dt>Median finish</dt>
             <dd>{summary().medianFinish}</dd>
           </div>

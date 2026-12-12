@@ -135,7 +135,7 @@
    how they sit on a real page. */
 .stg-spec-stage {
   background: var(--bg);
-  border: 1px dashed var(--rule);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   padding: var(--space-4);
   display: flex;

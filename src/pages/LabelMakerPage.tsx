@@ -372,7 +372,7 @@ export function LabelMakerPage() {
       </section>
 
       <Show when={isNarrow()}>
-        <div class='lm-warning' role='note'>
+        <div class='tool-notice' role='note'>
           <strong>This tool is built for desktop.</strong>
           <span>
             The label preview needs a wide screen to read at print scale, and the finished label goes to a thermal

@@ -54,11 +54,11 @@ export function Shot(props: ShotProps): JSX.Element {
           <span>Press and hold the image to save it</span>
         </Show>
         <Show when={shareable}>
-          <button type='button' class='tl-btn primary' onClick={() => void shareFile(props.file)}>
+          <button type='button' class='btn btn-primary tl-btn' onClick={() => void shareFile(props.file)}>
             Save image
           </button>
         </Show>
-        <button type='button' class='tl-btn' onClick={() => props.onClose()}>
+        <button type='button' class='btn btn-secondary tl-btn' onClick={() => props.onClose()}>
           Done
         </button>
       </div>

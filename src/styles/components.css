@@ -754,23 +754,20 @@
   background: var(--surface);
   font-variant-numeric: tabular-nums;
 }
-.stat-band-item {
+/* A figure over its caption: the stat band, the archetype header, Pack EV.
+   Each strip adds only its own padding and rules. */
+.fig {
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
   gap: 3px;
   min-width: 0;
-  padding: 11px 16px;
-  border-left: 1px solid var(--rule);
 }
-.stat-band-item:first-child {
-  border-left: 0;
-}
-.stat-band-item dd,
-.stat-band-item dt {
+.fig dd,
+.fig dt {
   margin: 0;
 }
-.stat-band-item dd {
+.fig dd {
   color: var(--fg);
   font-size: clamp(17px, 1.7vw, 21px);
   font-weight: 700;
@@ -778,17 +775,26 @@
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.stat-band-item dt {
+.fig dt {
   font-size: 11px;
   font-weight: 500;
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* The figure a page is about carries the accent. */
-.stat-band-item.is-lead dd {
+.fig.is-lead dd {
   color: var(--accent-ink);
+}
+.stat-band-item {
+  padding: 11px 16px;
+  border-left: 1px solid var(--rule);
+}
+.stat-band-item:first-child {
+  border-left: 0;
+}
+.stat-band-item dt {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Secondary detail rides in the label rather than beside the figure, where
    two numbers side by side read as one mangled one. */
@@ -935,12 +941,30 @@
   place-items: center;
   gap: 12px;
 }
+.tool-notice {
+  /* A tool's notice in place of, or above, the tool: desktop only, or an
+     export caveat. Shared by Social Graphics and the label maker. */
+  display: grid;
+  gap: 4px;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--warning);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  font-size: 14px;
+  line-height: 1.45;
+}
+.tool-notice strong {
+  font-weight: 700;
+}
+.tool-notice span {
+  color: var(--muted);
+}
 .empty-state-mark {
   width: 56px;
   height: 56px;
   display: grid;
   place-items: center;
-  border: 1.5px dashed var(--border);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   color: var(--muted);
 }
@@ -1023,12 +1047,17 @@
   row-gap: 0;
 }
 /* Under 620px a share and a deck count only sometimes fit side by side, and
-   which way they land can flip when the web font swaps in. Stack them
-   outright so a tile's height never depends on font metrics. */
+   which way they land can flip when the web font swaps in. Give the deck
+   count its own line, with any trend beside the share, so every tile has two
+   stat lines and shares line up across a row. */
 @container arche-gallery (width < 620px) {
   .arche-gallery .arche-stats {
-    flex-direction: column;
-    align-items: flex-start;
+    justify-content: flex-start;
+    column-gap: 6px;
+  }
+  .arche-gallery .arche-decks {
+    order: 1;
+    flex-basis: 100%;
   }
 }
 .arche-gallery .arche-share {
@@ -1109,7 +1138,7 @@
   display: grid;
   place-items: center;
   background: var(--surface-2);
-  border: 1px dashed var(--border);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   color: var(--muted);
   padding: 12px;
@@ -1256,6 +1285,10 @@
     flex-basis: 100%;
     min-width: 0;
   }
+  /* A view switch fits beside the search, as on Players. */
+  .filter-row:has(> .segmented) .search {
+    flex: 1 1 0;
+  }
   .filter-row > .chips {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1305,6 +1338,13 @@
   display: grid;
   gap: 3px;
   font-size: 13px;
+}
+/* A deck's marked slots: the card a page is about, or a filter's match. */
+.deck-inline-list .is-marked {
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 7px;
+  margin-left: -9px;
 }
 .deck-inline-list b {
   font-variant-numeric: tabular-nums;
@@ -1358,7 +1398,7 @@
   font-size: 12px;
   color: var(--muted);
   background: transparent;
-  border: 1px dashed var(--rule);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition:
@@ -1597,12 +1637,6 @@ a.home-major:hover .home-major-name {
   display: grid;
   gap: 6px;
 }
-.card-page-hero h1 {
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-}
 .card-page-hero .card-meta-row {
   display: flex;
   gap: 8px;
@@ -1676,9 +1710,6 @@ a.home-major:hover .home-major-name {
     margin-bottom: 18px;
     padding-bottom: 14px;
   }
-  .card-page-hero h1 {
-    font-size: 26px;
-  }
 }
 .card-page-left {
   display: grid;
@@ -1706,7 +1737,7 @@ a.home-major:hover .home-major-name {
   width: 100%;
   height: 100%;
   border-radius: var(--radius-lg);
-  border: 1px dashed var(--border);
+  border: 1px solid var(--rule);
   background: var(--surface);
 }
 
@@ -1900,7 +1931,7 @@ a.home-major:hover .home-major-name {
   height: 100%;
   aspect-ratio: auto;
   border-radius: var(--radius-md);
-  border: 1px dashed var(--border);
+  border: 1px solid var(--rule);
   background: var(--surface);
 }
 
@@ -2079,6 +2110,12 @@ a.home-major:hover .home-major-name {
 .prose a {
   font-weight: 500;
 }
+/* The package underlines links in running text; a prose list is running text too. */
+.prose li a:not(.btn) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+}
 /* Glossary definition list (the Pack EV method notes). */
 .glossary {
   display: grid;
@@ -2102,559 +2139,6 @@ a.home-major:hover .home-major-name {
   }
   .glossary dd {
     margin-bottom: 8px;
-  }
-}
-
-/* ---------- Advanced filter builder (matches design-explore.html FB-B) ---------- */
-.advanced-panel {
-  margin-top: 4px;
-}
-
-.fb-frame {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 18px 20px 16px;
-}
-.fb-controls {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px 18px;
-  margin-bottom: 14px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--rule);
-}
-@media (min-width: 640px) {
-  .fb-controls {
-    grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-    align-items: end;
-  }
-}
-.fb-field {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.fb-field-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-.fb-threshold-out {
-  font-variant-numeric: tabular-nums;
-  color: var(--fg);
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
-  font-weight: 700;
-}
-.fb-range {
-  width: 100%;
-  accent-color: var(--accent);
-}
-@media (max-width: 640px) {
-  /* Larger thumb for finger ergonomics. accent-color still themes both tracks
-     and the thumb body; we only inflate the thumb's hit area + visual size. */
-  .fb-range {
-    height: 28px;
-  }
-  .fb-range::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--accent);
-    border: 1px solid var(--border);
-    margin-top: -10px;
-  }
-  .fb-range::-moz-range-thumb {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--accent);
-    border: 1px solid var(--border);
-  }
-  .fb-range::-webkit-slider-runnable-track {
-    height: 4px;
-    background: var(--surface-2);
-    border-radius: 2px;
-  }
-  .fb-range::-moz-range-track {
-    height: 4px;
-    background: var(--surface-2);
-    border-radius: 2px;
-  }
-}
-
-.fb-b-search {
-  position: relative;
-  margin-bottom: 14px;
-}
-.fb-b-search input {
-  width: 100%;
-  padding: 10px 12px 10px 34px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--fg);
-  font: inherit;
-  font-size: 13px;
-  transition:
-    border-color var(--ms-fast),
-    box-shadow var(--ms-fast);
-}
-.fb-b-search input:focus {
-  outline: none;
-  border-color: var(--focus-color);
-  box-shadow: var(--focus-ring);
-}
-.fb-b-search-icon {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 700;
-  pointer-events: none;
-}
-.fb-b-popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 4px;
-  z-index: 10;
-  max-height: 50vh;
-  max-height: 50dvh;
-  overflow-y: auto;
-  box-shadow: var(--shadow-float);
-}
-.fb-b-popover .item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 13px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.fb-b-popover .item:hover,
-.fb-b-popover .item.highlighted {
-  background: var(--surface-2);
-}
-.fb-b-popover .item .name {
-  font-weight: 500;
-  flex: 1;
-}
-.fb-b-popover .item .meta {
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.fb-b-rules-head {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--rule);
-  margin-bottom: 2px;
-}
-.fb-b-rules-head b {
-  color: var(--fg);
-}
-
-.fb-b-row {
-  display: grid;
-  grid-template-columns: 1fr 138px 96px 28px;
-  gap: 10px;
-  align-items: center;
-  padding: 8px 0;
-  font-size: 13px;
-  border-bottom: 1px solid var(--rule);
-}
-.fb-b-row:last-of-type {
-  border-bottom: 0;
-}
-@media (max-width: 640px) {
-  .fb-b-row {
-    grid-template-columns: 1fr auto auto;
-    grid-template-areas:
-      'name name name'
-      'op count remove';
-    column-gap: var(--space-2);
-    row-gap: 6px;
-    padding: 10px 0;
-  }
-  .fb-b-row .card-name {
-    grid-area: name;
-  }
-  .fb-b-row .count-input {
-    grid-area: count;
-  }
-  .fb-b-row .remove {
-    grid-area: remove;
-    width: 28px;
-    height: 28px;
-  }
-}
-.fb-b-row .card-name {
-  font-weight: 500;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fb-b-row .count-input {
-  display: flex;
-  align-items: stretch;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  font-size: 12px;
-}
-.fb-b-row .count-input .op-label {
-  padding: 4px 6px;
-  background: var(--surface-2);
-  font-weight: 700;
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
-  display: grid;
-  place-items: center;
-  min-width: 28px;
-  cursor: pointer;
-  border: 0;
-  border-right: 1px solid var(--border);
-  transition: background var(--ms-fast);
-}
-.fb-b-row .count-input .op-label:hover:not(:disabled) {
-  background: var(--rule);
-}
-.fb-b-row .count-input .op-label:disabled {
-  cursor: not-allowed;
-}
-.fb-b-row .count-input input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  padding: 4px 8px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  -moz-appearance: textfield;
-}
-.fb-b-row .count-input input::-webkit-outer-spin-button,
-.fb-b-row .count-input input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-/* The input itself is borderless inside the bordered .count-input wrapper
-   (which clips with overflow: hidden), so the accent focus ring lives on the
-   wrapper via :focus-within instead of the input. */
-.fb-b-row .count-input:focus-within {
-  border-color: var(--focus-color);
-  box-shadow: var(--focus-ring);
-}
-.fb-b-row .count-input input:focus {
-  outline: none;
-}
-.fb-b-row .count-input.disabled {
-  opacity: 0.4;
-}
-.fb-b-row .remove {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  transition:
-    background var(--ms-fast),
-    color var(--ms-fast);
-}
-.fb-b-row .remove:hover {
-  background: var(--surface-2);
-  color: var(--negative);
-}
-
-.fb-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-top: 14px;
-  margin-top: 14px;
-  border-top: 1px solid var(--rule);
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.fb-count {
-  font-size: 13px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.fb-count b {
-  color: var(--fg);
-  font-weight: 700;
-  font-size: 15px;
-}
-.fb-count-muted {
-  font-style: italic;
-}
-.fb-actions {
-  display: flex;
-  gap: 6px;
-}
-
-/* ============================================================
-   Filters → "build toward 60" tooling: pool meter, PTCGL export,
-   the prefer-this-or-that questionnaire, and co-occurrence chips.
-   ============================================================ */
-.fb-build {
-  display: grid;
-  gap: 12px;
-}
-
-/* Compact pool + export toolbar — one quiet row above the card list. */
-.fb-bar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.fb-bar-meter {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1 1 220px;
-  min-width: 180px;
-}
-.fb-bar-count {
-  font-size: 13px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.fb-bar-count b {
-  color: var(--fg);
-  font-weight: 700;
-  font-size: 15px;
-}
-.fb-bar-track {
-  flex: 1;
-  height: 4px;
-  min-width: 60px;
-  background: var(--surface-2);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.fb-bar-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 2px;
-}
-.fb-bar-track.is-complete .fb-bar-fill {
-  background: var(--positive);
-}
-.fb-bar-track.is-over .fb-bar-fill {
-  background: var(--negative);
-}
-.fb-bar-over {
-  font-size: 12px;
-  color: var(--negative);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.fb-bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.fb-bar-msg {
-  font-size: 12px;
-  color: var(--positive);
-  font-weight: 600;
-  margin-right: 6px;
-}
-.fb-bar-btn {
-  background: transparent;
-  border: 0;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition:
-    color var(--ms-fast),
-    background var(--ms-fast);
-}
-.fb-bar-btn:hover:not(:disabled) {
-  color: var(--fg);
-  background: var(--surface-2);
-}
-.fb-bar-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* Questionnaire — quiet text trigger, then a tight card. */
-.fb-narrow {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
-  color: var(--accent-ink);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 7px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition:
-    background var(--ms-fast),
-    border-color var(--ms-fast);
-}
-.fb-narrow:hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-color: var(--accent);
-}
-/* Questionnaire lives inside the filter box, set off by a rule like the foot. */
-.fb-quiz-section {
-  display: grid;
-  gap: 12px;
-  padding-top: 14px;
-  margin-top: 14px;
-  border-top: 1px solid var(--rule);
-}
-.fb-quiz {
-  display: grid;
-  gap: 12px;
-}
-.fb-quiz-head {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
-}
-.fb-quiz-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-}
-.fb-quiz-opt {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  text-align: left;
-  transition:
-    border-color var(--ms-fast),
-    background var(--ms-fast);
-}
-.fb-quiz-opt:hover {
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
-.fb-quiz-opt .name {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--fg);
-}
-.fb-quiz-opt .pct {
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.fb-quiz-foot {
-  display: flex;
-  gap: 2px;
-}
-.fb-quiz-foot button {
-  background: transparent;
-  border: 0;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition:
-    color var(--ms-fast),
-    background var(--ms-fast);
-}
-.fb-quiz-foot button:hover {
-  color: var(--fg);
-  background: var(--surface-2);
-}
-
-/* Co-occurrence suggestions — inline chips. */
-.fb-suggest {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.fb-suggest-label {
-  font-size: 12px;
-  color: var(--muted);
-}
-.fb-suggest-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--positive) 40%, var(--border));
-  border-radius: var(--radius-pill);
-  font: inherit;
-  font-size: 12px;
-  color: var(--fg);
-  cursor: pointer;
-  transition:
-    border-color var(--ms-fast),
-    background var(--ms-fast);
-}
-.fb-suggest-chip:hover {
-  background: var(--surface-2);
-  border-color: var(--positive);
-}
-.fb-suggest-chip .pct {
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.fb-suggest-chip .plus {
-  color: var(--positive);
-  font-weight: 700;
-}
-
-@media (max-width: 640px) {
-  .fb-quiz-options {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -2827,30 +2311,9 @@ a.home-major:hover .home-major-name {
    viewports and on any device whose primary pointer is a finger.
    ===================================================================== */
 @media (max-width: 640px), (pointer: coarse) {
-  /* iOS Safari zooms the viewport on any focused input under 16px, so every
-     visit that starts by searching starts by pinching back out. */
-  .search {
-    font-size: 16px;
-  }
-
   .pagination button {
     min-height: 44px;
     min-width: 44px;
-  }
-
-  /* Icon-only buttons (row remove and lens clear) render
-     24-32px square — the glyph stays small, only the hit area grows. */
-  .fb-b-row .remove {
-    min-width: 44px;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .fb-bar-btn,
-  .fb-quiz-foot button {
-    min-height: 44px;
   }
 }
 
@@ -3036,6 +2499,7 @@ body[data-mode='dark'] .sheet-scrim.open {
 .filters-btn .fb-count {
   font-size: 13px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--accent-fg);
   line-height: 1;
 }

@@ -47,15 +47,16 @@ main.page {
 }
 
 /* Keep the footer outside the shifting viewport while route data is still
-   represented by skeletons. The floor disappears with the loading state. */
-main.page:has(.skeleton) {
+   represented by skeletons. The floor disappears with the loading state. The
+   style guide's skeleton specimens are not a loading state. */
+main.page:has(.skeleton:not(.stg-spec-stage *)) {
   min-height: 100dvh;
   transition-delay: 0s;
 }
 main.page + .site-footer {
   transition: visibility 0s 350ms;
 }
-main.page:has(.skeleton) + .site-footer {
+main.page:has(.skeleton:not(.stg-spec-stage *)) + .site-footer {
   visibility: hidden;
   transition-delay: 0s;
 }
