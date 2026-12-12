@@ -21,7 +21,7 @@
 
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,7 +104,82 @@ interface Hit {
 
 type Check = (rule: CssRule, ctx: CheckContext) => Hit[];
 
+/** Splits at the characters `sep` matches, outside any (...). */
+function splitTop(text: string, sep: RegExp): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const ch of text) {
+    depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+    if (depth === 0 && sep.test(ch)) {
+      parts.push('');
+    } else {
+      parts[parts.length - 1] += ch;
+    }
+  }
+  return parts.filter(part => part.trim() !== '');
+}
+
+/** A compound split into its own text, with every (...) left out, and the
+    argument lists of its own :is() and :where(), which style the subject too
+    (one nested in :has() or :not() does not). */
+function scanCompound(compound: string): { outer: string; args: string[] } {
+  const args: string[] = [];
+  let outer = '';
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < compound.length; i += 1) {
+    const ch = compound[i] ?? '';
+    if (ch === '(') {
+      if (depth === 0 && /:(?:is|where)$/.test(compound.slice(0, i))) {
+        start = i + 1;
+      }
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        args.push(compound.slice(start, i));
+        start = -1;
+      }
+    } else if (depth === 0) {
+      outer += ch;
+    }
+  }
+  return { outer, args };
+}
+
+/** An attribute selector through its closing bracket, reading quoted values and escapes whole. */
+const ATTRIBUTE = /\[(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\]/g;
+
+/** What each selector in a list styles: its last compound, plus the subjects
+    inside that compound's :is() and :where(). Attribute selectors are emptied
+    first, so their quoted text reads as neither a class nor a combinator. */
+function subjects(selector: string): string[] {
+  return splitTop(selector.replace(ATTRIBUTE, '[]'), /,/).flatMap(part => {
+    const { outer, args } = scanCompound(splitTop(part, /[\s>+~]/).pop() ?? '');
+    return [outer, ...args.flatMap(subjects)];
+  });
+}
+
+/** Properties that draw a control's face rather than place it. */
+const FACE_PROPERTY =
+  /^(-webkit-)?appearance$|^background(-.+)?$|^border(-.+)?$|^box-shadow$|^padding(-.+)?$|^font(-.+)?$|^(min-|max-)?height$|^color$/;
+
 const CHECKS: Check[] = [
+  // Ruling: "Select". The package's .select draws every native menu; a page
+  // may place one (width, margin, grid, flex) but not redraw its face.
+  rule => {
+    if (!subjects(rule.selector).some(subject => /^select(?![\w-])|\.select(?![\w-])/.test(subject))) {
+      return [];
+    }
+    const face = rule.body
+      .split(';')
+      .map(part => part.split(':')[0]?.trim().toLowerCase() ?? '')
+      .filter(prop => FACE_PROPERTY.test(prop));
+    return face.length > 0
+      ? [{ rule: 'select-face', message: `${face.join(', ')} on a select — the package's .select owns the face` }]
+      : [];
+  },
+
   // Ruling: "Type scale". One named scale; no eyeballed half-steps.
   rule => {
     const value = decl(rule.body, 'font-size');
@@ -246,34 +321,33 @@ function sheetFiles(): string[] {
     .filter(f => f.endsWith('.css'));
 }
 
+/** Every ruling broken in one sheet's source, with the rule that breaks it. */
+export function sheetDrift(source: string): (Hit & { selector: string; line: number })[] {
+  const rules = parseRules(source);
+  const ctx: CheckContext = {
+    focusWithin: rules
+      .filter(r => r.selector.includes(':focus-within'))
+      .map(r => r.selector.replace(':focus-within', '').trim())
+  };
+  return rules.flatMap(rule =>
+    CHECKS.flatMap(check => check(rule, ctx)).map(hit => ({ ...hit, selector: rule.selector, line: rule.line }))
+  );
+}
+
 function collectFindings(): Finding[] {
-  const findings: Finding[] = [];
-  for (const file of sheetFiles()) {
+  return sheetFiles().flatMap(file => {
     const short = file.replace('src/styles/', '');
     if (EXEMPT_SHEETS.includes(short)) {
-      continue;
+      return [];
     }
-    const rules = parseRules(readFileSync(join(ROOT, file), 'utf8'));
-    const ctx: CheckContext = {
-      focusWithin: rules
-        .filter(r => r.selector.includes(':focus-within'))
-        .map(r => r.selector.replace(':focus-within', '').trim())
-    };
-    for (const rule of rules) {
-      for (const check of CHECKS) {
-        for (const hit of check(rule, ctx)) {
-          findings.push({
-            key: `${short}|${hit.rule}|${rule.selector}`,
-            file: short,
-            line: rule.line,
-            rule: hit.rule,
-            message: hit.message
-          });
-        }
-      }
-    }
-  }
-  return findings;
+    return sheetDrift(readFileSync(join(ROOT, file), 'utf8')).map(hit => ({
+      key: `${short}|${hit.rule}|${hit.selector}`,
+      file: short,
+      line: hit.line,
+      rule: hit.rule,
+      message: hit.message
+    }));
+  });
 }
 
 /**
@@ -375,9 +449,11 @@ function runCheck(findings: Finding[]): void {
   console.log(`design-drift: no new drift (${baseline.length} known, tracked on /style)`);
 }
 
-const allFindings = [...collectFindings(), ...collectCollisions()];
-if (UPDATE) {
-  writeBaseline(allFindings.map(f => f.key));
-} else {
-  runCheck(allFindings);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const allFindings = [...collectFindings(), ...collectCollisions()];
+  if (UPDATE) {
+    writeBaseline(allFindings.map(f => f.key));
+  } else {
+    runCheck(allFindings);
+  }
 }

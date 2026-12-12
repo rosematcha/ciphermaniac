@@ -433,30 +433,6 @@ body:not(.tl-labels) .tl-ico {
   align-items: center;
   margin: 0 0 16px;
 }
-.tl-conf .sel {
-  font: inherit;
-  font-size: 13px;
-  padding: 7px 28px 7px 11px;
-  color: var(--fg);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  appearance: none;
-  cursor: pointer;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position:
-    right 13px center,
-    right 8px center;
-  background-size:
-    5px 5px,
-    5px 5px;
-  background-repeat: no-repeat;
-}
-.tl-conf .sel:hover {
-  border-color: var(--accent);
-}
 .tl-conf .grow {
   flex: 1;
 }
@@ -483,16 +459,6 @@ body:not(.tl-labels) .tl-ico {
 .tl-btn.warn {
   border-color: var(--negative);
   color: var(--negative);
-}
-
-/* On/off in this app is a `.chip`: filled with the accent when it is on. The
-   toolbar's own controls run a few px taller than a chip does in a filter row,
-   so the metrics are matched here — the pressed treatment is the language, the
-   padding is not. */
-.tl-conf .chip {
-  padding: 7px 12px;
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .tl-edit {
@@ -836,7 +802,7 @@ body:not(.tl-labels) .tl-ico {
   .tl-artwork {
     order: 2;
   }
-  .tl-conf .sel,
+  .tl-conf .select,
   .tl-conf .tl-combo {
     order: 3;
   }
@@ -851,11 +817,8 @@ body:not(.tl-labels) .tl-ico {
     justify-content: center;
     white-space: nowrap;
   }
-  .tl-conf .sel {
+  .tl-conf .select {
     flex: 1 1 200px;
-    width: auto;
-    height: 36px;
-    font-size: 14px;
   }
   /* Same shape as the format select it stands in for on the other tab: wide
      enough to read a card name, and sharing its row with the Labels chip
@@ -1174,4 +1137,15 @@ body:not(.tl-labels) .tl-ico {
   margin-right: auto;
   font-size: 12px;
   color: var(--muted);
+}
+
+/* On touch each control carries a 5px apron above and below its face, which
+   already spaces wrapped rows. */
+@media (max-width: 640px), (pointer: coarse) {
+  .tl-conf {
+    row-gap: 0;
+  }
+  .tl-conf .chip {
+    padding-inline: 9px;
+  }
 }

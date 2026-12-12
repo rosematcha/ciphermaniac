@@ -122,6 +122,10 @@
   justify-self: start;
   max-width: 100%;
   flex-wrap: wrap;
+  height: auto;
+}
+.cw-field .segmented button {
+  min-height: var(--control-h);
 }
 
 /* ---------- Per-row direction and speed ---------- */
@@ -148,7 +152,7 @@
 }
 
 .cw-row .segmented button {
-  padding: 4px 9px;
+  padding-inline: 9px;
   font-variant-numeric: tabular-nums;
 }
 

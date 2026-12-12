@@ -309,9 +309,9 @@ export function InLovingMemoryPage() {
             onSelect={setCategory}
             ariaLabel='Card category'
           />
-          <label class='ilm-sort'>
+          <label class='field ilm-sort'>
             Sort
-            <select value={sort()} onChange={e => setSort(e.currentTarget.value as SortMode)}>
+            <select class='select' value={sort()} onChange={e => setSort(e.currentTarget.value as SortMode)}>
               <For each={SORT_OPTIONS}>{o => <option value={o.value}>{o.label}</option>}</For>
             </select>
           </label>

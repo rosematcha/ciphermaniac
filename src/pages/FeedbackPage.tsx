@@ -142,7 +142,7 @@ function ReplyFields(props: ReplyProps) {
         <Field id='feedback-method' label='Where should it go?'>
           <select
             id='feedback-method'
-            class='feedback-input feedback-select'
+            class='select'
             value={props.method}
             onChange={event => props.onMethod(event.currentTarget.value as ContactMethod)}
           >
@@ -160,7 +160,7 @@ function ReplyFields(props: ReplyProps) {
         <Field id='feedback-handle' label='Address or handle' error={props.error}>
           <input
             id='feedback-handle'
-            class='feedback-input'
+            class='search'
             type={isEmail() ? 'email' : 'text'}
             autocomplete={isEmail() ? 'email' : 'off'}
             maxLength={FEEDBACK_LIMITS.handle}
@@ -330,7 +330,7 @@ export function FeedbackPage(): JSX.Element {
                   <Field id='feedback-page' label={PAGE_LABEL} marker='optional'>
                     <input
                       id='feedback-page'
-                      class='feedback-input'
+                      class='search'
                       maxLength={FEEDBACK_LIMITS.page}
                       value={page()}
                       onInput={event => setPage(event.currentTarget.value)}

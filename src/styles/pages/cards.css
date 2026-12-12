@@ -385,7 +385,7 @@
 }
 /* Open (but unfiltered) reads as pressed: the panel below is its extension. */
 .filters-btn--labeled.is-open:not(.is-active) {
-  background: var(--surface-2);
+  background-color: var(--surface-2);
   color: var(--fg);
 }
 .filters-btn--labeled.is-active {

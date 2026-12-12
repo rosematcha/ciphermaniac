@@ -162,11 +162,11 @@ function PlayerSlot(props: {
               onFocus={() => props.onActivate()}
             />
             <Show when={matches().length > 0}>
-              <ul class='compare-picker-list'>
+              <ul class='menu compare-picker-list'>
                 <For each={matches()}>
                   {p => (
                     <li>
-                      <button type='button' class='compare-picker-item' onClick={() => pick(p.playerId)}>
+                      <button type='button' class='menu-item compare-picker-item' onClick={() => pick(p.playerId)}>
                         <span class='cardname'>{p.name}</span>
                         <span class='muted-cell'>{p.eventCount} events</span>
                       </button>

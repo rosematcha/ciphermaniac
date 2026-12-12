@@ -31,7 +31,6 @@
     "complexity:a405938a3ffed0672d8b93cf1254d712c2a26e1c7ff725cb409ed9080afc4b19:Async function 'main' has a complexity of 18. Maximum allowed is 12."
   ],
   "scripts/check-design-drift.ts": [
-    "max-depth:8e1d69e979e3e0bcf27a4106446e898cafa98a67544c9bf854f454cb86ab752f:Blocks are nested too deeply (4). Maximum allowed is 3.",
     "max-depth:7f75f128cd06cf5456cb5fddb1e465b3cca755f31077a59d4c29f8f90935a89f:Blocks are nested too deeply (4). Maximum allowed is 3."
   ],
   "scripts/check-repo-metadata.ts": [

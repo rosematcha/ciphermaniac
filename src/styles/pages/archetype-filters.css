@@ -429,53 +429,31 @@
 }
 
 /* ---------- Venue and finish: native menus ---------- */
-.arche-filter-select {
-  appearance: none;
-  height: var(--control-h);
-  max-width: 100%;
-  padding: 0 28px 0 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 13px center / 5px 5px no-repeat,
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%) right 8px center / 5px 5px no-repeat var(--field);
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
+.arche-toolbar-controls.has-filters {
+  gap: 6px;
 }
-.arche-filter-select.is-on {
-  background-color: color-mix(in srgb, var(--fg) 7%, var(--field));
-  color: var(--fg);
+.arche-toolbar-controls > .select:first-child {
+  width: 108px;
 }
-.arche-filter-select:focus-visible {
-  border-color: var(--focus-color);
-  box-shadow: var(--focus-ring);
-  outline: none;
+.arche-toolbar-controls > .select:last-child {
+  width: 114px;
 }
-.arche-filter-select option {
-  background: var(--surface);
-  color: var(--fg);
-}
-@media (pointer: coarse) {
-  .arche-filter-select {
-    height: 44px;
-    font-size: 16px;
+@media (min-width: 641px) and (pointer: fine) {
+  .arche-toolbar .tabs button {
+    height: 31px;
+    padding-block: 0;
   }
 }
-/* A phone gives the menus the full row, sharing it when venue is there. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) {
   .arche-toolbar-controls.has-filters {
-    align-self: stretch;
+    align-self: flex-start;
+    flex-wrap: nowrap;
   }
-  .arche-filter-select {
-    flex: 1;
-    min-width: 0;
-    height: 44px;
-    font-size: 16px;
+  .arche-toolbar-controls > .select:first-child {
+    width: 120px;
   }
-  .arche-filter-select:only-child {
-    flex: none;
+  .arche-toolbar-controls > .select:last-child {
+    width: 128px;
   }
 }
 .arche-toolbar-controls.is-inert {

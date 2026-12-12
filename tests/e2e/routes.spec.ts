@@ -446,6 +446,18 @@ test('the tournament selector writes scope history and omits the default', async
   await expect.poll(() => new URL(page.url()).searchParams.has('scope')).toBe(false);
 });
 
+test('closing the tournament selector hands focus back to its trigger', async ({ page }) => {
+  await gotoClean(page, '/archetypes');
+  const trigger = page.locator('.t-selector-trigger');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('searchbox', { name: 'Search tournaments' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Tournament' })).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test('the tournament selector shows five Standard events until More', async ({ page }) => {
   await gotoClean(page, '/archetypes');
   await page.locator('.t-selector-trigger').click();
@@ -1325,7 +1337,7 @@ test('a past format ranks its own archetypes and keeps the previews toggle', asy
   await gotoClean(page, '/tools/tier-list');
   await expect(page.getByRole('tab', { name: 'Previews', exact: true })).toBeVisible();
 
-  await page.locator('.tl-conf select.sel').selectOption('ex');
+  await page.locator('.tl-conf select.select').selectOption('ex');
   await expect(page.getByRole('tab', { name: 'Previews', exact: true })).toBeVisible();
   await expect(page.locator('.tl-tray .tl-item').first()).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.tl-tray')).toContainText('Synthetic Vintage Deck');
@@ -1337,7 +1349,7 @@ test('previews survive a format change and draw the cards of the new one', async
   await page.getByRole('tab', { name: 'Previews', exact: true }).click();
   await expect(page.locator('.tl-tray .tl-prev').first()).toBeAttached({ timeout: 15_000 });
 
-  await page.locator('.tl-conf select.sel').selectOption('ex');
+  await page.locator('.tl-conf select.select').selectOption('ex');
   // A vintage format's art comes off pokemontcg.io rather than the Limitless
   // CDN, so this is also the check that that source is wired up at all.
   await expect(page.locator('.tl-tray .tl-prev').first()).toBeAttached({ timeout: 15_000 });

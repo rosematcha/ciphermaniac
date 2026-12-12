@@ -174,3 +174,14 @@ test('images arriving while paused trigger one redraw @mobile', async ({ page })
   expect(await step(page)).toBe(0);
   expect(await pixels(page)).not.toBe(unloaded);
 });
+
+test('arrow keys walk a row speed without losing focus', async ({ page }) => {
+  await mount(page);
+  const speed = page.getByRole('radiogroup', { name: 'Row 1 speed' });
+  await speed.getByRole('radio', { name: '1×' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const last = speed.getByRole('radio', { name: '3×' });
+  await expect(last).toBeChecked();
+  await expect(last).toBeFocused();
+});

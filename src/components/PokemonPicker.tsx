@@ -124,14 +124,14 @@ export function PokemonPicker(props: PokemonPickerProps) {
         </Show>
       </div>
       <Show when={open() && results().length > 0}>
-        <ul class='lm-picker-results' id={listboxId()} role='listbox' aria-label={props.label}>
+        <ul class='menu lm-picker-results' id={listboxId()} role='listbox' aria-label={props.label}>
           <For each={results()}>
             {(slug, i) => (
               <li
                 id={optionId(i())}
                 role='option'
                 aria-selected={i() === activeIndex() ? 'true' : 'false'}
-                class={i() === activeIndex() ? 'active' : ''}
+                class='menu-item'
                 // mousedown, not click: blur fires first and would close the list.
                 onMouseDown={e => {
                   e.preventDefault();

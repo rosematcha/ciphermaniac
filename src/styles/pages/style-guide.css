@@ -173,6 +173,9 @@
   padding: 1px 5px;
 }
 
+.stg-menu {
+  width: 200px;
+}
 .stg-row {
   display: inline-flex;
   align-items: center;

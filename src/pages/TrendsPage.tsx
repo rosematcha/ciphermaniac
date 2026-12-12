@@ -412,7 +412,12 @@ function ChartSection(props: {
               </For>
               <Show when={addable().length > 0}>
                 <div class='trends-rail-add'>
-                  <select aria-label='Add an archetype to the chart' disabled={atCap()} onChange={onAdd}>
+                  <select
+                    class='select is-prompt'
+                    aria-label='Add an archetype to the chart'
+                    disabled={atCap()}
+                    onChange={onAdd}
+                  >
                     <option value=''>{atCap() ? `Showing ${MAX_LINES} lines` : 'Add archetype…'}</option>
                     <For each={addable()}>{s => <option value={s.name}>{s.label}</option>}</For>
                   </select>

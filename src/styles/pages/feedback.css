@@ -87,11 +87,9 @@
   min-height: 64px;
   resize: vertical;
 }
-/* Native selects clip descenders at the text line-height with block padding. */
-.feedback-select {
-  min-height: 40px;
-  padding-block: 8px;
-  line-height: normal;
+.feedback-field > :is(.select, .search) {
+  width: 100%;
+  min-width: 0;
 }
 @media (max-width: 640px) {
   /* Under 16px, iOS zooms the page when a field takes focus. */

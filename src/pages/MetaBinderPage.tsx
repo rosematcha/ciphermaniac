@@ -228,9 +228,10 @@ export function MetaBinderPage() {
       </section>
 
       <div class='mb-controls'>
-        <label class='mb-tournament'>
+        <label class='field mb-tournament'>
           Event
           <select
+            class='select'
             value={tournament()}
             onChange={e => {
               // A different event has a different archetype list, so the old
@@ -248,7 +249,7 @@ export function MetaBinderPage() {
         <Show
           when={!isNarrow()}
           fallback={
-            <button type='button' class='btn btn-secondary mb-sheet-trigger' onClick={() => setSheetOpen(true)}>
+            <button type='button' class='chip mb-sheet-trigger' onClick={() => setSheetOpen(true)}>
               {selected().length} archetype{selected().length === 1 ? '' : 's'}
             </button>
           }

@@ -82,6 +82,7 @@ function ThermalFields(props: { output: OutputState }) {
         <label for='lm-printer'>Model</label>
         <select
           id='lm-printer'
+          class='select'
           value={props.output.custom.enabled ? CUSTOM : props.output.printerId()}
           onChange={e => selectPrinter(e.currentTarget.value)}
         >
@@ -94,6 +95,7 @@ function ThermalFields(props: { output: OutputState }) {
           <label for='lm-label-size'>Label size</label>
           <select
             id='lm-label-size'
+            class='select'
             value={props.output.labelId()}
             onChange={e => props.output.setLabelId(e.currentTarget.value)}
           >
@@ -118,6 +120,7 @@ function StickerSizeField(props: { output: OutputState }) {
       <label for='lm-sticker-size'>Sticker size</label>
       <select
         id='lm-sticker-size'
+        class='select'
         value={props.output.custom.enabled ? CUSTOM : props.output.stickerId()}
         onChange={e => select(e.currentTarget.value)}
       >

@@ -64,12 +64,12 @@ export function TopNav() {
               </A>
               <Show when={l.menu}>
                 {menu => (
-                  <div class='topnav-menu'>
+                  <div class='menu topnav-menu'>
                     <For each={menu()}>
                       {m => (
                         <A
                           href={m.href}
-                          class='topnav-menu-link'
+                          class='menu-item topnav-menu-link'
                           onMouseEnter={() => prefetchRoute(m.href)}
                           onFocus={() => prefetchRoute(m.href)}
                         >

@@ -50,29 +50,8 @@
   align-items: center;
 }
 
-.sg-row label {
-  display: grid;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.sg-row select {
-  font: inherit;
-  font-size: 13px;
-  color: var(--fg);
-  background: var(--bg);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
+.sg-row .select {
   min-width: 280px;
-  font-variant-numeric: tabular-nums;
-}
-.sg-row select:focus-visible {
-  outline: none;
-  border-color: var(--focus-color);
-  box-shadow: var(--focus-ring);
 }
 
 .sg-actions {

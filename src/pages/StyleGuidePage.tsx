@@ -1,6 +1,7 @@
 import { createSignal, For, type JSX, Match, onCleanup, onMount, type ParentComponent, Show, Switch } from 'solid-js';
 import { Badge } from '../components/Badge';
 import { ChipGroup, SearchInput } from '../components/Chip';
+import { Combo } from '@ciphermaniac/design/components/Combo';
 import { EmptyState } from '../components/EmptyState';
 import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
 import { Pagination } from '../components/Pagination';
@@ -243,10 +244,77 @@ function ChipSpecimens(props: {
       </Spec>
       <Spec
         selector='.search'
-        rule='A field on the page background: --surface. Shown at its current --radius-md; the ruling puts every field on --radius-sm.'
+        rule='A field on the page background: --surface, --radius-sm, the same face as the select and chip beside it.'
         wide
       >
         <SearchInput value={props.search} onInput={props.onSearch} placeholder='Search cards' />
+      </Spec>
+    </div>
+  );
+}
+
+const FORMATS = ['Standard', 'Expanded', 'GLC'];
+const PICKS = ['Charizard ex', 'Dragapult ex', 'Gardevoir ex', 'Gholdengo ex', 'Raging Bolt ex'];
+
+/** A native select with the same options in each state, so only the state differs. */
+function FormatSelect(props: { class?: string; prompt?: boolean; disabled?: boolean }) {
+  return (
+    <select class={props.class ? `select ${props.class}` : 'select'} aria-label='Format' disabled={props.disabled}>
+      <Show when={props.prompt}>
+        <option value=''>Add format…</option>
+      </Show>
+      <For each={FORMATS}>{format => <option>{format}</option>}</For>
+    </select>
+  );
+}
+
+function SelectSpecimens(props: { pick: string; onPick: (v: string) => void }) {
+  return (
+    <div class='stg-grid'>
+      <Spec selector='select.select' rule='A native menu, drawn as the search field’s sibling. The value sits at 500.'>
+        <FormatSelect />
+      </Spec>
+      <Spec selector='.select.is-prompt' rule='The shown option is a placeholder: muted, at 400.'>
+        <FormatSelect class='is-prompt' prompt />
+      </Spec>
+      <Spec
+        selector='.select.is-on'
+        rule='A filter that narrows the view: a tint and a firmer edge, no change of weight.'
+      >
+        <FormatSelect class='is-on' />
+      </Spec>
+      <Spec selector='.select:disabled' rule='Half opacity and not-allowed.'>
+        <FormatSelect disabled />
+      </Spec>
+      <Spec selector='.menu > .menu-item' rule='Every floating list of choices. The current row is firmer and checked.'>
+        <div class='menu stg-menu'>
+          <div class='menu-group'>Standard</div>
+          <For each={FORMATS}>
+            {(format, i) => (
+              <button type='button' class='menu-item' aria-current={i() === 0 ? 'true' : undefined}>
+                {format}
+              </button>
+            )}
+          </For>
+        </div>
+      </Spec>
+      <Spec selector='.tl-combo' rule='Type to search: the box stands for the pick and turns into a search on focus.'>
+        <Combo
+          placeholder='Search cards'
+          options={PICKS}
+          label={name => name}
+          selected={props.pick}
+          width='220px'
+          onPick={props.onPick}
+        >
+          {/* Rows keep the art column; nothing on this page fetches, so it stays empty. */}
+          {name => (
+            <>
+              <span />
+              <b>{name}</b>
+            </>
+          )}
+        </Combo>
       </Spec>
     </div>
   );
@@ -441,6 +509,7 @@ export function StyleGuidePage(): JSX.Element {
   const [seg, setSeg] = createSignal('grid');
   const [tab, setTab] = createSignal('overview');
   const [search, setSearch] = createSignal('');
+  const [pick, setPick] = createSignal(PICKS[0]!);
   const [page, setPage] = createSignal(3);
 
   onMount(() => {
@@ -483,6 +552,7 @@ export function StyleGuidePage(): JSX.Element {
           search={search()}
           onSearch={setSearch}
         />
+        <SelectSpecimens pick={pick()} onPick={setPick} />
       </Section>
 
       <Section title='Data display'>

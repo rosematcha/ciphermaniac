@@ -243,12 +243,6 @@
   left: 50%;
   transform: translateX(-50%);
   min-width: 190px;
-  display: grid;
-  padding: 4px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-float);
   opacity: 0;
   visibility: hidden;
   transition:
@@ -269,17 +263,7 @@
   }
 }
 .topnav-menu-link {
-  font-size: 13px;
-  color: var(--muted);
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
   white-space: nowrap;
-}
-.topnav-menu-link:hover,
-.topnav-menu-link:focus-visible {
-  color: var(--fg);
-  background: var(--surface-2);
-  text-decoration: none;
 }
 
 .topnav-actions {
@@ -307,6 +291,27 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--fg);
+}
+/* In the bar the field takes the shared face (see .search in the package),
+   so it and the scope select beside it are one height and one edge. */
+.topnav .gsearch-input {
+  box-sizing: border-box;
+  width: 196px;
+  height: var(--control-h);
+  padding: 0 11px;
+  border: 0 solid transparent;
+  border-block-width: var(--control-apron);
+  border-radius: var(--radius-sm) / calc(var(--radius-sm) + var(--control-apron));
+  background: var(--surface) padding-box;
+  box-shadow: inset 0 0 0 1px var(--field-edge, var(--border));
+}
+.topnav .gsearch-input:hover {
+  box-shadow: inset 0 0 0 1px var(--fg);
+}
+.topnav .gsearch-input:focus {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--focus-color);
 }
 .gsearch-input::placeholder {
   color: var(--muted);
@@ -394,21 +399,44 @@
   color: var(--muted);
   padding: 10px;
 }
+/* Only on phones, where it joins the scope select as one group: the same
+   face, no right edge (the select's left edge is the seam). */
 .gsearch-trigger {
   display: none;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  box-sizing: border-box;
+  width: 44px;
+  height: var(--control-h);
+  border: 0 solid transparent;
+  border-block-width: var(--control-apron);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm) / calc(var(--radius-sm) + var(--control-apron)) 0 0
+    calc(var(--radius-sm) + var(--control-apron));
+  background: var(--surface) padding-box;
+  box-shadow:
+    inset 1px 0 var(--field-edge, var(--border)),
+    inset 0 1px var(--field-edge, var(--border)),
+    inset 0 -1px var(--field-edge, var(--border));
   color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  transition: background-color var(--ms-fast);
+}
+.gsearch-trigger:hover {
+  background-color: var(--surface-2);
+}
+.gsearch-trigger:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--focus-color);
 }
 @media (max-width: 900px) {
-  .gsearch-input {
+  .topnav .gsearch-input {
     width: 160px;
-    min-height: 44px;
+  }
+}
+/* iOS zooms into a focused field under 16px. */
+@media (pointer: coarse) {
+  .topnav .gsearch-input {
+    font-size: 16px;
   }
 }
 @media (max-width: 640px) {
@@ -445,12 +473,6 @@
     min-width: 0;
     max-width: 100%;
   }
-  .t-selector-trigger {
-    min-width: 0;
-  }
-  .t-selector-label {
-    min-width: 0;
-  }
   .topnav-links {
     grid-area: links;
     gap: var(--space-4);
@@ -476,8 +498,6 @@
   }
   .t-selector-trigger {
     max-width: 100%;
-    padding: 8px 10px;
-    min-height: 44px;
   }
 }
 /* The search and scope controls are separate buttons, but visually read as
@@ -488,16 +508,9 @@
   .topnav-actions {
     gap: 0;
   }
-  .topnav-actions .gsearch-trigger {
-    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-    border-right: 0;
-    transition: background var(--ms-fast);
-  }
-  .topnav-actions .gsearch-trigger:hover {
-    background: var(--surface-2);
-  }
   .topnav-actions .t-selector-trigger {
-    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
   }
 }
 
@@ -577,59 +590,45 @@
   }
 }
 
-/* ---------- Tournament selector ---------- */
+/* ---------- Tournament selector ----------
+   The trigger is a button, because its panel searches, but it wears the
+   select face (.select) so it reads as the same control as the page's menus. */
 .t-selector {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
 }
 .t-selector-trigger {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  width: 178px;
   font-size: 12px;
-  color: var(--fg);
-  font-weight: 500;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  transition:
-    background var(--ms-fast),
-    transform var(--ms-fast);
-  max-width: 280px;
+  text-align: left;
 }
-.t-selector-trigger:hover {
-  background: var(--surface-2);
+/* A button, not a native select: after a mouse pick hands focus back, it rings
+   only for the keyboard. */
+.t-selector-trigger:focus:not(:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--field-edge, var(--border));
 }
-.t-selector-trigger:active {
-  transform: scale(var(--press-scale));
+.t-selector-trigger:focus:not(:focus-visible):hover {
+  box-shadow: inset 0 0 0 1px var(--fg);
 }
 .t-selector-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.t-selector-caret {
-  color: var(--muted);
-  font-size: 10.5px;
-}
 .t-selector-pop {
   position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  width: min(360px, 90vw);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 10px;
   z-index: 60;
-  display: grid;
-  gap: 8px;
+  top: calc(100% + 4px);
+  right: 0;
+  width: min(360px, calc(100vw - 24px));
+  padding: 8px;
+  gap: 4px;
   max-height: 70vh;
   max-height: 70dvh;
-  box-shadow: var(--shadow-float);
 }
 .t-selector-pop .search {
   width: 100%;
@@ -640,23 +639,18 @@
   max-height: calc(70vh - 80px);
   max-height: calc(70dvh - 80px);
   display: grid;
-  gap: 4px;
+  margin: -4px;
+  padding: 4px;
   scrollbar-width: thin;
 }
 .t-selector-group {
   display: grid;
-  gap: 1px;
-}
-.t-selector-group-label {
-  font-size: 11px;
-  color: var(--muted);
-  padding: 8px 10px 4px;
 }
 .t-selector-more {
   justify-self: start;
   font-size: 12px;
   color: var(--accent-ink);
-  padding: 6px 10px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm);
   transition: background var(--ms-fast);
 }
@@ -666,40 +660,64 @@
 .t-selector-empty {
   font-size: 13px;
   color: var(--muted);
-  padding: 8px 10px;
-}
-.t-selector-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  padding: 7px 10px;
-  font-size: 13px;
-  color: var(--fg);
-  text-align: left;
-  border-radius: var(--radius-sm);
-  transition:
-    background var(--ms-fast),
-    color var(--ms-fast);
-}
-.t-selector-item:hover {
-  background: var(--surface-2);
-}
-.t-selector-item.active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--fg);
+  padding: 8px;
 }
 .t-selector-item .primary {
-  font-weight: 500;
-  text-overflow: ellipsis;
+  min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Every row keeps the check's slot, so the dates line up whichever row is
+   current. */
+.menu-item.t-selector-item::after {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: 0;
+}
 .t-selector-item .secondary {
+  flex-shrink: 0;
+  margin-left: auto;
   font-size: 11px;
+  font-weight: 400;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .t-selector-trigger {
+    width: 208px;
+    font-size: 16px;
+  }
+  .t-selector-pop {
+    gap: 0;
+    padding: 5px 8px 8px;
+  }
+}
+@media (max-width: 640px) {
+  .t-selector-trigger {
+    width: 182px;
+    padding-inline: 8px 24px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 384px) {
+  .t-selector-trigger {
+    padding-inline: 8px 22px;
+  }
+}
+@media (max-width: 369px) {
+  .t-selector-trigger {
+    font-size: 12px;
+  }
+  .t-selector-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.2;
+    white-space: normal;
+  }
 }
 
 /* ---------- Hero ---------- */
@@ -1434,6 +1452,12 @@
     align-self: flex-start;
   }
 }
+/* On touch the menus' own 5px aprons already space them from the tabs. */
+@media (max-width: 640px), (pointer: coarse) {
+  .arche-toolbar {
+    gap: 4px;
+  }
+}
 .badge.regulation {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
@@ -2128,26 +2152,6 @@ a.home-major:hover .home-major-name {
   text-transform: none;
   font-weight: 700;
 }
-.fb-select {
-  width: 100%;
-  height: var(--control-h);
-  padding: 0 10px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--fg);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  transition:
-    border-color var(--ms-fast),
-    box-shadow var(--ms-fast);
-}
-.fb-select:focus {
-  outline: none;
-  border-color: var(--focus-color);
-  box-shadow: var(--focus-ring);
-}
 .fb-range {
   width: 100%;
   accent-color: var(--accent);
@@ -2294,10 +2298,6 @@ a.home-major:hover .home-major-name {
   .fb-b-row .card-name {
     grid-area: name;
   }
-  .fb-b-row .op-select {
-    grid-area: op;
-    padding: 7px 10px;
-  }
   .fb-b-row .count-input {
     grid-area: count;
   }
@@ -2313,31 +2313,6 @@ a.home-major:hover .home-major-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.fb-b-row .op-select {
-  padding: 5px 8px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg);
-  cursor: pointer;
-  letter-spacing: -0.005em;
-  transition:
-    background var(--ms-fast),
-    border-color var(--ms-fast);
-}
-.fb-b-row .op-select:hover {
-  background: var(--surface-2);
-}
-.fb-b-row .op-select.include {
-  color: var(--positive);
-  border-color: color-mix(in srgb, var(--positive) 30%, var(--border));
-}
-.fb-b-row .op-select.exclude {
-  color: var(--negative);
-  border-color: color-mix(in srgb, var(--negative) 30%, var(--border));
 }
 .fb-b-row .count-input {
   display: flex;
@@ -2852,12 +2827,6 @@ a.home-major:hover .home-major-name {
    viewports and on any device whose primary pointer is a finger.
    ===================================================================== */
 @media (max-width: 640px), (pointer: coarse) {
-  .t-selector-trigger {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-
   /* iOS Safari zooms the viewport on any focused input under 16px, so every
      visit that starts by searching starts by pinching back out. */
   .search {
@@ -2882,13 +2851,6 @@ a.home-major:hover .home-major-name {
   .fb-bar-btn,
   .fb-quiz-foot button {
     min-height: 44px;
-  }
-
-  /* Tournament picker rows sit in a scrollable popover list; baseline
-     alignment reads wrong once the row grows, so center instead. */
-  .t-selector-item {
-    min-height: 44px;
-    align-items: center;
   }
 }
 
@@ -3029,41 +2991,47 @@ body[data-mode='dark'] .sheet-scrim.open {
    Written for the cards index, now shared with the live page: the square
    icon button that opens the filter room, and the removable chips that say
    what is set while it is closed. */
+/* The shared field face (see .search in the package), so it stands level with
+   the search beside it: on touch a 34px face inside a 44px tap. */
 .filters-btn {
+  box-sizing: border-box;
   flex-shrink: 0;
   color: var(--fg);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border: 0 solid transparent;
+  border-block-width: var(--control-apron);
+  border-radius: var(--radius-sm) / calc(var(--radius-sm) + var(--control-apron));
+  background: var(--surface) padding-box;
+  box-shadow: inset 0 0 0 1px var(--border);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   transition:
-    background var(--ms-fast),
-    border-color var(--ms-fast),
+    background-color var(--ms-fast),
+    box-shadow var(--ms-fast),
     color var(--ms-fast);
 }
 .filters-btn svg {
   flex-shrink: 0;
 }
 .filters-btn:hover {
-  background: var(--surface-2);
-}
-.filters-btn:focus-visible {
-  outline: none;
-  border-color: var(--focus-color);
-  box-shadow: var(--focus-ring);
+  background-color: var(--surface-2);
 }
 /* Active state: fill with the accent and widen to seat the count numeral inline
    next to the funnel — no floating corner badge. */
 .filters-btn.is-active {
   width: auto;
   padding: 0 12px;
-  background: var(--accent-fill);
-  border-color: var(--accent-hover);
+  background-color: var(--accent-fill);
+  box-shadow: inset 0 0 0 1px var(--accent-hover);
   color: var(--accent-fg);
+}
+/* After .is-active, which would otherwise take the ring's place. */
+.filters-btn:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--focus-color);
 }
 .filters-btn .fb-count {
   font-size: 13px;
@@ -3117,4 +3085,19 @@ body[data-mode='dark'] .sheet-scrim.open {
 /* The row the box already stands for. */
 .tl-list li.cur {
   box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* Forced colors: the faces drawn here by hand get the package's real border. */
+@media (forced-colors: active) {
+  .topnav .gsearch-input,
+  .gsearch-trigger,
+  .filters-btn {
+    border: 1px solid CanvasText;
+    border-radius: var(--radius-sm);
+  }
+  /* The scope select's left edge is the seam. */
+  .gsearch-trigger {
+    border-inline-end: 0;
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  }
 }

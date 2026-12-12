@@ -82,7 +82,7 @@ function FilterSelect<T extends string>(props: {
   };
   return (
     <select
-      class='arche-filter-select'
+      class='select'
       classList={{ 'is-on': props.value !== 'all' }}
       aria-label={props.label}
       value={props.value}

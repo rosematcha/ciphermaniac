@@ -29,7 +29,8 @@
 }
 /* The column heads park under the bar rather than behind it. */
 .players-bar ~ section {
-  --sticky-offset: 58px;
+  /* The bar's control plus its 10px padding above and below. */
+  --sticky-offset: calc(var(--control-h) + 20px);
 }
 /* Name and country as one flex line rather than two inline runs: the cell
    truncates, and inline content let the ellipsis land mid-country-code, which
@@ -51,16 +52,7 @@
   color: var(--muted);
   opacity: 0.5;
 }
-/* Under a finger the switch's 40px buttons make the bar 68px tall. */
-@media (max-width: 640px), (pointer: coarse) {
-  .players-bar ~ section {
-    --sticky-offset: 68px;
-  }
-}
 @media (max-width: 640px) {
-  .players-bar .segmented button {
-    padding: 5px 10px;
-  }
   /* The ranking fits a phone without scrolling sideways, so its wrapper can
      clip rather than scroll, and the heads park under the bar here too. */
   .players-bar ~ section .table-wrap {

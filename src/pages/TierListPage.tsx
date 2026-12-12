@@ -826,7 +826,7 @@ function renderTierList(state: ReturnType<typeof useTierListPage>) {
               when={mode() === 'arts'}
               fallback={
                 <select
-                  class='sel'
+                  class='select'
                   value={format().id}
                   onChange={e => setSearchParams({ format: e.currentTarget.value })}
                   aria-label='Format'

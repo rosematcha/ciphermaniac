@@ -279,9 +279,9 @@ export function SocialGraphicsPage() {
         {/* Frozen while exporting, so the capture is the graphic the export was asked for. */}
         <fieldset class='sg-controls' disabled={busy() !== null}>
           <div class='sg-row'>
-            <label>
+            <label class='field'>
               Tournament
-              <select value={tournament()} onChange={e => setTournament(e.currentTarget.value)}>
+              <select class='select' value={tournament()} onChange={e => setTournament(e.currentTarget.value)}>
                 <For each={tournamentsData() ?? [ONLINE_META_NAME]}>
                   {t => <option value={t}>{prettyTournamentName(t)}</option>}
                 </For>
@@ -296,7 +296,7 @@ export function SocialGraphicsPage() {
           </div>
 
           <div class='sg-row'>
-            <label>
+            <label class='field'>
               Mode
               <Segmented<Mode>
                 options={
@@ -308,7 +308,7 @@ export function SocialGraphicsPage() {
               />
             </label>
             <Show when={cardMode()}>
-              <label>
+              <label class='field'>
                 Size
                 <Segmented
                   options={SIZE_OPTIONS}
@@ -319,7 +319,7 @@ export function SocialGraphicsPage() {
               </label>
             </Show>
             <Show when={mode() === 'converting'}>
-              <label>
+              <label class='field'>
                 Min decks
                 <Segmented
                   options={MIN_DECKS_OPTIONS}
@@ -329,7 +329,7 @@ export function SocialGraphicsPage() {
                 />
               </label>
             </Show>
-            <label>
+            <label class='field'>
               Theme
               <Segmented<Theme> options={THEME_OPTIONS} selected={theme()} onSelect={setTheme} ariaLabel='Theme' />
             </label>

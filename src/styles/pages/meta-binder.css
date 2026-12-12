@@ -14,49 +14,41 @@
 
 .mb-controls {
   display: grid;
-  gap: var(--space-3);
+  gap: 8px;
 }
 
 .mb-tournament {
-  display: grid;
-  gap: 4px;
   justify-items: start;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
 }
-.mb-tournament select {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--fg);
-  background: var(--surface);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  min-width: 280px;
-  max-width: 100%;
-}
-.mb-tournament select:focus-visible {
-  outline: none;
-  border-color: var(--focus-color);
-  box-shadow: var(--focus-ring);
+.mb-tournament .select {
+  width: 226px;
 }
 
 .mb-archetypes {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
+/* Baseline, so the share figure sits on the name's line; the line fills the
+   face so the pair stays centred in it. */
 .mb-arche-chip {
-  display: inline-flex;
   align-items: baseline;
   gap: 7px;
+  line-height: var(--control-face);
 }
 .mb-arche-share {
   font-size: 11px;
   opacity: 0.65;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .mb-archetypes {
+    row-gap: 0;
+  }
+  .mb-sheet-trigger {
+    padding-inline: 8px;
+  }
 }
 
 .mb-sheet-trigger {
@@ -258,6 +250,16 @@
 }
 
 @media (max-width: 860px) {
+  /* The event and the archetype sheet share one row. */
+  .mb-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 6px;
+  }
+  .mb-tournament,
+  .mb-tournament .select {
+    width: 100%;
+  }
   /* The summary would take a third of the viewport above every grid. */
   .mb-summary {
     position: static;

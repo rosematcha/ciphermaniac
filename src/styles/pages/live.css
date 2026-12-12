@@ -27,34 +27,55 @@
 }
 /* The column heads park under the bar rather than behind it. */
 .live-bar ~ section {
-  --sticky-offset: 58px;
+  /* The bar's control plus its 10px padding above and below. */
+  --sticky-offset: calc(var(--control-h) + 20px);
 }
 
 /* `‹ R8 ›`. The label is the third button: it opens the full round list, so a
-   jump from R2 to R13 is still one press rather than eleven. */
+   jump from R2 to R13 is still one press rather than eleven.
+   It wears the shared field face (see .search in the package): on touch the
+   face is --control-face tall and each button reaches through the transparent
+   apron above and below it, so the whole 44px still takes the tap. */
 .round-step {
   flex: none;
   display: inline-flex;
   align-items: stretch;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  overflow: hidden;
+  box-sizing: border-box;
+  height: var(--control-h);
+  border: 0 solid transparent;
+  border-block-width: var(--control-apron);
+  border-radius: var(--radius-sm) / calc(var(--radius-sm) + var(--control-apron));
+  background: var(--surface) padding-box;
+  position: relative;
+}
+/* The edge sits over the buttons, so a hover fill can't paint over it. The
+   padding box is already the face. */
+.round-step::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--border);
+  pointer-events: none;
 }
 .round-step button {
+  margin-block: calc(-1 * var(--control-apron));
+  border: 0 solid transparent;
+  border-block-width: var(--control-apron);
+  background: none padding-box;
   font: inherit;
   font-size: 13px;
   color: var(--fg);
-  background: none;
-  border: 0;
   cursor: pointer;
-  /* Less the wrapper's own 1px borders, so the stepper matches the search
-     beside it rather than standing 2px proud of it. */
-  min-height: calc(var(--control-h) - 2px);
-  transition: background var(--ms-fast) var(--ease-base);
+  transition: background-color var(--ms-fast) var(--ease-base);
+}
+.round-step button:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--focus-color);
 }
 .round-step button:hover:not(:disabled) {
-  background: var(--surface-2);
+  background-color: var(--surface-2);
 }
 .round-step button:disabled {
   color: var(--muted);
@@ -66,19 +87,44 @@
   font-size: 15px;
   line-height: 1;
 }
+.round-step-arrow:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm) / calc(var(--radius-sm) + var(--control-apron)) 0 0
+    calc(var(--radius-sm) + var(--control-apron));
+}
+.round-step-arrow:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0 / 0 calc(var(--radius-sm) + var(--control-apron))
+    calc(var(--radius-sm) + var(--control-apron)) 0;
+}
 .round-step-label {
   min-width: 40px;
   padding: 0 4px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  border-left: 1px solid var(--rule);
-  border-right: 1px solid var(--rule);
+}
+/* Dividers drawn on the face (the button's padding box), not through the apron. */
+.round-step .round-step-label {
+  background-image: linear-gradient(var(--rule) 0 0), linear-gradient(var(--rule) 0 0);
+  background-size: 1px 100%;
+  background-position: left, right;
+  background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  .round-step {
+    border: 1px solid CanvasText;
+    border-radius: var(--radius-sm);
+  }
+  .round-step button {
+    border-block-width: 0;
+    margin-block: 0;
+  }
+  .round-step .round-step-label {
+    border-inline: 1px solid CanvasText;
+  }
 }
 /* A pinned round is not the one the event is on, and the hero says otherwise
-   two lines up; the accent edge is what reconciles them at a glance. */
+   two lines up; the accent ink is what reconciles them at a glance. */
 .round-step-label.is-pinned {
-  box-shadow: none;
-  background: var(--surface-2);
+  background-color: var(--surface-2);
   color: var(--accent-ink);
 }
 
@@ -107,20 +153,8 @@
 @media (max-width: 640px), (pointer: coarse) {
   /* The whole bar is one 44px row under a finger: a 28px arrow is a miss
      waiting to happen, and the three controls have to read as one strip. */
-  .live-bar .search,
-  .live-bar .filters-btn {
-    min-height: 44px;
-  }
   .live-bar .filters-btn {
     width: 44px;
-    height: 44px;
-  }
-  .live-bar ~ section {
-    --sticky-offset: 64px;
-  }
-  /* Less the stepper's own 1px borders, which sit outside the buttons. */
-  .round-step button {
-    min-height: 42px;
   }
   .round-step-arrow {
     width: 40px;

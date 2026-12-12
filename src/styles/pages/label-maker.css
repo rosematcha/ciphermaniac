@@ -159,30 +159,7 @@
   inset: auto;
   margin: 0;
   min-width: 180px;
-  padding: 4px;
   color: var(--fg);
-  background: var(--surface);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-float);
-}
-
-.lm-menu button {
-  display: block;
-  width: 100%;
-  padding: 7px 10px;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.lm-menu button:hover,
-.lm-menu button:focus-visible {
-  background: var(--surface-2);
 }
 
 /* ---------- Settings ---------- */
@@ -237,9 +214,12 @@
   color: var(--muted);
 }
 
+.lm-field > .select {
+  width: 100%;
+}
+
 .lm-field input[type='text'],
-.lm-field input[type='number'],
-.lm-field select {
+.lm-field input[type='number'] {
   width: 100%;
   font: inherit;
   font-size: 13px;
@@ -251,8 +231,7 @@
 }
 
 .lm-field input[type='text']:focus-visible,
-.lm-field input[type='number']:focus-visible,
-.lm-field select:focus-visible {
+.lm-field input[type='number']:focus-visible {
   outline: none;
   border-color: var(--focus-color);
   box-shadow: var(--focus-ring);
@@ -458,32 +437,15 @@
 
 .lm-picker-results {
   position: absolute;
+  z-index: 4;
   top: 100%;
   /* Under the field, clear of the label column beside it. */
   left: calc(88px + var(--space-3));
   right: 0;
-  z-index: 4;
   margin: 4px 0 0;
-  padding: 4px;
   list-style: none;
   max-height: 300px;
   overflow-y: auto;
-  background: var(--surface);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.lm-picker-results li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 5px 7px;
-  font-size: 13px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.lm-picker-results li.active {
-  background: var(--surface-2);
 }
 .lm-picker-results img {
   width: 30px;

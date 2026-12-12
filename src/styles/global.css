@@ -12,8 +12,14 @@ body[data-mode] {
 
 @media (max-width: 900px) {
   /* The topnav wraps to two rows (word/actions, then links) before the
-     single-row desktop header would overflow. The selector's 44px target and
-     the link row make the rendered header 112px tall. */
+     single-row desktop header would overflow: 98px with the bar's 30px
+     controls, 112px with their 44px touch targets. */
+  :root,
+  body[data-mode] {
+    --topnav-h: 98px;
+  }
+}
+@media (max-width: 640px), (max-width: 900px) and (pointer: coarse) {
   :root,
   body[data-mode] {
     --topnav-h: 112px;

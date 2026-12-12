@@ -34,11 +34,12 @@ export function DownloadMenu(props: { items: MenuItem[]; disabled: boolean }) {
       >
         Download…
       </button>
-      <div ref={menu} id='lm-download-menu' class='lm-menu' popover='auto' on:beforetoggle={place}>
+      <div ref={menu} id='lm-download-menu' class='menu lm-menu' popover='auto' on:beforetoggle={place}>
         <For each={props.items}>
           {item => (
             <button
               type='button'
+              class='menu-item'
               onClick={() => {
                 menu?.hidePopover();
                 item.run();

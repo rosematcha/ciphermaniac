@@ -27,6 +27,7 @@ export function TournamentSelector() {
   const [query, setQuery] = createSignal('');
   const [expanded, setExpanded] = createSignal(false);
   let containerRef: HTMLDivElement | undefined;
+  let triggerRef: HTMLButtonElement | undefined;
 
   const groups = createMemo(() =>
     selectorGroups({
@@ -60,6 +61,10 @@ export function TournamentSelector() {
   });
 
   function close() {
+    // Focus inside the panel would fall to <body> when it unmounts; hand it back.
+    if (containerRef?.contains(document.activeElement)) {
+      triggerRef?.focus();
+    }
     setOpen(false);
     setQuery('');
     setExpanded(false);
@@ -99,20 +104,20 @@ export function TournamentSelector() {
   return (
     <div class='t-selector' ref={containerRef}>
       <button
-        class='t-selector-trigger'
+        ref={triggerRef}
+        class='select t-selector-trigger'
         type='button'
-        aria-haspopup='listbox'
+        aria-haspopup='dialog'
         aria-expanded={open() ? 'true' : 'false'}
         onClick={() => setOpen(!open())}
         title={prettyTournamentName(tournament())}
       >
         <span class='t-selector-label'>{shortLabel(tournament())}</span>
-        <span class='t-selector-caret' aria-hidden='true'>
-          ▾
-        </span>
       </button>
       <Show when={open()}>
-        <div class='t-selector-pop' role='listbox' aria-label='Tournament'>
+        {/* A search field over a list of buttons, walked with Tab: a small
+            dialog, not a listbox, which would promise arrow keys. */}
+        <div class='menu t-selector-pop' role='dialog' aria-label='Tournament'>
           <input
             class='search'
             type='search'
@@ -120,7 +125,6 @@ export function TournamentSelector() {
             aria-label='Search tournaments'
             value={query()}
             onInput={e => setQuery(e.currentTarget.value)}
-            autofocus
           />
           <div class='t-selector-list'>
             <Show when={groups().online}>
@@ -131,7 +135,7 @@ export function TournamentSelector() {
             </Show>
             <Show when={groups().standard.length > 0}>
               <div class='t-selector-group' role='group' aria-labelledby='t-selector-standard'>
-                <div class='t-selector-group-label' id='t-selector-standard'>
+                <div class='menu-group' id='t-selector-standard'>
                   Standard
                 </div>
                 <For each={groups().standard}>
@@ -151,7 +155,7 @@ export function TournamentSelector() {
             </Show>
             <Show when={groups().other.length > 0}>
               <div class='t-selector-group' role='group' aria-labelledby='t-selector-other'>
-                <div class='t-selector-group-label' id='t-selector-other'>
+                <div class='menu-group' id='t-selector-other'>
                   Other
                 </div>
                 <For each={groups().other}>
@@ -181,7 +185,12 @@ export function TournamentSelector() {
 
 function SelectorItem(props: { active: boolean; onPick: () => void; children: JSX.Element }) {
   return (
-    <button type='button' class='t-selector-item' classList={{ active: props.active }} onClick={() => props.onPick()}>
+    <button
+      type='button'
+      class='menu-item t-selector-item'
+      aria-current={props.active ? 'true' : undefined}
+      onClick={() => props.onPick()}
+    >
       {props.children}
     </button>
   );

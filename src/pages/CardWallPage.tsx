@@ -1,7 +1,8 @@
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
 import { cardKey, loadWallImages, type WallImages } from '../lib/cardWall/images';
 import {
   buildScene,
+  type Direction,
   GIF_FRAME_RATES,
   type RowSetting,
   type WallConfig,
@@ -34,6 +35,11 @@ const FORMAT_OPTIONS: { value: Format; label: string }[] = [
   { value: 'gif', label: 'GIF' },
   { value: 'video', label: 'Video' }
 ];
+const DIRECTION_OPTIONS: { value: Direction; label: string }[] = [
+  { value: 'left', label: '←' },
+  { value: 'right', label: '→' }
+];
+const LAP_OPTIONS = [1, 2, 3].map(lap => ({ value: String(lap), label: `${String(lap)}×` }));
 const WIDTH_OPTIONS = [640, 960, 1280, 1920];
 // GIF holds each frame for a whole number of centiseconds, so only rates that
 // divide 100 play evenly — anything else alternates frame lengths and judders.
@@ -573,42 +579,27 @@ function WallControls(model: CardWallModel) {
       </div>
 
       <div class='cw-rows'>
-        <For each={model.rowSettings().slice(0, model.rows())}>
+        {/* By index: a change replaces the row's settings object, and a keyed list
+            would remount the radio group that has focus. */}
+        <Index each={model.rowSettings().slice(0, model.rows())}>
           {(row, i) => (
             <div class='cw-row'>
-              <span class='cw-row-name'>Row {i() + 1}</span>
-              <div class='segmented' role='group' aria-label={`Row ${i() + 1} direction`}>
-                <button
-                  type='button'
-                  class={row.direction === 'left' ? 'active' : ''}
-                  onClick={() => model.setRow(i(), { direction: 'left' })}
-                >
-                  &larr;
-                </button>
-                <button
-                  type='button'
-                  class={row.direction === 'right' ? 'active' : ''}
-                  onClick={() => model.setRow(i(), { direction: 'right' })}
-                >
-                  &rarr;
-                </button>
-              </div>
-              <div class='segmented' role='group' aria-label={`Row ${i() + 1} speed`}>
-                <For each={[1, 2, 3]}>
-                  {lap => (
-                    <button
-                      type='button'
-                      class={row.laps === lap ? 'active' : ''}
-                      onClick={() => model.setRow(i(), { laps: lap })}
-                    >
-                      {lap}&times;
-                    </button>
-                  )}
-                </For>
-              </div>
+              <span class='cw-row-name'>Row {i + 1}</span>
+              <Segmented<Direction>
+                options={DIRECTION_OPTIONS}
+                selected={row().direction}
+                onSelect={direction => model.setRow(i, { direction })}
+                ariaLabel={`Row ${i + 1} direction`}
+              />
+              <Segmented
+                options={LAP_OPTIONS}
+                selected={String(row().laps)}
+                onSelect={laps => model.setRow(i, { laps: Number(laps) })}
+                ariaLabel={`Row ${i + 1} speed`}
+              />
             </div>
           )}
-        </For>
+        </Index>
       </div>
     </>
   );

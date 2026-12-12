@@ -343,11 +343,11 @@ export function PickMenu(props: { label: string; focusKey: string; onChange: () 
       </button>
       <Show when={at()}>
         {pos => (
-          <span class='dr-menu' role='menu' style={pos()} onKeyDown={onKey}>
-            <button type='button' role='menuitem' onClick={choose(props.onChange)}>
+          <span class='menu dr-menu' role='menu' style={pos()} onKeyDown={onKey}>
+            <button type='button' role='menuitem' class='menu-item' onClick={choose(props.onChange)}>
               Change stake
             </button>
-            <button type='button' role='menuitem' class='dr-menu-cancel' onClick={choose(props.onCancel)}>
+            <button type='button' role='menuitem' class='menu-item dr-menu-cancel' onClick={choose(props.onCancel)}>
               Cancel pick
             </button>
           </span>

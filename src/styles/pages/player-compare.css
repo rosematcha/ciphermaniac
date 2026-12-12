@@ -43,36 +43,16 @@
 }
 
 .compare-picker-list {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 4px;
-  border: var(--border-width) solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
   position: absolute;
   z-index: 5;
   width: 100%;
   box-sizing: border-box;
+  margin: 4px 0 0;
+  list-style: none;
 }
 
 .compare-picker-item {
-  display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  width: 100%;
-  padding: 6px 8px;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  text-align: left;
-  color: inherit;
-  font: inherit;
-}
-
-.compare-picker-item:hover {
-  background: var(--surface-2);
 }
 
 /* Metric-comparison table: fixed label column, equal player columns. */
