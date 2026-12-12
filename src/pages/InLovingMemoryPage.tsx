@@ -71,32 +71,13 @@ const SORT_OPTIONS: { value: SortMode; label: string }[] = [
   { value: 'name-desc', label: 'Name (Z → A)' }
 ];
 
-// Uploaded to R2 by scripts/upload-toys.ts. The R2 keys deliberately keep the
-// original `toys/` prefix even though the section is now /tools — they're
-// storage paths, not URLs, and renaming them buys nothing but a migration.
+// The R2 keys deliberately keep the original `toys/` prefix even though the
+// section is now /tools — they're storage paths, not URLs, and renaming them
+// buys nothing but a migration. The data is frozen; to rebuild it, recover
+// .github/scripts/scrape-memorial.py and scripts/upload-toys.ts from git history.
 const R2_BASE = `${R2_ORIGIN}/toys/in-loving-memory/data`;
-const LOCAL_BASE = '/toys/in-loving-memory/data';
 
-/**
- * In dev, prefer a local scraper run under `static/toys/` and fall back to R2
- * when there isn't one — that directory is gitignored, so a fresh checkout has
- * no local copy and would otherwise render an empty page. Production always
- * goes straight to R2: Pages never serves these paths (the SPA fallback would
- * answer with HTML and a 200).
- */
 async function fetchJson<T>(path: string): Promise<T> {
-  if (import.meta.env?.DEV) {
-    try {
-      const local = await fetch(`${LOCAL_BASE}${path}`);
-      // Vite's SPA fallback answers 200 with index.html for a missing file, so
-      // "did it 200" isn't enough — check that we actually got JSON back.
-      if (local.ok && local.headers.get('content-type')?.includes('json')) {
-        return (await local.json()) as T;
-      }
-    } catch {
-      /* fall through to R2 */
-    }
-  }
   const res = await fetch(`${R2_BASE}${path}`);
   if (!res.ok) {
     throw new Error(`Failed to load ${path}: ${res.status}`);

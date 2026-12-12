@@ -23,10 +23,6 @@ export interface PutJsonIfChangedOptions extends PutJsonOptions {
   value: unknown;
 }
 
-export interface PutObjectIfChangedOptions extends PutJsonOptions {
-  body: string | ArrayBuffer | ArrayBufferView;
-}
-
 export interface GetJsonOptions {
   retry?: R2RetryOptions;
 }
@@ -91,13 +87,6 @@ export declare function putJsonIfChanged(
   bucket: string,
   key: string,
   options: PutJsonIfChangedOptions
-): Promise<boolean>;
-
-export declare function putObjectIfChanged(
-  client: S3Client,
-  bucket: string,
-  key: string,
-  options: PutObjectIfChangedOptions
 ): Promise<boolean>;
 
 export declare function isNotFound(error: unknown): boolean;

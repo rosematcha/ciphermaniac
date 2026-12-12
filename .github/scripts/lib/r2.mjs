@@ -295,7 +295,7 @@ export async function putJsonIfChanged(client, bucket, key, { value, ...options 
 }
 
 /** Write an object only when its exact bytes differ from the stored object. */
-export async function putObjectIfChanged(client, bucket, key, { body, ...options }) {
+async function putObjectIfChanged(client, bucket, key, { body, ...options }) {
   const hashBody = body instanceof ArrayBuffer ? new Uint8Array(body) : body;
   const digest = createHash('sha256').update(hashBody).digest('hex');
   try {

@@ -27,8 +27,8 @@
 # Live report JSON and player data. PREVIEW/LOCAL ONLY: production fetches
 # these paths cross-origin from r2.ciphermaniac.com, so these rules never see
 # real traffic — the effective production policy is the Cache-Control metadata
-# set at upload time (storageWriter.ts, run-online-meta.mjs, update-prices.py,
-# upload-toys.ts). Keep both in sync.
+# set at upload time (storageWriter.ts, run-online-meta.mjs, update-prices.py).
+# Keep both in sync.
 /reports/*
   Cache-Control: public, max-age=21600
 
