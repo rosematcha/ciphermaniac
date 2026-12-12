@@ -80,10 +80,6 @@ const LivePage = page(() => import('./pages/LivePage'), 'LivePage');
 const LiveSeatPage = page(() => import('./pages/live/LiveSeatPage'), 'LiveSeatPage');
 const AboutPage = page(() => import('./pages/AboutPage'), 'AboutPage');
 const FeedbackPage = page(() => import('./pages/FeedbackPage'), 'FeedbackPage');
-// Unlinked reference route: the design system rendered through the real
-// stylesheets, so it can't drift from them. Kept out of the nav and the
-// sitemap (static/robots.txt) — it's for building, not reading.
-const StyleGuidePage = page(() => import('./pages/StyleGuidePage'), 'StyleGuidePage');
 
 function EventsRedirect() {
   const location = useLocation();
@@ -187,7 +183,6 @@ render(
       />
       <Route path='/about' component={AboutPage} />
       <Route path='/feedback' component={FeedbackPage} />
-      <Route path='/style' component={StyleGuidePage} />
       <Route path='*' component={NotFoundPage} />
     </Router>
   ),

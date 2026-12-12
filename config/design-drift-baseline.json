@@ -1,5 +1,5 @@
 {
-  "note": "Known design drift, recorded so new drift fails the build. This list may only shrink — see scripts/check-design-drift.ts and the ledger on /style.",
+  "note": "Known design drift, recorded so new drift fails the build. This list may only shrink — see scripts/check-design-drift.ts.",
   "generated": "2026-11-16",
   "allowed": ["components.css|no-blur-shadow|.card-stack-slot", "pages/event-locator.css|no-status-dot|.lm-pin"]
 }

@@ -1,7 +1,6 @@
 /* ============================================================
    /feedback
-   Fields sit on the page background, so they take --surface (the
-   "Field chrome" ruling on /style).
+   Fields sit on the page background, so they take --surface.
    ============================================================ */
 
 .feedback-page {

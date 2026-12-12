@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { encodeSlimIndex } from '../../shared/playerTypes';
 
 const ROUTES = [
   '/',
@@ -69,9 +70,20 @@ test.describe('narrow mobile viewport @mobileOnly', () => {
   });
 
   test('visible controls clear the 44px touch target minimum', async ({ page }) => {
+    const players = Array.from({ length: 60 }, (_, i) => ({
+      playerId: `p${i}`,
+      name: `Player ${i}`,
+      eventCount: 10,
+      day2s: 60 - i,
+      wins: 0,
+      losses: 0,
+      topCuts: 0,
+      tournamentWins: 0
+    }));
+    await page.route('**/index-slim.json', route => route.fulfill({ json: encodeSlimIndex(players) }));
     for (const [route, selectors] of [
       ['/cards', ['.gsearch-trigger', '.t-selector-trigger', '.chip']],
-      ['/style', ['.pagination button']]
+      ['/players', ['.pagination button']]
     ] as const) {
       await page.goto(route, { waitUntil: 'load' });
       for (const selector of selectors) {

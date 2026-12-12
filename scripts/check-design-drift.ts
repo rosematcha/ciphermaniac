@@ -3,7 +3,7 @@
  * Design-system drift check.
  *
  * A style guide that only documents the system is a suggestion. This is the
- * part that enforces it: every rule below encodes a ruling from /style, and
+ * part that enforces it: every rule below encodes a ruling from DESIGN.md, and
  * anything new that breaks one fails the build.
  *
  * Existing drift is not blocked — it is recorded in the baseline file and may
@@ -33,7 +33,7 @@ const LIST = process.argv.includes('--list');
  * Sheets that draw something other than UI. The social graphics canvas exports
  * at a fixed scale and must look identical in both modes, so it cannot read
  * live tokens; the label maker draws physical thermal ink on physical stock.
- * Both are documented exceptions on /style.
+ * Both are documented exceptions.
  */
 const EXEMPT_SHEETS = ['pages/social-graphics.css', 'pages/label-maker.css'];
 
@@ -399,7 +399,7 @@ function writeBaseline(keys: string[]): void {
     BASELINE,
     `${JSON.stringify(
       {
-        note: 'Known design drift, recorded so new drift fails the build. This list may only shrink — see scripts/check-design-drift.ts and the ledger on /style.',
+        note: 'Known design drift, recorded so new drift fails the build. This list may only shrink — see scripts/check-design-drift.ts.',
         generated: new Date().toISOString().slice(0, 10),
         allowed: unique
       },
@@ -429,7 +429,9 @@ function runCheck(findings: Finding[]): void {
   }
 
   if (added.length > 0) {
-    console.error(`\ndesign-drift: ${added.length} new violation(s) — see the drift ledger on /style\n`);
+    console.error(
+      `\ndesign-drift: ${added.length} new violation(s) — see the rules in scripts/check-design-drift.ts\n`
+    );
     for (const f of added) {
       console.error(`  ${f.file}:${f.line}  [${f.rule}] ${f.message}`);
     }
@@ -446,7 +448,7 @@ function runCheck(findings: Finding[]): void {
     process.exit(1);
   }
 
-  console.log(`design-drift: no new drift (${baseline.length} known, tracked on /style)`);
+  console.log(`design-drift: no new drift (${baseline.length} known, tracked in config/design-drift-baseline.json)`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
