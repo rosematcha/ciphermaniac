@@ -265,8 +265,7 @@ const PYTHON_ARCHETYPE_PROFILE = {
   percentMode: 'fraction6',
   sortMode: 'deckCountThenLabel',
   displayNames: 'trimmed',
-  emptyBaseFallback: null,
-  includeSignatureCards: false
+  emptyBaseFallback: null
 } as const;
 
 /**

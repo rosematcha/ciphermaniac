@@ -1,5 +1,5 @@
 /**
- * Archetype thumbnail, signature-card, and icon presentation policy.
+ * Archetype thumbnail and icon presentation policy.
  *
  * Every fallback class is annotated with its source below. Config maps
  * (thumbnail/icon overrides) are passed in by callers — this module performs
@@ -8,7 +8,7 @@
  * Quote-handling fidelity notes (intentional, byte-parity-preserving):
  * - The online JS strips only the STRAIGHT apostrophe (its `['']` character
  *   classes contain U+0027 twice), while Python also strips curly quotes.
- *   Thumbnail/signature paths reproduce the online behavior; the icon path
+ *   The thumbnail path reproduces the online behavior; the icon path
  *   reproduces Python's.
  *
  * IMPORTANT: isomorphic — no environment-specific dependencies.
@@ -44,14 +44,6 @@ export type IconConfig = Record<string, string[]>;
 /** Thumbnail id (`SET/NNN`) → ability/attack names from the card-types DB. */
 export type CardMetaLookup = Map<string, { abilities: string[]; attacks: string[] }>;
 
-/** A signature card row as emitted in archetype index entries. */
-export interface SignatureCard {
-  name: string;
-  set: string | null;
-  number: string | number | null;
-  pct: number;
-}
-
 /** Inference inputs for thumbnail resolution beyond the report itself. */
 export interface ThumbnailContext {
   /** Hand-maintained override map (archetype-thumbnails.json). */
@@ -68,15 +60,12 @@ export interface ThumbnailContext {
 
 export const AUTO_THUMB_MAX = 2;
 // Stage 1 (name-based) gate. The title Pokemon often sits just under 100% (e.g.
-// Dragapult ex at ~99.3%), so a near-100 gate produced empty thumbnails and the
-// trainer-laden signatureCards fallback. The coverage algorithm + early-break
+// Dragapult ex at ~99.3%), so a near-100 gate produced empty thumbnails. The coverage algorithm + early-break
 // already keep low-pct noise out, so a low floor is safe.
 export const AUTO_THUMB_REQUIRED_PCT = 30;
 // Floor for Stage 2 (ability/attack) and Stage 3 (distinctiveness) candidates so
 // tech/splash cards don't surface as the archetype face.
 export const AUTO_THUMB_STRATEGY_MIN_PCT = 20;
-export const SIGNATURE_CARDS_COUNT = 5;
-export const SIGNATURE_MIN_ARCHETYPE_PCT = 20; // Minimum usage in archetype to consider
 
 const ARCHETYPE_DESCRIPTOR_TOKENS = new Set(['box', 'control', 'festival', 'lead', 'toolbox', 'turbo']);
 
@@ -88,7 +77,7 @@ function tokenizeForMatching(text: unknown): string[] {
   const normalized = String(text || '')
     // Straight apostrophe only — the online source's char class contains U+0027
     // twice. (Python also handles curly quotes; not reproduced here because the
-    // thumbnail/signature authority is the online implementation.)
+    // thumbnail authority is the online implementation.)
     .replace(/['']s\b/gi, 's')
     .replace(/_/g, ' ')
     .toLowerCase();
@@ -185,22 +174,6 @@ function normalizeForPokemonMatch(name: unknown): string {
 }
 
 /**
- * Check if a card name matches any archetype keyword. Handles "ex" suffix
- * matching (e.g., "Dragapult ex" matches "Dragapult").
- * Source: run-online-meta.mjs.
- */
-function cardMatchesArchetypeKeyword(cardName: unknown, archetypeKeywords: Set<string>): boolean {
-  const normalizedName = normalizeForPokemonMatch(cardName);
-  const cardTokens = tokenizeForMatching(normalizedName);
-  for (const token of cardTokens) {
-    if (archetypeKeywords.has(token)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * Coarse species identity (last name token after stripping ex/V suffixes) so
  * Stage 3 doesn't pick two cards of the same Pokemon. Source: run-online-meta.mjs
  * (identical to Python `_species_key`).
@@ -221,56 +194,9 @@ function stripLeadingZerosInId(thumbId: string): string {
 // Category predicates — source: run-online-meta.mjs
 // ============================================================================
 
-function isBasicEnergy(card: PresentationItem): boolean {
-  const category = String(card.category || '').toLowerCase();
-  const energyType = String(card.energyType || '').toLowerCase();
-
-  if (category.includes('energy/basic') || category === 'energy/basic') {
-    return true;
-  }
-  if (energyType === 'basic') {
-    return true;
-  }
-  const name = String(card.name || '').toLowerCase();
-  const basicEnergyNames = [
-    'grass energy',
-    'fire energy',
-    'water energy',
-    'lightning energy',
-    'psychic energy',
-    'fighting energy',
-    'darkness energy',
-    'metal energy',
-    'fairy energy',
-    'dragon energy'
-  ];
-  return basicEnergyNames.some(e => name === e);
-}
-
 function isPokemon(card: PresentationItem): boolean {
   const category = String(card.category || '').toLowerCase();
   return category === 'pokemon' || category.startsWith('pokemon/');
-}
-
-function isTrainer(card: PresentationItem): boolean {
-  const category = String(card.category || '').toLowerCase();
-  return category === 'trainer' || category.startsWith('trainer/');
-}
-
-function isSpecialEnergy(card: PresentationItem): boolean {
-  const category = String(card.category || '').toLowerCase();
-  const energyType = String(card.energyType || '').toLowerCase();
-
-  if (category.includes('energy/special')) {
-    return true;
-  }
-  if (energyType === 'special') {
-    return true;
-  }
-  if ((category === 'energy' || category.startsWith('energy')) && !isBasicEnergy(card)) {
-    return true;
-  }
-  return false;
 }
 
 // ============================================================================
@@ -308,8 +234,8 @@ export function buildCardMetaLookup(cardTypesDb: unknown): CardMetaLookup {
 
 /**
  * Card name → meta-wide usage pct from the master report, used by Stage 3
- * distinctiveness and signature-card scoring. Source: run-online-meta.mjs
- * (inlined there in buildArchetypeReports and generateSignatureCards).
+ * distinctiveness. Source: run-online-meta.mjs (inlined there in
+ * buildArchetypeReports).
  * @param masterReport - The overall meta report
  * @returns Usage map
  */
@@ -584,113 +510,6 @@ export function resolveArchetypeThumbnails(
 
   // Fallback class 3 — inference from report data (online behavior).
   return inferArchetypeThumbnails(displayName || baseName || '', reportData, context.cardMetaLookup, context.metaUsage);
-}
-
-// ============================================================================
-// Signature cards — authority: run-online-meta.mjs (online pipeline)
-// ============================================================================
-
-/**
- * Generate signature cards for an archetype. These are cards that best
- * exemplify the archetype (source: run-online-meta.mjs):
- * - Pokémon in the archetype name or thumbnails (highest priority).
- * - Trainers/Special Energy with high archetype usage vs low meta usage
- *   (distinctiveness > 5).
- * Basic Energy is never shown; non-defining Pokémon are skipped entirely.
- * @param displayName - Archetype display name
- * @param archetypeReport - Report with items array
- * @param masterReport - Overall meta report with items array
- * @param thumbnails - Thumbnail card IDs
- * @returns At most {@link SIGNATURE_CARDS_COUNT} signature cards
- */
-export function generateSignatureCards(
-  displayName: string,
-  archetypeReport: PresentationReport | null | undefined,
-  masterReport: PresentationReport | null | undefined,
-  thumbnails: string[]
-): SignatureCard[] {
-  const items = archetypeReport?.items || [];
-  if (items.length === 0) {
-    return [];
-  }
-
-  const archetypeKeywords = new Set(extractArchetypeKeywords(displayName));
-  const metaUsage = buildMetaUsage(masterReport);
-
-  const candidates: Array<SignatureCard & { score: number; isDefining: boolean }> = [];
-
-  for (const card of items) {
-    const archetypePct = Number(card.pct) || 0;
-
-    // Skip cards with very low archetype usage.
-    if (archetypePct < SIGNATURE_MIN_ARCHETYPE_PCT) {
-      continue;
-    }
-
-    // Never show Basic Energy.
-    if (isBasicEnergy(card)) {
-      continue;
-    }
-
-    const metaPct = (card.name !== undefined && metaUsage.get(String(card.name))) || 0;
-
-    if (isPokemon(card)) {
-      // Only include Pokémon if they're in the archetype name or thumbnails.
-      const matchesName = cardMatchesArchetypeKeyword(card.name, archetypeKeywords);
-      const inThumbs = cardInThumbnails(card, thumbnails);
-
-      if (matchesName || inThumbs) {
-        // Pokémon in name/thumbnails get highest priority (score = 1000 + pct).
-        candidates.push({
-          name: String(card.name),
-          set: card.set || null,
-          number: card.number || null,
-          pct: archetypePct,
-          score: 1000 + archetypePct,
-          isDefining: true
-        });
-      }
-      // Non-defining Pokémon are skipped entirely.
-    } else if (isTrainer(card) || isSpecialEnergy(card)) {
-      // Score by distinctiveness: how much more this deck uses it vs the meta.
-      const distinctiveness = archetypePct - metaPct;
-      if (distinctiveness > 5) {
-        candidates.push({
-          name: String(card.name),
-          set: card.set || null,
-          number: card.number || null,
-          pct: archetypePct,
-          score: distinctiveness,
-          isDefining: false
-        });
-      }
-    }
-  }
-
-  candidates.sort((a, b) => b.score - a.score);
-
-  return candidates.slice(0, SIGNATURE_CARDS_COUNT).map(c => ({
-    name: c.name,
-    set: c.set,
-    number: c.number,
-    pct: c.pct
-  }));
-}
-
-/**
- * Check if a card is in the thumbnail set for this archetype (padding
- * insensitive). Source: run-online-meta.mjs.
- */
-function cardInThumbnails(card: PresentationItem, thumbnails: string[]): boolean {
-  if (!thumbnails || !Array.isArray(thumbnails) || thumbnails.length === 0) {
-    return false;
-  }
-  const cardThumbId = buildThumbnailId(card.set, card.number);
-  if (!cardThumbId) {
-    return false;
-  }
-  const normalizedCard = stripLeadingZerosInId(cardThumbId);
-  return thumbnails.some(thumb => stripLeadingZerosInId(thumb) === normalizedCard);
 }
 
 // ============================================================================

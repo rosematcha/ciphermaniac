@@ -30,8 +30,7 @@ export function buildArchetypeReports(
     minDecksFraction: minPercent / 100,
     percentMode: 'fraction',
     sortMode: 'deckCount',
-    thumbnailConfig: options.thumbnailConfig || {},
-    includeSignatureCards: false
+    thumbnailConfig: options.thumbnailConfig || {}
   });
 
   const archetypeFiles: Array<{

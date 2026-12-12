@@ -34,15 +34,14 @@ import { type CardFacetMap, deckOrderedItems } from '../cardOrder';
 /**
  * Archetype-build profile: group by the
  * lowercased comparison key, no minimum-size filter, deterministic
- * deckCount-then-label ordering, signature cards on, and fractional percentages.
+ * deckCount-then-label ordering, and fractional percentages.
  */
 const ARCHETYPE_BUILD_PROFILE: Omit<ArchetypeBuildOptions, 'masterReport'> = {
   nameCasing: 'lower',
   minDecksFraction: 0,
   percentMode: 'fraction',
   sortMode: 'deckCountThenLabel',
-  displayNames: 'raw',
-  includeSignatureCards: true
+  displayNames: 'raw'
 };
 
 /** Legacy `decks.json` deck row (the shape current consumers read). */

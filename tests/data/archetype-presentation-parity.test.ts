@@ -5,7 +5,7 @@
  * into `shared/data/archetypes/{identity,presentation,build}.ts`
  * (DB-MASTER-PLAN Phase 2, slice 5).
  *
- * Thumbnails + signature cards — ported verbatim from the online pipeline,
+ * Thumbnails — ported verbatim from the online pipeline,
  * whose producer (run-online-meta.ts) now imports these builders directly.
  * These tests pin the inference stages, the grouped builder's online profile,
  * and the override fallbacks (production's thumbnail override config is `{}`)
@@ -32,7 +32,6 @@ import archetypeThumbnails from '../../public/assets/data/archetype-thumbnails.j
 import {
   buildCardMetaLookup,
   buildMetaUsage,
-  generateSignatureCards,
   type PresentationReport,
   resolveArchetypeIcons,
   resolveArchetypeThumbnails,
@@ -147,8 +146,7 @@ function onlineProfileBuild(masterReport: PresentationReport | null) {
     sortMode: 'deckCount',
     thumbnailConfig: {},
     cardTypesDb: CARD_TYPES_DB,
-    masterReport,
-    includeSignatureCards: true
+    masterReport
   });
 }
 
@@ -186,28 +184,6 @@ test('thumbnails: the inference stages resolve faces across the corpus (stages 1
   assert.deepStrictEqual(festivalThumbs, ['TWM/018']);
 });
 
-test('signature cards: the corpus yields non-empty signature sets', () => {
-  const decks = corpusDecks();
-  const masterReport = generateReportFromDecks(decks, decks.length, SYNONYM_DB);
-  const lookup = buildCardMetaLookup(CARD_TYPES_DB);
-  const metaUsage = buildMetaUsage(masterReport);
-  const { files } = onlineProfileBuild(masterReport);
-
-  let nonEmpty = 0;
-  for (const file of files) {
-    const thumbnails = resolveArchetypeThumbnails(file.base, file.displayName, file.data, {
-      config: {},
-      cardMetaLookup: lookup,
-      metaUsage
-    });
-    const cards = generateSignatureCards(file.displayName, file.data, masterReport, thumbnails);
-    if (cards.length) {
-      nonEmpty += 1;
-    }
-  }
-  assert.ok(nonEmpty >= 2, `expected some archetypes to have signature cards, got ${nonEmpty}`);
-});
-
 test('build: the online profile preserves grouping, ordering, and index shape', () => {
   const decks = corpusDecks();
   const masterReport = generateReportFromDecks(decks, decks.length, SYNONYM_DB);
@@ -227,14 +203,7 @@ test('build: the online profile preserves grouping, ordering, and index shape', 
     assert.ok(shared.index[position - 1].deckCount >= shared.index[position].deckCount);
   }
   for (const entry of shared.index) {
-    assert.deepStrictEqual(Object.keys(entry), [
-      'name',
-      'label',
-      'deckCount',
-      'percent',
-      'thumbnails',
-      'signatureCards'
-    ]);
+    assert.deepStrictEqual(Object.keys(entry), ['name', 'label', 'deckCount', 'percent', 'thumbnails']);
     assert.ok(entry.percent > 0 && entry.percent <= 1, 'percent is a fraction');
   }
 
@@ -377,7 +346,6 @@ test('build: python profile emits icons, six-decimal percent, and (-deckCount, l
     emptyBaseFallback: null,
     thumbnailConfig: {},
     masterReport,
-    includeSignatureCards: true,
     iconConfig: {}
   });
 
@@ -402,7 +370,6 @@ test('build: python profile emits icons, six-decimal percent, and (-deckCount, l
     'deckCount',
     'percent',
     'thumbnails',
-    'signatureCards',
     'icons'
   ]);
 
@@ -426,7 +393,6 @@ test('build: python profile emits icons, six-decimal percent, and (-deckCount, l
       displayNames: 'trimmed',
       emptyBaseFallback: null,
       thumbnailConfig: {},
-      includeSignatureCards: true,
       iconConfig: {}
     }
   );
@@ -470,7 +436,7 @@ test('reportGenerator: legacy shape preserved; stale 99.9%-gated thumbnails reti
   assert.strictEqual(archetypeFiles[0].displayName, 'Raging Bolt');
   assert.ok(deckMap.get('raging_bolt'));
 
-  // Legacy index shape preserved exactly: no signatureCards/icons fields.
+  // Legacy index shape preserved exactly: no icons field.
   assert.deepStrictEqual(Object.keys(archetypeIndex[0]), ['name', 'label', 'deckCount', 'percent', 'thumbnails']);
   assert.strictEqual(archetypeIndex[0].percent, 1);
 

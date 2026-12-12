@@ -338,6 +338,7 @@ test('an index without pairings publishes explicit empty aggregates', async () =
   const index = bucket.objects.get(`${BASE}/archetypes/index.json`) as ArchetypeIndexEntry[];
   for (const entry of index) {
     assert.deepEqual(entry.winRateAggregate, { wins: 0, losses: 0, ties: 0, games: 0, winRate: null });
+    assert.equal('signatureCards' in entry, false, 'nothing reads signature cards');
   }
 });
 

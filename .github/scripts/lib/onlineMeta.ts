@@ -740,7 +740,7 @@ export async function runOnlineMeta(options: OnlineMetaOptions): Promise<Record<
   };
   // The 'preserve' online profile: case-preserving group keys (D3
   // quirk), the scope's page floor (0.5% unless it names one), fraction percent, deckCount-desc ordering,
-  // thumbnails + signature cards on index entries. The "Other" bucket stays in
+  // thumbnails on index entries. The "Other" bucket stays in
   // the denominator but gets no page.
   const archetypes = buildArchetypeReports(
     reportDecks as unknown as Parameters<typeof buildArchetypeReports>[0],

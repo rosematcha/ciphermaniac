@@ -19,7 +19,6 @@ export function onlineArchetypeOptions(
     thumbnailConfig: (thumbnailConfig ?? {}) as never,
     cardTypesDb,
     masterReport: masterReport as never,
-    includeSignatureCards: true,
     excludeGenericGroups: true
   };
 }

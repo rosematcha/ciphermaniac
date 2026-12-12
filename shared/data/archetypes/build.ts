@@ -13,12 +13,10 @@ import { countUsageTiers } from '../reports/cardUsage';
 import {
   buildCardMetaLookup,
   buildMetaUsage,
-  generateSignatureCards,
   type IconConfig,
   type PresentationReport,
   resolveArchetypeIcons,
   resolveArchetypeThumbnails,
-  type SignatureCard,
   type ThumbnailConfig
 } from './presentation';
 
@@ -82,12 +80,8 @@ export interface ArchetypeBuildOptions {
   thumbnailConfig?: ThumbnailConfig | null;
   /** Card-types DB for Stage 2 thumbnail inference (online + Python). */
   cardTypesDb?: unknown;
-  /** Master (meta-wide) report enabling Stage 3 distinctiveness and signature
-   * cards. */
+  /** Master (meta-wide) report enabling Stage 3 distinctiveness. */
   masterReport?: PresentationReport | null;
-  /** Emit `signatureCards` on index entries (online + Python; reportGenerator
-   * historically did not). With no masterReport the field is `[]`. */
-  includeSignatureCards: boolean;
   /** Hand-maintained icon override map; providing it emits `icons` on index
    * entries (Python-only field today). */
   iconConfig?: IconConfig | null;
@@ -119,7 +113,6 @@ export interface ArchetypeIndexEntry {
   deckCount: number;
   percent: number;
   thumbnails: string[];
-  signatureCards?: SignatureCard[];
   icons?: string[];
 }
 
@@ -281,7 +274,7 @@ function sortFiles(files: ArchetypeFile[], sortMode: ArchetypeBuildOptions['sort
 }
 
 /**
- * One index entry with its thumbnails, signature cards and icons as the options ask.
+ * One index entry with its thumbnails and icons as the options ask.
  * @param file - The archetype's built file
  * @param deckTotal - Decks in the window
  * @param options - Producer shape options
@@ -297,7 +290,7 @@ function indexEntry(
     metaUsage: ReturnType<typeof buildMetaUsage> | null;
   }
 ): ArchetypeIndexEntry {
-  const { thumbnailConfig = null, masterReport = null, iconConfig = null } = options;
+  const { thumbnailConfig = null, iconConfig = null } = options;
   const thumbnails = resolveArchetypeThumbnails(file.base, file.displayName, file.data, {
     config: thumbnailConfig,
     ...lookups
@@ -310,11 +303,6 @@ function indexEntry(
     percent: options.percentMode === 'fraction6' ? Math.round(fraction * 1e6) / 1e6 : fraction,
     thumbnails
   };
-  if (options.includeSignatureCards) {
-    entry.signatureCards = masterReport
-      ? generateSignatureCards(file.displayName, file.data, masterReport, thumbnails)
-      : [];
-  }
   if (iconConfig) {
     entry.icons = resolveArchetypeIcons(file.base, file.displayName, thumbnails, file.data, iconConfig);
   }
@@ -323,7 +311,7 @@ function indexEntry(
 
 /**
  * Group decks by archetype identity, build per-archetype card reports, and
- * construct the archetype index with thumbnails / signature cards / icons.
+ * construct the archetype index with thumbnails / icons.
  * @param decks - Decks with archetype labels
  * @param synonymDb - Synonym DB for card canonicalization within reports
  * @param options - Producer shape options
