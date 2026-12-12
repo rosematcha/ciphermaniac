@@ -9,26 +9,14 @@
  */
 
 import { expect, type Page, test } from '@playwright/test';
+import { localOnly } from '../__utils__/localOnly.ts';
 
 const SLUG = 'testcup-2027';
 const LIVE = `/live/${SLUG}`;
 
 /** Fail loudly if a page reaches production R2 — the fixture wiring is broken. */
 test.beforeEach(async ({ page }) => {
-  await page.route('**/*', route => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.resourceType() === 'image') {
-      return route.fulfill({
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
-      });
-    }
-    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
-      throw new Error(`page requested external resource: ${url.href}`);
-    }
-    return route.continue();
-  });
+  await page.route('**/*', localOnly(false));
 });
 
 async function openLive(page: import('@playwright/test').Page, path = LIVE): Promise<void> {

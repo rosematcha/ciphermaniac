@@ -65,7 +65,7 @@ test('date ranges within a month, across months, across years, and single days',
 });
 
 test('a followed event whose dates stop parsing is breakage, as is a page without events', () => {
-  const redated = parseRk9Events(fixture('events-redated'));
+  const redated = parseRk9Events(fixture('events').replace('September 26-27, 2026', '26.09.2026'));
   assert.equal(
     redated.events.some(event => event.slug === 'brisbane-2027'),
     false

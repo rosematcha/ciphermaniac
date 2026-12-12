@@ -1100,7 +1100,8 @@ test("a weekend's parlay waits for each event's champion's list: a partial Sydne
   assert.equal(settled.find(p => p.exact?.copies === 3)!.result, 'lost');
 });
 
-test('the leaderboard catches up every pending event in turn, not always the same three', async () => {
+/** Seed four events with a pending pick each, run `read` once a minute four times, and check all four were read. */
+async function catchesUpEveryEvent(read: () => Promise<unknown>): Promise<void> {
   const slugs = ['a-2027', 'b-2027', 'c-2027', 'd-2027'];
   for (const slug of slugs) {
     await createEvent(live, '2027', eventState({ slug }), []);
@@ -1110,11 +1111,11 @@ test('the leaderboard catches up every pending event in turn, not always the sam
       )
       .run(slug);
   }
-  const read = new Set<string>();
+  const keys = new Set<string>();
   const { get } = env.REPORTS!;
   env.REPORTS = {
     get: key => {
-      read.add(key);
+      keys.add(key);
       return get(key);
     }
   };
@@ -1123,48 +1124,21 @@ test('the leaderboard catches up every pending event in turn, not always the sam
   try {
     for (let minute = 0; minute < 4; minute += 1) {
       Date.now = () => start + minute * 60_000;
-      await call(leaderboard.onRequestGet, '/api/draft/leaderboard');
+      await read();
     }
   } finally {
     Date.now = realNow;
   }
   assert.deepEqual(
-    slugs.filter(slug => read.has(`live/v1/${slug}/index.json`)),
+    slugs.filter(slug => keys.has(`live/v1/${slug}/index.json`)),
     slugs
   );
-});
+}
+
+test('the leaderboard catches up every pending event in turn, not always the same three', () =>
+  catchesUpEveryEvent(() => call(leaderboard.onRequestGet, '/api/draft/leaderboard')));
 
 test('reading My picks catches up every pending event in turn, not always the same three', async () => {
   const cookie = await signIn('pat');
-  const slugs = ['a-2027', 'b-2027', 'c-2027', 'd-2027'];
-  for (const slug of slugs) {
-    await createEvent(live, '2027', eventState({ slug }), []);
-    live.raw
-      .prepare(
-        "INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, at) VALUES ('2027', 'id-pat', ?, 'card', 'x', '{}', 1, 0)"
-      )
-      .run(slug);
-  }
-  const read = new Set<string>();
-  const { get } = env.REPORTS!;
-  env.REPORTS = {
-    get: key => {
-      read.add(key);
-      return get(key);
-    }
-  };
-  const realNow = Date.now;
-  const start = realNow();
-  try {
-    for (let minute = 0; minute < 4; minute += 1) {
-      Date.now = () => start + minute * 60_000;
-      await mine(cookie);
-    }
-  } finally {
-    Date.now = realNow;
-  }
-  assert.deepEqual(
-    slugs.filter(slug => read.has(`live/v1/${slug}/index.json`)),
-    slugs
-  );
+  await catchesUpEveryEvent(() => mine(cookie));
 });

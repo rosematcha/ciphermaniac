@@ -14,26 +14,12 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Route, test } from '@playwright/test';
+import { localOnly } from '../__utils__/localOnly.ts';
+import { deferred } from '../__utils__/deferred.ts';
 
 /** Fail loudly if a page reaches production R2 — the fixture wiring is broken. */
 test.beforeEach(async ({ page }) => {
-  await page.route('**/*', route => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.resourceType() === 'image') {
-      return route.fulfill({
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
-      });
-    }
-    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
-      throw new Error(`page requested external resource: ${url.href}`);
-    }
-    if (url.pathname === '/api/limitless/upcoming') {
-      return route.fulfill({ status: 503, body: 'Unavailable in route fixtures' });
-    }
-    return route.continue();
-  });
+  await page.route('**/*', localOnly());
   await page.route('**://r2.ciphermaniac.com/**', route => {
     throw new Error(`page requested production R2: ${route.request().url()}`);
   });
@@ -207,10 +193,7 @@ test('printings show in release order whether or not their prices have landed @m
 });
 
 test('a printing picked before its prices land stays picked, focused and in place @mobile', async ({ page }) => {
-  let release = () => {};
-  const held = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = deferred<void>();
   await page.route('**/card-prints.json', async route => {
     await held;
     await route.continue();
@@ -254,10 +237,7 @@ test('card art stays hidden until it has decoded, then shows whole', async ({ pa
   // text; both read as flicker. Holding the art open makes the pending window
   // observable — `vite preview` runs no /thumbnails Function, so the art has to
   // be served from here anyway.
-  let release = () => {};
-  const held = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = deferred<void>();
   await page.route('**/thumbnails/**', async route => {
     await held;
     await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: CARD_ART });
@@ -445,10 +425,7 @@ test('an archetype section holds its cards under 10% behind an end cell', async 
 });
 
 test('default cards render before the tournament catalog resolves', async ({ page }) => {
-  let release!: () => void;
-  const held = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = deferred<void>();
   await page.route('**/tournaments.json', async route => {
     await held;
     await route.continue();
@@ -885,10 +862,7 @@ test('missing rounds do not wait for the lazy decklist request', async ({ page }
     delete profile.rounds;
     await route.fulfill({ response, json: profile });
   });
-  let releaseDecks: () => void = () => undefined;
-  const decksReady = new Promise<void>(resolve => {
-    releaseDecks = resolve;
-  });
+  const { promise: decksReady, resolve: releaseDecks } = deferred<void>();
   await page.route('**/players/aaaaaaaaaaaa/1272/decks.json', async route => {
     await decksReady;
     await route.continue();
@@ -2054,10 +2028,7 @@ test('a cold card page asks for its data before its route chunk arrives', async 
   // until the card's data has been requested, or for at most five seconds.
   const shell = await (await request.get('/cards/MEG/114')).text();
   const bootScripts = new Set([...shell.matchAll(/\/assets\/[^"']+\.js/g)].map(match => match[0]));
-  let dataRequested: () => void = () => {};
-  const data = new Promise<void>(resolve => {
-    dataRequested = resolve;
-  });
+  const { promise: data, resolve: dataRequested } = deferred<void>();
   page.on('request', sent => {
     if (sent.url().endsWith('/master.json')) {
       dataRequested();

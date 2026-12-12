@@ -6,25 +6,10 @@
  */
 
 import { expect, type Page, test } from '@playwright/test';
+import { localOnly } from '../__utils__/localOnly.ts';
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/*', route => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.resourceType() === 'image') {
-      return route.fulfill({
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
-      });
-    }
-    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
-      throw new Error(`page requested external resource: ${url.href}`);
-    }
-    if (url.pathname === '/api/limitless/upcoming') {
-      return route.fulfill({ status: 503, body: 'Unavailable in route fixtures' });
-    }
-    return route.continue();
-  });
+  await page.route('**/*', localOnly());
 });
 
 async function gotoHome(page: Page): Promise<void> {

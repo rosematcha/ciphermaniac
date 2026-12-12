@@ -15,37 +15,7 @@ import assert from 'node:assert/strict';
 import { buildPlayerAggregates } from '../../shared/onlineMeta/playerAggregator.js';
 import { rebuildSnapshotIndex } from '../../shared/onlineMeta/snapshotIndexBuilder.js';
 import { runRotationSnapshot } from '../../shared/onlineMeta/snapshotGenerator.js';
-
-interface MockOptions {
-  /** Keys whose `get` should throw (simulate transport failure). */
-  throwOn?: Set<string>;
-}
-
-function makeEnv(store: Record<string, string>, options: MockOptions = {}) {
-  const throwOn = options.throwOn ?? new Set<string>();
-  const bucket = store; // local alias so put/delete don't reassign the param
-  return {
-    REPORTS: {
-      async get(key: string) {
-        if (throwOn.has(key)) {
-          const err = new Error(`simulated transport failure for ${key}`);
-          throw err;
-        }
-        if (!(key in bucket)) {
-          return null;
-        }
-        const value = bucket[key];
-        return { text: async () => value };
-      },
-      async put(key: string, data: string | ArrayBuffer | ArrayBufferView) {
-        bucket[key] = typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf-8');
-      },
-      async delete(key: string) {
-        delete bucket[key];
-      }
-    }
-  };
-}
+import { makeEnv } from '../__utils__/reportsEnv.ts';
 
 function playerRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -158,7 +128,7 @@ test('P-05: a transient slice failure aborts publication instead of publishing p
     [`reports/${GOOD}/meta.json`]: JSON.stringify({ fetchedAt: '2026-03-02T00:00:00.000Z' })
   };
   // players.json for BAD throws on read (transport failure, not a 404).
-  const env = makeEnv(store, { throwOn: new Set([`reports/${BAD}/players.json`]) });
+  const env = makeEnv(store, new Set([`reports/${BAD}/players.json`]));
 
   await assert.rejects(() => buildPlayerAggregates(env), /players\.json/);
   // Publication must not have happened.

@@ -13,27 +13,7 @@ import assert from 'node:assert/strict';
 
 import { buildPlayerAggregates } from '../../shared/onlineMeta/playerAggregator.js';
 import type { PlayerProfile } from '../../shared/playerTypes.js';
-
-function makeEnv(store: Record<string, string>) {
-  const bucket = store;
-  return {
-    REPORTS: {
-      async get(key: string) {
-        if (!(key in bucket)) {
-          return null;
-        }
-        const value = bucket[key];
-        return { text: async () => value };
-      },
-      async put(key: string, data: string | ArrayBuffer | ArrayBufferView) {
-        bucket[key] = typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf-8');
-      },
-      async delete(key: string) {
-        delete bucket[key];
-      }
-    }
-  };
-}
+import { makeEnv } from '../__utils__/reportsEnv.ts';
 
 const FIRST = '2026-01-10, Regional First';
 const SECOND = '2026-02-14, Regional Second';

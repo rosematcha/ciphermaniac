@@ -9,27 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildPlayerAggregates } from '../../shared/onlineMeta/playerAggregator.js';
-
-function makeEnv(store: Record<string, string>) {
-  const bucket = store; // local alias so put/delete don't reassign the param
-  return {
-    REPORTS: {
-      async get(key: string) {
-        if (!(key in bucket)) {
-          return null;
-        }
-        const value = bucket[key];
-        return { text: async () => value };
-      },
-      async put(key: string, data: string | ArrayBuffer | ArrayBufferView) {
-        bucket[key] = typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf-8');
-      },
-      async delete(key: string) {
-        delete bucket[key];
-      }
-    }
-  };
-}
+import { makeEnv } from '../__utils__/reportsEnv.ts';
 
 function makeStore(participantName: string, deckPlayerName: string): Record<string, string> {
   const KEY = '2026-04-01, Regional Accents';
