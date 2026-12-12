@@ -98,10 +98,9 @@ export interface OnlineTrendsPayload {
  */
 const TRENDS_FOLDER = 'Trends - Last 30 Days';
 export async function fetchOnlineTrendReport(): Promise<OnlineTrendsPayload | null> {
-  const [raw, db] = await Promise.all([
-    fetchJsonOptional<OnlineTrendsPayload>(`/reports/${encodeURIComponent(TRENDS_FOLDER)}/trends.json`),
-    getSynonymDatabase()
-  ]);
+  const raw = await fetchJsonOptional<OnlineTrendsPayload>(`/reports/${encodeURIComponent(TRENDS_FOLDER)}/trends.json`);
+  // Pages read the weekly report when it's there; only the older card lists need the synonym database.
+  const db = raw && !raw.weekly ? await getSynonymDatabase() : null;
   if (!raw || !db) {
     return raw;
   }
