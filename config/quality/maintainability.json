@@ -108,9 +108,6 @@
     "max-params:103f3fe3a4b7df494562d637b947fde83252da9ee800505942af502badf6e02d:Function 'drawStage' has too many parameters (6). Maximum allowed is 4.",
     "max-params:6d039df043abe98b5213d8c7dc4b8a631729c42ff6f5349257a2917c8355e21a:Method 'paint' has too many parameters (7). Maximum allowed is 4."
   ],
-  "src/lib/data/events.ts": [
-    "complexity:ad2b2063edf0309160283859f54d0df4476edaca237ed96f1cece2d733aec2f5:Async function 'day2CardStatsFromDecks' has a complexity of 18. Maximum allowed is 12."
-  ],
   "src/lib/format.ts": [
     "complexity:9083994bef192fa1103d4fa47ecccee81460320de321b02e2c2afa2c15de203c:Function 'formatRecord' has a complexity of 17. Maximum allowed is 12."
   ],

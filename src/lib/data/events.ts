@@ -11,11 +11,18 @@
 import { formatIdFromKey } from '../../../shared/formats/registry';
 import { dataClient } from './client';
 import { ONLINE, tournamentPath } from './paths';
-import { cardUidOrName, getCanonicalCardFromData, itemUid, parseCardUid } from '../../../shared/data/cardIdentity.js';
+import {
+  cardUidOrName,
+  getCanonicalCardFromData,
+  itemUid,
+  parseCardUid,
+  type SynonymDatabase
+} from '../../../shared/data/cardIdentity.js';
 import { getSynonymDatabase } from '../../utils/cardSynonyms';
 import type { TournamentParticipant } from '../../types';
 import { fetchMaster, type MasterPayload } from './reports';
 import { normalizeArchetypeName } from '../../../shared/cardUtils.js';
+import type { ConversionCounts, LegacyConversionIndex } from '../../../shared/data/reports/conversion.js';
 
 const { fetchJsonOptional } = dataClient;
 
@@ -69,20 +76,12 @@ export interface Day2CardStat {
 
 /**
  * Precomputed Day 1 → Day 2 conversion counts for one tournament
- * (`conversion.json`, built by the pipeline). Keyed by canonical card UID so it
- * lines up with master.json. Absent for events ingested before the file existed
+ * (`conversion.json`, built by the pipeline), keyed by canonical card UID so they
+ * line up with master.json. Absent for events ingested before the file existed
  * (callers fall back to computing from decks.json).
  */
-export interface ConversionPayload {
-  day1Total: number;
-  day2Total: number;
-  cards: Record<string, { day1: number; day2: number }>;
-  /** Set on rebaked events; `cards` keys are then rolling-canonical UIDs. */
-  canonicalizedAt?: string;
-}
-
-export function fetchConversionIndex(tournament: string): Promise<ConversionPayload | null> {
-  return fetchJsonOptional<ConversionPayload>(`${tournamentPath(tournament)}/conversion.json`);
+export function fetchConversionIndex(tournament: string): Promise<LegacyConversionIndex | null> {
+  return fetchJsonOptional<LegacyConversionIndex>(`${tournamentPath(tournament)}/conversion.json`);
 }
 
 /** Map canonical UID → display name/set/number from the (canonicalized) master report. */
@@ -128,7 +127,7 @@ export async function fetchDay2CardStats(tournament: string): Promise<Day2CardSt
 }
 
 async function day2CardStatsFromConversion(
-  conversion: ConversionPayload,
+  conversion: LegacyConversionIndex,
   tournament: string
 ): Promise<Day2CardStat[] | null> {
   if (conversion.day2Total === 0) {
@@ -138,25 +137,7 @@ async function day2CardStatsFromConversion(
   if (entries.length === 0) {
     return null;
   }
-  const master = await fetchMaster(tournament);
-  const display = buildDisplayMap(master);
-  const out: Day2CardStat[] = [];
-  for (const [uid, c] of entries) {
-    const d = displayForUid(uid, display);
-    if (!d) {
-      continue;
-    }
-    out.push({
-      uid,
-      name: d.name,
-      set: d.set,
-      number: d.number,
-      day1Count: c.day1,
-      day2Count: c.day2,
-      conversion: c.day1 > 0 ? (c.day2 / c.day1) * 100 : 0
-    });
-  }
-  return out;
+  return statsFor(entries, buildDisplayMap(await fetchMaster(tournament)));
 }
 
 async function day2CardStatsFromDecks(tournament: string): Promise<Day2CardStat[] | null> {
@@ -179,42 +160,46 @@ async function day2CardStatsFromDecks(tournament: string): Promise<Day2CardStat[
   // site.
   const display = buildDisplayMap(master);
 
-  const counts = new Map<string, { day1: number; day2: number }>();
+  const counts = new Map<string, ConversionCounts>();
   for (const deck of decks) {
-    const isDay2 = deck.madePhase2 === true;
-    const seenInDeck = new Set<string>();
-    for (const card of deck.cards) {
-      if (!card.set || card.number === undefined || card.number === null || card.number === '') {
-        continue;
-      }
-      // Deck cards carry RAW printings (`TWM/95`) while the synonym database
-      // keys UIDs zero-padded (`TWM/095`) — 547 of its 2,295 entries have a
-      // leading zero. Interpolating the fields directly missed every one of
-      // them, so a card played as two printings counted as two rows here.
-      const rawUid = cardUidOrName(card.name ?? '', card.set, card.number);
-      const uid = db ? getCanonicalCardFromData(db, rawUid) : rawUid;
-      // A deck listing the same canonical card under two variant printings
-      // should still only count once toward inclusion.
-      if (seenInDeck.has(uid)) {
-        continue;
-      }
-      seenInDeck.add(uid);
-      let entry = counts.get(uid);
-      if (!entry) {
-        entry = { day1: 0, day2: 0 };
-        counts.set(uid, entry);
-      }
+    for (const uid of deckUids(deck, db)) {
+      const entry = counts.get(uid) ?? { day1: 0, day2: 0 };
+      counts.set(uid, entry);
       entry.day1 += 1;
-      if (isDay2) {
-        entry.day2 += 1;
-      }
+      entry.day2 += deck.madePhase2 === true ? 1 : 0;
     }
   }
 
+  return statsFor(counts, display);
+}
+
+/** The canonical cards a deck runs, each once even when listed under two printings. */
+function deckUids(deck: DeckRecord, db: SynonymDatabase | null): Set<string> {
+  const uids = new Set<string>();
+  for (const card of deck.cards) {
+    if (!card.set || card.number === undefined || card.number === null || card.number === '') {
+      continue;
+    }
+    // Deck cards carry RAW printings (`TWM/95`) while the synonym database
+    // keys UIDs zero-padded (`TWM/095`) — 547 of its 2,295 entries have a
+    // leading zero. Interpolating the fields directly missed every one of
+    // them, so a card played as two printings counted as two rows here.
+    const rawUid = cardUidOrName(card.name ?? '', card.set, card.number);
+    uids.add(db ? getCanonicalCardFromData(db, rawUid) : rawUid);
+  }
+  return uids;
+}
+
+/**
+ * One stat per card, in input order. A card missing from master (rare — typically
+ * dropped by canonicalization) falls back to parsing its UID.
+ */
+function statsFor(
+  counts: Iterable<[string, ConversionCounts]>,
+  display: Map<string, { name: string; set: string; number: string }>
+): Day2CardStat[] {
   const out: Day2CardStat[] = [];
   for (const [uid, c] of counts) {
-    // Card present in decks but not in master (rare — typically dropped by
-    // canonicalization) falls back to parsing the UID.
     const d = displayForUid(uid, display);
     if (!d) {
       continue;
