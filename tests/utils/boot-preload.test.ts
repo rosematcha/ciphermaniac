@@ -61,14 +61,74 @@ test('scope data waits for the page when the scope is not known up front', async
   }
 });
 
+test('the cards and archetypes indexes start their scope data at boot', async t => {
+  const requested = requests(t);
+  preloadRoute('/cards/', '');
+  preloadRoute('/archetypes', '');
+  await settle();
+  for (const file of ['master.json', 'prices-meta.json', 'archetypes/index.json']) {
+    assert.ok(
+      requested.some(path => path.endsWith(`/${file}`)),
+      `${file} was not requested: ${requested.join(', ')}`
+    );
+  }
+});
+
+test('the trends page starts the source its toggle remembers, and the price movers', async t => {
+  for (const [stored, file, other] of [
+    [null, 'trends.json', 'majors-trends.json'],
+    ['majors', 'majors-trends.json', '/trends.json']
+  ] as const) {
+    const requested = requests(t, stored);
+    preloadRoute('/trends', '');
+    await settle();
+    assert.ok(
+      requested.some(path => path.endsWith(`/${file}`)),
+      `${stored}: ${requested.join(', ')}`
+    );
+    assert.ok(requested.some(path => path.endsWith('/price-movers.json')));
+    assert.ok(!requested.some(path => path.endsWith(other)), `${stored}: ${requested.join(', ')}`);
+    t.mock.restoreAll();
+  }
+});
+
+test('blocked storage still starts the default trends source', async t => {
+  const requested = requests(t);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get: () => {
+      throw new DOMException('blocked', 'SecurityError');
+    }
+  });
+  preloadRoute('/trends', '');
+  await settle();
+  assert.ok(
+    requested.some(path => path.endsWith('/trends.json')),
+    requested.join(', ')
+  );
+  assert.ok(requested.some(path => path.endsWith('/price-movers.json')));
+});
+
+test('a cold player profile starts its profile at boot, and compare starts nothing', async t => {
+  const requested = requests(t);
+  preloadRoute('/players/12', '');
+  await settle();
+  assert.deepEqual(requested, ['/players/12/profile.json']);
+  requested.length = 0;
+  preloadRoute('/players/compare', '?ids=1,2');
+  await settle();
+  assert.deepEqual(requested, []);
+});
+
 test('other routes and malformed paths start nothing and never throw', async t => {
   const requested = requests(t);
   for (const path of [
     '/',
-    '/cards',
-    '/players/12',
+    '/tools',
     '/players/compare',
+    '/players/Compare',
     '/cards/MEG/114/extra',
+    '/trends/extra',
     '/archetypes/%E0%A4%A'
   ]) {
     preloadRoute(path, '');

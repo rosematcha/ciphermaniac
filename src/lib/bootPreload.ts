@@ -10,19 +10,29 @@
 import { ONLINE_META_NAME } from './constants';
 import { fetchCardUsage } from './data/cards';
 import { fetchArchetype, fetchArchetypes } from './data/archetypes';
-import { fetchPrices, fetchPricesFor, fetchPrintPrices } from './data/prices';
+import { fetchPriceMovers, fetchPrices, fetchPricesFor, fetchPrintPrices } from './data/prices';
 import { readStored, startsOnline } from './scopeUrl';
-import { fetchPlayerIndexSlim, fetchPlayerTop, isDefaultRanking } from './data/players';
+import { fetchPlayerIndexSlim, fetchPlayerProfile, fetchPlayerTop, isDefaultRanking } from './data/players';
 import { fetchMaster } from './data/reports';
-import { fetchOnlineTrendReport } from './data/trends';
+import { fetchMajorsTrendReport, fetchOnlineTrendReport } from './data/trends';
 import { getSynonymDatabase } from '../utils/cardSynonyms';
 
-function cardPage(scope: string | null): Array<Promise<unknown>> {
+type Fetches = Array<Promise<unknown>>;
+
+interface Visit {
+  /** Path segments after the section, decoded. */
+  rest: string[];
+  search: string;
+  /** The scope the page will open on, or null while it can't be known before the catalog loads. */
+  scope: string | null;
+}
+
+function cardPage(scope: string | null): Fetches {
   const shared = [getSynonymDatabase(), fetchPrices(), fetchPrintPrices()];
   return scope ? [...shared, fetchMaster(scope), fetchArchetypes(scope), fetchCardUsage(scope)] : shared;
 }
 
-function archetypePage(slug: string, scope: string | null): Array<Promise<unknown>> {
+function archetypePage(slug: string, scope: string | null): Fetches {
   if (!scope) {
     return [getSynonymDatabase()];
   }
@@ -36,19 +46,58 @@ function archetypePage(slug: string, scope: string | null): Array<Promise<unknow
   ];
 }
 
-function routeFetches(pathname: string, search: string): Array<Promise<unknown>> {
+function cards({ rest: [set, number, extra], scope }: Visit): Fetches {
+  if (set === undefined) {
+    return scope ? [fetchMaster(scope), fetchPricesFor(scope, [])] : [];
+  }
+  return number && extra === undefined ? cardPage(scope) : [];
+}
+
+function archetypes({ rest: [slug, extra], scope }: Visit): Fetches {
+  if (slug === undefined) {
+    return scope ? [fetchArchetypes(scope)] : [];
+  }
+  return extra === undefined ? archetypePage(slug, scope) : [];
+}
+
+function players({ rest: [id, extra], search }: Visit): Fetches {
+  if (id !== undefined) {
+    // The router matches the static compare route case-insensitively.
+    return id.toLowerCase() !== 'compare' && extra === undefined ? [fetchPlayerProfile(id)] : [];
+  }
+  const params = new URLSearchParams(search);
+  return isDefaultRanking(params.get('q'), params.get('sort'), params.get('dir'), params.get('page'))
+    ? [fetchPlayerTop(), fetchPlayerIndexSlim()]
+    : [fetchPlayerIndexSlim()];
+}
+
+function startsMajors(): boolean {
+  try {
+    return localStorage.getItem('cm:trendsSource') === 'majors';
+  } catch {
+    return false;
+  }
+}
+
+/** The trends page shows one source, the one remembered by its toggle, above the price movers. */
+function trends({ rest }: Visit): Fetches {
+  if (rest.length > 0) {
+    return [];
+  }
+  return [startsMajors() ? fetchMajorsTrendReport() : fetchOnlineTrendReport(), fetchPriceMovers()];
+}
+
+const SECTIONS: Record<string, (visit: Visit) => Fetches> = {
+  cards,
+  archetypes,
+  players,
+  trends
+};
+
+function routeFetches(pathname: string, search: string): Fetches {
   const scope = startsOnline(search, readStored()) ? ONLINE_META_NAME : null;
-  const [, section, first, second, extra] = pathname.split('/').map(decodeURIComponent);
-  if (section === 'cards' && first && second && extra === undefined) {
-    return cardPage(scope);
-  }
-  if (section === 'players' && first === undefined) {
-    const params = new URLSearchParams(search);
-    return isDefaultRanking(params.get('q'), params.get('sort'), params.get('dir'), params.get('page'))
-      ? [fetchPlayerTop(), fetchPlayerIndexSlim()]
-      : [fetchPlayerIndexSlim()];
-  }
-  return section === 'archetypes' && first && second === undefined ? archetypePage(first, scope) : [];
+  const [section = '', ...rest] = pathname.replace(/\/+$/, '').split('/').slice(1).map(decodeURIComponent);
+  return Object.hasOwn(SECTIONS, section) ? SECTIONS[section]({ rest, search, scope }) : [];
 }
 
 /** The fetches a cold load of `pathname` will make first, started now. */
