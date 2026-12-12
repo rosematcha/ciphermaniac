@@ -59,8 +59,8 @@ export interface CardUsageEntry {
   found: number;
   /** {@link found} as a percentage of the archetype's deck total, 0-100. */
   pct: number;
-  /** Copy-count distribution within this archetype. */
-  dist: UsageDistEntry[];
+  /** Copy-count distribution within this archetype; readers derive shares from the totals. */
+  dist: Pick<UsageDistEntry, 'copies' | 'players'>[];
   /** Of {@link found}, decks in each {@link USAGE_TIERS} tier; trailing zeros dropped, absent when all zero. */
   t?: number[];
 }
@@ -127,7 +127,7 @@ function usageEntry(file: ArchetypeUsageSource, item: UsageReportItem, uid: stri
     slug: file.base,
     found: item.found || 0,
     pct: item.pct || 0,
-    dist: (item.dist ?? []).map(d => ({ copies: d.copies, players: d.players, percent: d.percent }))
+    dist: (item.dist ?? []).map(d => ({ copies: d.copies, players: d.players }))
   };
   const t = trimCounts(file.tiers?.get(uid));
   if (t) {

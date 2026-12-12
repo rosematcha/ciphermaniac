@@ -49,6 +49,7 @@ test('usage rows count the lists in each finish tier, matching the list index', 
   assert.deepEqual(index.tiers, [...USAGE_TIERS]);
   const rows = Object.fromEntries(index.usage[BOSS].map(row => [row.slug, row]));
   assert.equal(rows.Dragapult.found, 4);
+  assert.deepEqual(rows.Dragapult.dist, [{ copies: 2, players: 4 }], 'shares come from the totals, not the file');
   assert.deepEqual(rows.Dragapult.t, [3, 2, 1]);
   assert.deepEqual(rows.Crustle.t, [1], 'trailing zero tiers are dropped');
   assert.equal(index.usage['Dreepy::TWM::128'][0].t, undefined, 'a row with no tiered lists carries no counts');

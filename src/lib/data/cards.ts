@@ -27,7 +27,8 @@ export interface CardUsageEntry {
   slug: string;
   found: number;
   pct: number;
-  dist: CardDistributionEntry[];
+  /** cardUsage.json omits `percent`; readers derive it from `players`. */
+  dist: Omit<CardDistributionEntry, 'percent'>[];
   /** Of `found`, lists in each of the payload's `tiers`; trailing zeros dropped. */
   t?: number[];
 }
