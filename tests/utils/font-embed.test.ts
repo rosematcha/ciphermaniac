@@ -23,7 +23,8 @@ test('the export embeds the variable Inter files the page loads, and retries aft
   const css = await interEmbedCss();
   assert.deepEqual(requested.sort(), ['/fonts/inter-latin-ext-var.woff2', '/fonts/inter-latin-var.woff2']);
   assert.equal(css.match(/@font-face/g)?.length, 2);
-  assert.match(css, /font-weight:600 800;/);
+  assert.match(css, /font-weight:400 800;/);
+  assert.match(css, /U\+1E00-1EFF/);
   assert.match(css, /src:url\(data:font\/woff2;base64,AQID\)/);
   assert.equal(await interEmbedCss(), css);
 });

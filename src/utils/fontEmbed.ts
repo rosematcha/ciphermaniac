@@ -12,7 +12,7 @@ const SUBSETS = [
   {
     name: 'latin-ext',
     range:
-      'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF'
+      'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1EFF,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF'
   }
 ] as const;
 
@@ -37,9 +37,9 @@ async function woff2DataUri(url: string): Promise<string> {
 
 /**
  * Returns a memoized @font-face stylesheet for Inter, the same variable latin and
- * latin-ext files the page loads, each inlined as a base64 data: URI. The range stops
- * at 600 because exports have always drawn 400-weight text at 600. Pass as
- * `font: { cssText }` to modern-screenshot.
+ * latin-ext files, weights and ranges as src/styles/fonts.css, each inlined as a base64
+ * data: URI, so an export matches the preview. Pass as `font: { cssText }` to
+ * modern-screenshot.
  */
 export function interEmbedCss(): Promise<string> {
   if (!cached) {
@@ -47,7 +47,7 @@ export function interEmbedCss(): Promise<string> {
       const rules = await Promise.all(
         SUBSETS.map(async subset => {
           const uri = await woff2DataUri(`/fonts/inter-${subset.name}-var.woff2`);
-          return `@font-face{font-family:'Inter';font-style:normal;font-weight:600 800;font-display:swap;src:url(${uri}) format('woff2');unicode-range:${subset.range};}`;
+          return `@font-face{font-family:'Inter';font-style:normal;font-weight:400 800;font-display:swap;src:url(${uri}) format('woff2');unicode-range:${subset.range};}`;
         })
       );
       return rules.join('');
