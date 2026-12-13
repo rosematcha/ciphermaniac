@@ -15,21 +15,28 @@ const DAY_MS = 86_400_000;
 const LEGALITY_LAG_DAYS = 14;
 
 /**
- * Release dates of the Standard release groups legal by `today`, newest first.
- * Promo and energy sets share a group's date and never open one of their own.
+ * ISO dates the Standard release groups legal by `today` turned legal, newest
+ * first. Promo and energy sets share a group's date and never open one.
  * @param today - ISO date
  */
-export function releaseGroups(today: string): string[] {
+export function legalDates(today: string): string[] {
   const dates = new Set<string>();
   for (const entry of SET_CATALOG) {
     if (entry.legalFrom && entry.legalFrom <= today && !PROMO_SETS.has(entry.code) && !ENERGY_SETS.has(entry.code)) {
       dates.add(entry.legalFrom);
     }
   }
-  return [...dates]
-    .sort()
-    .reverse()
-    .map(legalFrom => new Date(Date.parse(`${legalFrom}T00:00:00Z`) - LEGALITY_LAG_DAYS * DAY_MS).toISOString());
+  return [...dates].sort().reverse();
+}
+
+/**
+ * Release dates of the Standard release groups legal by `today`, newest first.
+ * @param today - ISO date
+ */
+export function releaseGroups(today: string): string[] {
+  return legalDates(today).map(legalFrom =>
+    new Date(Date.parse(`${legalFrom}T00:00:00Z`) - LEGALITY_LAG_DAYS * DAY_MS).toISOString()
+  );
 }
 
 function startOf(window: FormatWindow, now: Date): number {

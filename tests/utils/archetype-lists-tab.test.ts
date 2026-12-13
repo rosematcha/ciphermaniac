@@ -11,14 +11,17 @@ import type { ListIndexPayload } from '../../shared/data/reports/listIndex.ts';
 import {
   type ArchetypeList,
   collapseSame60,
+  creditGroup,
   isBasicEnergy,
   markedCards,
   mergedCards,
   oddSlots,
   slotStats,
+  standardGroups,
   techCandidates
 } from '../../src/pages/archetypePage/listsModel.ts';
-import { recentMajors } from '../../src/pages/archetypePage/loadLists.ts';
+import { inPersonMajors, recentMajors } from '../../src/pages/archetypePage/loadLists.ts';
+import { buildCredits, listKey, parseStandardLists, poolMajors } from '../../shared/data/reports/standardLists.ts';
 import { ANY, buildPool, subset } from '../../src/pages/archetypePage/filterModel.ts';
 
 /** Lists running every one of `techs`, through the page's shared filter. */
@@ -145,6 +148,256 @@ test('recent majors are dated folders inside the window, never the online key', 
     '2026-09-18, Regional Championship Baltimore',
     '2026-08-28, World Championship San Francisco'
   ]);
+});
+
+test('the pool is the current format, reaching back to span two weekends', () => {
+  // A new format (2026-11-20) one weekend old keeps the last format's final weekend, both events.
+  const keys = [
+    '2026-12-19, Regional Championship Future',
+    '2026-11-20, International Championship São Paulo',
+    '2026-11-14, Special Event Buenos Aires',
+    '2026-11-13, Regional Championship Friday Start',
+    '2026-10-31, Regional Championship Gdańsk'
+  ];
+  assert.deepEqual(poolMajors(keys, '2026-11-22', '2026-11-20'), [
+    '2026-11-20, International Championship São Paulo',
+    '2026-11-14, Special Event Buenos Aires',
+    '2026-11-13, Regional Championship Friday Start'
+  ]);
+  const later = ['2026-12-04, Regional Championship Las Vegas', ...keys];
+  assert.deepEqual(poolMajors(later, '2026-12-13', '2026-11-20'), [
+    '2026-12-04, Regional Championship Las Vegas',
+    '2026-11-20, International Championship São Paulo'
+  ]);
+});
+
+/** The cards, filled out to a complete 60. */
+const sixty = (cards: ListCard[]): ListCard[] => [
+  ...cards,
+  card('Filler', 60 - cards.reduce((sum, c) => sum + c.count, 0))
+];
+
+test('standard lists: the typical 60, then one per big split, each a strong real finish', () => {
+  const base = () => sixty([card('Boss', 3), card('Poffin', 4), card('Dudunsparce ex', 1)]);
+  const without = () => sixty([card('Boss', 3), card('Poffin', 4), card('Psychic Energy', 1)]);
+  const lists = [
+    ...Array.from({ length: 6 }, () => list(base(), { placement: 200, venue: 'live' })),
+    list(sixty([card('Boss', 2), card('Poffin', 4), card('Dudunsparce ex', 1)]), { placement: 1, venue: 'live' }),
+    list(base(), { placement: 3, venue: 'online' }),
+    list(base(), { placement: 40, venue: 'live' }),
+    ...Array.from({ length: 4 }, () => list(without(), { placement: 300, venue: 'live' })),
+    list(without(), { placement: 12, venue: 'live' })
+  ];
+  const [typical, split, ...more] = standardGroups(lists);
+  assert.equal(typical.face, lists[8]);
+  assert.equal(typical.others.length, 7);
+  assert.equal(split.face, lists[13]);
+  assert.deepEqual(more, []);
+  assert.deepEqual(standardGroups([list(base(), { placement: 100, venue: 'live' })]), []);
+  // A winning list short of 60 cards is never pinned.
+  assert.deepEqual(standardGroups([list([card('Boss', 3)], { placement: 1, venue: 'live' })]), []);
+});
+
+test('a count tie goes to the smaller count', () => {
+  // Boss ties at 1 and 3. At 1 the light list is closest; at 3 (or the first count seen) both
+  // are 59 copies off and the heavy list's better finish would win.
+  const heavy = list([card('Boss', 3), card('Ultra Ball', 57)], { placement: 1, venue: 'live' });
+  const light = list([card('Boss', 1), card('Iono', 59)], { placement: 2, venue: 'live' });
+  assert.equal(standardGroups([heavy, light])[0].face, light);
+});
+
+test('a split pins a different 60 within reach of its side, three at most', () => {
+  const techs = ['Moltres', 'Fezandipiti', 'Latias', 'Jirachi'];
+  // Each tech is run by four lists in ten: the typical list skips all four.
+  const lists = [
+    ...Array.from({ length: 2 }, () => list(sixty([card('Boss', 3)]), { placement: 100, venue: 'live' })),
+    list(sixty([card('Boss', 3)]), { placement: 5, venue: 'live' }),
+    ...techs.flatMap((tech, i) => [
+      list(sixty([card('Boss', 3), card(tech, 1)]), { placement: 200, venue: 'live' }),
+      list(sixty([card('Boss', 3), card(tech, 1)]), { placement: 10 + i, venue: 'live' })
+    ])
+  ];
+  const groups = standardGroups(lists);
+  assert.equal(groups.length, 4);
+  assert.equal(groups[0].face, lists[2]);
+  assert.equal(new Set(groups.map(g => g.face.record.cards.length)).size, 2);
+  // A side whose closest strong list is more than six copies off its typical list pins nothing.
+  const far = [
+    ...Array.from({ length: 12 }, () => list(sixty([card('Boss', 3)]), { placement: 3, venue: 'live' })),
+    ...Array.from({ length: 3 }, () => list(sixty([card('Moltres', 1)]), { placement: 300, venue: 'live' })),
+    list(sixty([card('Moltres', 1), card('Iono', 7)]), { placement: 4, venue: 'live' })
+  ];
+  assert.equal(standardGroups(far).length, 1);
+  // When the typical pick is also the closest on a split's side, the side's next 60 is pinned.
+  const both = sixty([card('Boss', 3), card('Moltres', 1)]);
+  const shared = [
+    ...Array.from({ length: 6 }, () => list(sixty([card('Boss', 3)]), { placement: 300, venue: 'live' })),
+    ...Array.from({ length: 3 }, () => list(both, { placement: 300, venue: 'live' })),
+    list(both, { placement: 1, venue: 'live' }),
+    list(sixty([card('Boss', 2), card('Moltres', 1)]), { placement: 2, venue: 'live' })
+  ];
+  const [main, moltres] = standardGroups(shared);
+  assert.equal(main.face, shared[9]);
+  assert.equal(moltres?.face, shared[10]);
+});
+
+test('a standard list is credited to the earliest top 8 with its exact 60', () => {
+  const deck = [
+    { ...card('Boss', 3), uid: 'Boss::TWM::001' },
+    { ...card('Poffin', 4), uid: 'Poffin::TWM::002' }
+  ];
+  const payload = (date: string, rows: [string, number][], boss = '1'): ListIndexPayload => ({
+    schemaVersion: 1,
+    tags: [],
+    archetypes: ['Dragapult'],
+    events: [['labs:1', `Regional ${date}`, date, 900]],
+    cards: [
+      ['Boss', 'TWM', boss, 'trainer'],
+      ['Poffin', 'TWM', '2', 'trainer']
+    ],
+    decks: rows.map(([player, placement]) => [player, '', placement, 0, 0, 0, [0, 3, 1, 4]])
+  });
+  // A same-named card that isn't a printing of the same card is a different 60.
+  const other = [
+    { key: '2026-09-01, Regional Championship D', lists: payload('2026-09-01', [['Other card', 1]], '99') }
+  ];
+  const credits = buildCredits(
+    [
+      ...other,
+      { key: '2026-11-28, Regional Championship B', lists: payload('2026-11-28', [['Late', 1]]) },
+      { key: '2026-10-09, Regional Championship C', lists: payload('2026-10-09', [['Same day', 3]]) },
+      {
+        key: '2026-10-09, Regional Championship A',
+        lists: payload('2026-10-09', [
+          ['Fringe', 40],
+          ['Second', 5],
+          ['First', 2]
+        ])
+      }
+    ],
+    null
+  );
+  const face = list(deck, { placement: 2, venue: 'live' });
+  assert.deepEqual(credits[listKey(mergedCards(face.record).map(c => [c.uid, c.count]))], [
+    'Regional 2026-10-09',
+    '2026-10-09',
+    'First',
+    2,
+    900,
+    'labs:1'
+  ]);
+  // The bigger field wins a same-day tie; an empty date falls back to the folder key's.
+  const sameDay = (players: number, player: string): ListIndexPayload => ({
+    ...payload('2026-10-09', [[player, 1]]),
+    events: [['labs:2', '', players > 1000 ? 'May 31, 20' : '', players]]
+  });
+  const tie = buildCredits(
+    [
+      { key: '2026-10-09, Regional Championship Austin', lists: sameDay(300, 'Small') },
+      { key: '2026-10-09, Regional Championship Zurich', lists: sameDay(3000, 'Big') }
+    ],
+    null
+  );
+  assert.deepEqual(Object.values(tie), [['Regional Championship Zurich', '2026-10-09', 'Big', 1, 3000, 'labs:2']]);
+  // A card index past the dictionary is skipped, as the browser's decoder skips it.
+  const stray = payload('2026-08-01', [['Stray', 1]]);
+  stray.decks[0][6] = [0, 3, 1, 4, 99, 1];
+  assert.equal(
+    buildCredits([{ key: '2026-08-01, Regional Championship E', lists: stray }], null)[
+      listKey(mergedCards(face.record).map(c => [c.uid, c.count]))
+    ]?.[2],
+    'Stray'
+  );
+  // A reprint the synonym database folds into the canonical print is the same 60.
+  const folded = buildCredits(other, { synonyms: { 'Boss::TWM::099': 'Boss::TWM::001' }, canonicals: {} });
+  assert.equal(creditGroup({ face, others: [] }, folded).face.record.player, 'Other card');
+  const credited = creditGroup({ face, others: [] }, credits);
+  assert.equal(credited.face.record.player, 'First');
+  assert.deepEqual(credited.others, [face]);
+  assert.equal(creditGroup({ face, others: [] }, {}).face, face);
+  // A credited pilot already in the group leads it, under the group's key, the rest by finish.
+  const first = list(deck, { placement: 2, venue: 'live' });
+  first.record.player = 'First';
+  first.record.event = { id: 'labs:1', name: 'Regional 2026-10-09', date: '2026-10-09', players: 900 };
+  const later = list(deck, { placement: 9, venue: 'live' });
+  const promoted = creditGroup({ face, others: [later, first] }, credits);
+  assert.equal(promoted.face.record.cards, first.record.cards);
+  assert.equal(promoted.face.record.player, 'First');
+  assert.equal(promoted.face.key, face.key);
+  assert.deepEqual(promoted.others, [face, later]);
+  // The pilot still leads when the loaded index left the event's name and date empty, showing the credit's.
+  first.record.event = { id: 'labs:1', name: '', date: 'May 31, 20', players: 900 };
+  const blank = creditGroup({ face, others: [later, first] }, credits).face.record;
+  assert.equal(blank.cards, first.record.cards);
+  assert.deepEqual(
+    [blank.event?.id, blank.event?.name, blank.event?.date],
+    ['labs:1', 'Regional 2026-10-09', '2026-10-09']
+  );
+  // As the group's own lead, the pilot's malformed date is replaced by the credit's.
+  first.record.event = { id: 'labs:1', name: 'Regional 2026-10-09', date: 'May 31, 20', players: 900 };
+  const lead = creditGroup({ face: first, others: [later] }, credits).face.record;
+  assert.deepEqual([lead.player, lead.event?.date], ['First', '2026-10-09']);
+  // The same pilot and placement at another event is not the credited finish.
+  first.record.event = { id: 'labs:9', name: '', date: '', players: 900 };
+  assert.equal(creditGroup({ face, others: [later, first] }, credits).face.record.event?.id, '');
+  first.record.event = { id: 'labs:1', name: 'Regional 2026-10-09', date: '2026-10-09', players: 900 };
+  // The same pilot's other finish with that 60 is not the credited one.
+  first.record.placement = 21;
+  const other21 = creditGroup({ face, others: [later, first] }, credits);
+  assert.equal(other21.face.record.placement, 2);
+  assert.equal(other21.face.record.event?.id, '');
+});
+
+test('the standard-lists payload rejects impossible dates and field sizes', () => {
+  const payload = (majors: string[], credit: unknown[]) => ({ schemaVersion: 1, majors, credits: { k: credit } });
+  const credit = ['Regional', '2026-11-20', 'Riley', 1, 900, 'labs:1'];
+  assert.notEqual(parseStandardLists(payload(['2026-11-20, Regional'], credit)), null);
+  assert.equal(parseStandardLists(payload(['2026-02-31, Regional'], credit)), null);
+  assert.equal(parseStandardLists(payload([], ['Regional', 'yesterday', 'Riley', 1, 900, 'labs:1'])), null);
+  assert.equal(parseStandardLists(payload([], ['Regional', '2026-11-20', 'Riley', 1, -200, 'labs:1'])), null);
+  assert.equal(parseStandardLists(payload([], ['Regional', '2026-11-20', 'Riley', 8, 1, 'labs:1'])), null);
+  // An unknown field size is 0 in the list index, and must not void the file.
+  assert.notEqual(parseStandardLists(payload([], ['Regional', '2026-11-20', 'Riley', 1, 0, 'labs:1'])), null);
+});
+
+test('a major published after the pool was built joins it', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const pool = [
+    '2026-12-04, Regional Championship Las Vegas',
+    '2026-11-20, International Championship São Paulo',
+    '2026-10-09, Regional Championship Louisville'
+  ];
+  const keys = [
+    'Online - Last 14 Days',
+    '2026-12-11, Regional Championship New',
+    '2026-12-04, Regional Championship Las Vegas',
+    '2026-11-20, International Championship São Paulo',
+    '2026-11-19, Regional Championship Same Weekend',
+    '2026-10-31, Regional Championship Backfilled Past A Month',
+    '2026-10-09, Regional Championship Louisville',
+    '2026-10-08, Regional Championship Same Weekend Thursday',
+    '2026-10-03, Regional Championship Before The Pool',
+    '2026-12-06, League Cup Published By Hand'
+  ];
+  assert.deepEqual(inPersonMajors(pool, keys, now), [
+    '2026-12-11, Regional Championship New',
+    '2026-12-04, Regional Championship Las Vegas',
+    '2026-11-20, International Championship São Paulo',
+    '2026-11-19, Regional Championship Same Weekend',
+    '2026-10-31, Regional Championship Backfilled Past A Month',
+    '2026-10-09, Regional Championship Louisville',
+    '2026-10-08, Regional Championship Same Weekend Thursday'
+  ]);
+  const lastMonth = [
+    '2026-12-11, Regional Championship New',
+    '2026-12-04, Regional Championship Las Vegas',
+    '2026-11-20, International Championship São Paulo',
+    '2026-11-19, Regional Championship Same Weekend'
+  ];
+  assert.deepEqual(inPersonMajors(undefined, keys, now), lastMonth);
+  assert.deepEqual(inPersonMajors([], keys, now), lastMonth);
+  // A repeated pool key loads its event once.
+  assert.deepEqual(inPersonMajors([pool[0], ...pool], keys, now).filter(key => key === pool[0]).length, 1);
 });
 
 test('printings of one card count as one slot', () => {

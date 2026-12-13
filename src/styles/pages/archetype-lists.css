@@ -288,3 +288,7 @@
 .lists-foot > td {
   text-align: center;
 }
+.lists-standard {
+  color: var(--muted);
+  white-space: nowrap;
+}

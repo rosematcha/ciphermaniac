@@ -458,7 +458,13 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               the app's, and a failed chunk costs the tab, not the page. */}
             <ErrorBoundary fallback={<p class='muted'>Couldn't load the lists.</p>}>
               <Suspense fallback={<Skeleton height='320px' />}>
-                <ListsTab label={props.label} lists={listsData()} pool={pool()} state={listsState} />
+                <ListsTab
+                  label={props.label}
+                  lists={listsData()}
+                  pool={pool()}
+                  state={listsState}
+                  credited={trendEligible()}
+                />
               </Suspense>
             </ErrorBoundary>
           </Show>

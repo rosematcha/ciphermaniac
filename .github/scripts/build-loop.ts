@@ -332,12 +332,14 @@ async function discoverCapturedScopes(
         describeObject(client, bucket, `reports/${relativeKey}`, relativeKey)
       )
     ),
-    describeObject(client, bucket, 'reports/majors-trends.json', 'majors-trends.json'),
+    Promise.all(
+      ['majors-trends.json', 'standard-lists.json'].map(relativeKey =>
+        describeObject(client, bucket, `reports/${relativeKey}`, relativeKey)
+      )
+    ),
     list('reports/Formats/', 'reports/Formats/', isFormatsReportObject)
   ]);
-  if (majors) {
-    trends.push(majors);
-  }
+  trends.push(...majors.filter((object): object is ScopeObject => object !== null));
   const captures: Array<{ scope: ReleaseScope; objects: ScopeObject[] }> = [
     { scope: 'online', objects: online },
     { scope: 'trends', objects: trends },

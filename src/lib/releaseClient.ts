@@ -54,7 +54,8 @@ const SCOPE_FILES: Readonly<Record<string, { scope: ReleaseScope; rel: string }>
   'reports/prices.json': { scope: 'prices', rel: 'prices.json' },
   'reports/prices-meta.json': { scope: 'prices', rel: 'prices-meta.json' },
   'reports/price-movers.json': { scope: 'prices', rel: 'price-movers.json' },
-  'reports/majors-trends.json': { scope: 'trends', rel: 'majors-trends.json' }
+  'reports/majors-trends.json': { scope: 'trends', rel: 'majors-trends.json' },
+  'reports/standard-lists.json': { scope: 'trends', rel: 'standard-lists.json' }
 };
 
 /** Classify a legacy report path to a scope + scope-relative path, or null. */

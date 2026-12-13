@@ -18,6 +18,8 @@ on:
       - '.github/scripts/run-player-aggregator.ts'
       - '.github/scripts/run-majors-trends.ts'
       - 'src/lib/majorsTrends.ts'
+      - '.github/scripts/run-standard-lists.ts'
+      - 'shared/data/reports/standardLists.ts'
   workflow_dispatch:
     inputs:
       event:
@@ -148,6 +150,11 @@ jobs:
       - name: Build affected players and majors trends
         if: env.DRY_RUN != 'true'
         run: npx tsx .github/scripts/run-major-data.ts
+      - name: Build standard lists
+        id: standard_lists
+        if: env.DRY_RUN != 'true'
+        continue-on-error: true
+        run: npx tsx .github/scripts/run-standard-lists.ts
       - name: Publish changed data
         if: env.DRY_RUN != 'true'
         uses: ./.github/actions/publish
@@ -157,3 +164,9 @@ jobs:
       - name: Build Draft card books
         if: env.DRY_RUN != 'true'
         run: npx tsx .github/scripts/run-draft-cards.ts
+      # Publishing never waits on the standard lists, but a stale file must not pass unnoticed.
+      - name: Fail on stale standard lists
+        if: steps.standard_lists.outcome == 'failure'
+        run: |
+          echo "::error::Build standard lists failed; reports/standard-lists.json is stale."
+          exit 1

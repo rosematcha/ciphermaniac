@@ -1,21 +1,26 @@
 import { A } from '@solidjs/router';
-import { createMemo, createSignal, For, type JSX, Show } from 'solid-js';
+import { createMemo, createResource, createSignal, For, type JSX, Show } from 'solid-js';
 import { CardImage } from '../../components/CardImage';
 import { CopyDeckButton } from '../../components/CopyDeckButton';
 import { DeckBody, type DeckBodyCard } from '../../components/DeckBody';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { ordinal, shortDate } from '../../lib/format';
 import type { ListRecord } from '../../lib/data/lists';
+import { fetchStandardLists } from '../../lib/data/standardLists';
+import { resolved } from '../../lib/resource';
 import type { ListsState } from './listsControls';
 import {
   type ArchetypeList,
   collapseSame60,
+  creditGroup,
+  isSame60,
   markedCards,
   type OddSlot,
   oddSlots,
   type Same60Group,
+  slotStats,
   type SlotStats,
-  slotStats
+  standardGroups
 } from './listsModel';
 import { type FilterPool, isFiltered, isNone, subset } from './filterModel';
 import '../../styles/deck-lists.css';
@@ -35,6 +40,8 @@ interface ListsTabProps {
   lists: ArchetypeList[] | undefined;
   pool: FilterPool | undefined;
   state: ListsState;
+  /** The live Standard scope, whose standard lists take the pipeline's earliest-top-8 credits. */
+  credited: boolean;
 }
 
 /**
@@ -48,7 +55,24 @@ export default function ListsTab(props: ListsTabProps) {
   const stats = createMemo(() => slotStats(props.lists ?? []));
   const shown = createMemo(() => (props.pool ? subset(props.pool, props.state.spec()).map(p => p.list) : []));
   const groups = createMemo(() => collapseSame60(shown()));
-  const oneEvent = createMemo(() => new Set((props.lists ?? []).map(l => l.record.event?.id ?? '')).size <= 1);
+  // A credit can lead with another event, so the credited scope always shows the Event column.
+  const oneEvent = createMemo(
+    () => !props.credited && new Set((props.lists ?? []).map(l => l.record.event?.id ?? '')).size <= 1
+  );
+  // Real 60s from every list sit first as the standard lists, until a filter narrows the table.
+  const standard = createMemo(() => (isFiltered(props.state.spec()) ? [] : standardGroups(props.lists ?? [])));
+  // Credits come from Standard majors, so other scopes and single events keep their own pilots.
+  const [credits] = createResource(
+    () => props.credited,
+    () => fetchStandardLists()
+  );
+  const pinned = createMemo(() => {
+    const known = props.credited ? resolved(credits)?.credits : undefined;
+    return known ? standard().map(group => creditGroup(group, known)) : standard();
+  });
+  const rest = createMemo(() =>
+    groups().filter(group => !standard().some(pick => isSame60(pick.face.record, group.face.record)))
+  );
   // Cards a filter asks lists to run are marked in each opened list.
   const picked = createMemo<ReadonlySet<string>>(
     () =>
@@ -79,7 +103,7 @@ export default function ListsTab(props: ListsTabProps) {
         when={groups().length > 0}
         fallback={<p class='lists-empty'>{emptyMessage(props.lists!.length, props.state)}</p>}
       >
-        <ListsTable groups={groups()} stats={stats()} oneEvent={oneEvent()} techs={picked()} />
+        <ListsTable groups={rest()} pinned={pinned()} stats={stats()} oneEvent={oneEvent()} techs={picked()} />
       </Show>
     </Show>
   );
@@ -92,7 +116,15 @@ function emptyMessage(total: number, state: ListsState): string {
   return state.rules().length > 0 ? 'No lists match these filters.' : 'No lists in this finish tier.';
 }
 
-function ListsTable(props: { groups: Same60Group[]; stats: SlotStats; oneEvent: boolean; techs: ReadonlySet<string> }) {
+interface ListsTableProps {
+  groups: Same60Group[];
+  pinned: Same60Group[];
+  stats: SlotStats;
+  oneEvent: boolean;
+  techs: ReadonlySet<string>;
+}
+
+function ListsTable(props: ListsTableProps) {
   const [limit, setLimit] = createSignal(FIRST_PAGE);
   const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
@@ -120,6 +152,20 @@ function ListsTable(props: { groups: Same60Group[]; stats: SlotStats; oneEvent: 
           </tr>
         </thead>
         <tbody>
+          <For each={props.pinned}>
+            {group => (
+              <GroupRows
+                group={group}
+                stats={props.stats}
+                oneEvent={props.oneEvent}
+                techs={props.techs}
+                columns={columns()}
+                open={open().has(group.face.key)}
+                onToggle={() => toggle(group.face.key)}
+                pinned
+              />
+            )}
+          </For>
           <For each={props.groups.slice(0, limit())}>
             {group => (
               <GroupRows
@@ -159,11 +205,13 @@ interface GroupRowsProps {
   columns: number;
   open: boolean;
   onToggle: () => void;
+  /** A standard list: shown unmarked. */
+  pinned?: boolean;
 }
 
 function GroupRows(props: GroupRowsProps) {
   const record = () => props.group.face.record;
-  const odd = createMemo(() => oddSlots(record(), props.stats));
+  const odd = createMemo(() => (props.pinned ? [] : oddSlots(record(), props.stats)));
   const detailId = () => `lists-detail-${props.group.face.key.replace(':', '-')}`;
   const onKey: JSX.EventHandler<HTMLTableRowElement, KeyboardEvent> = e => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -192,7 +240,9 @@ function GroupRows(props: GroupRowsProps) {
           </td>
         </Show>
         <td class='lists-techs-cell'>
-          <OddArt slots={odd()} />
+          <Show when={props.pinned} fallback={<OddArt slots={odd()} />}>
+            <span class='lists-standard'>Standard list</span>
+          </Show>
         </td>
       </tr>
       <Show when={props.open}>

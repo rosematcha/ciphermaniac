@@ -71,6 +71,10 @@ test('with an embedded manifest, scope paths resolve to immutable release roots'
     '/releases/v1/trends/bbb/majors-trends.json'
   );
   assert.strictEqual(
+    resolvePathWith(resolver, '/reports/standard-lists.json'),
+    '/releases/v1/trends/bbb/standard-lists.json'
+  );
+  assert.strictEqual(
     resolvePathWith(resolver, '/players/1272/profile.json'),
     '/releases/v1/players/ccc/1272/profile.json'
   );

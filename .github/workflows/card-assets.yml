@@ -78,6 +78,12 @@ jobs:
         run: npx tsx .github/scripts/run-data-pipeline.ts assets
       - name: Refresh major derivatives when metadata changed
         run: npx tsx .github/scripts/run-major-data.ts
+      # Daily, after Daily Data: the pool moves when a set turns legal, and credits
+      # are keyed by canonical prints, so new synonyms need new keys.
+      - name: Build standard lists
+        id: standard_lists
+        continue-on-error: true
+        run: npx tsx .github/scripts/run-standard-lists.ts
       - name: Publish changed data
         uses: ./.github/actions/publish
       - name: Upload publication plan
@@ -87,3 +93,9 @@ jobs:
           name: release-plan
           path: release-plan.json
           if-no-files-found: ignore
+      # Publishing never waits on the standard lists, but a stale file must not pass unnoticed.
+      - name: Fail on stale standard lists
+        if: steps.standard_lists.outcome == 'failure'
+        run: |
+          echo "::error::Build standard lists failed; reports/standard-lists.json is stale."
+          exit 1

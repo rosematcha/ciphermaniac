@@ -1,10 +1,12 @@
 /**
  * Pure compute for the archetype page's Lists tab: which cards in a list are
- * unusual for the archetype, which lists are the same 60, and which cards the
- * tech filter offers. Kept free of Solid and the DOM so it is unit-testable.
+ * unusual for the archetype, which lists are the same 60, which real 60s are
+ * pinned as its standard lists, and which cards the tech filter offers. Kept
+ * free of Solid and the DOM so it is unit-testable.
  */
 import { compareFinish } from '../cardPage/playedInModel';
 import type { ListCard, ListRecord } from '../../lib/data/lists';
+import { type ListCredit, listKey } from '../../../shared/data/reports/standardLists';
 
 /** Where a list was played. Online lists come from the rolling window; live ones from majors. */
 export type Venue = 'online' | 'live';
@@ -199,6 +201,204 @@ export function collapseSame60(lists: readonly ArchetypeList[]): Same60Group[] {
       return { face, others };
     })
     .sort((a, b) => byFinish(a.face, b.face));
+}
+
+/** Whether two lists are the same 60, card for card and count for count. */
+export const isSame60 = (a: ListRecord, b: ListRecord): boolean => signature(a) === signature(b);
+
+/** A finish worth pinning: top 64 in person, top 4 online. */
+const PIN_CUT: Record<Venue, number> = { live: 64, online: 4 };
+const VENUE_RANK: Record<Venue, number> = { live: 0, online: 1 };
+
+// Each record's cards by identity, worked out once: the standard lists read them many times over.
+const slotCache = new WeakMap<ListRecord, Map<string, number>>();
+
+function slots(record: ListRecord): Map<string, number> {
+  let cached = slotCache.get(record);
+  if (!cached) {
+    cached = new Map(mergedCards(record).map(card => [cardIdentity(card, record), card.count]));
+    slotCache.set(record, cached);
+  }
+  return cached;
+}
+
+/** The count most lists run, from lists-per-count; a tie goes to the smaller count, as in src/lib/deckCost. */
+function modal(byCount: ReadonlyMap<number, number>): number {
+  let best = 0;
+  let most = 0;
+  for (const [count, n] of byCount) {
+    if (n > most || (n === most && count < best)) {
+      best = count;
+      most = n;
+    }
+  }
+  return best;
+}
+
+/**
+ * Each card in at least half the lists at the count most of them run: the
+ * typical list the page header prices (src/lib/deckCost).
+ */
+function typicalCounts(lists: readonly ArchetypeList[]): Map<string, number> {
+  const byCard = new Map<string, Map<number, number>>();
+  const runs = new Map<string, number>();
+  for (const { record } of lists) {
+    for (const [identity, count] of slots(record)) {
+      let byCount = byCard.get(identity);
+      if (!byCount) {
+        byCount = new Map();
+        byCard.set(identity, byCount);
+      }
+      byCount.set(count, (byCount.get(count) ?? 0) + 1);
+      runs.set(identity, (runs.get(identity) ?? 0) + 1);
+    }
+  }
+  const typical = new Map<string, number>();
+  for (const [identity, byCount] of byCard) {
+    if (2 * (runs.get(identity) ?? 0) >= lists.length) {
+      typical.set(identity, modal(byCount));
+    }
+  }
+  return typical;
+}
+
+/** Copies the list is away from the typical list, adds and cuts both counted. */
+function distance(record: ListRecord, typical: ReadonlyMap<string, number>): number {
+  const own = slots(record);
+  let off = 0;
+  for (const [identity, count] of own) {
+    off += Math.abs(count - (typical.get(identity) ?? 0));
+  }
+  for (const [identity, count] of typical) {
+    off += own.has(identity) ? 0 : count;
+  }
+  return off;
+}
+
+/** Splits worth a standard list: cards run by this band of lists, in percent. */
+const SPLIT_MIN = 10;
+const SPLIT_MAX = 90;
+/** Standard lists beyond the typical one. */
+const MAX_SPLITS = 3;
+/** A split's list must be within this many copies of what its side typically runs. */
+const SPLIT_REACH = 6;
+
+/** A complete 60 with a finish worth pinning. */
+const isStrong = (list: ArchetypeList): boolean =>
+  list.record.placement > 0 &&
+  list.record.placement <= PIN_CUT[list.venue] &&
+  list.record.cards.reduce((sum, card) => sum + card.count, 0) === 60;
+
+/** The strong finish closest to a typical list: in person first on a tie, then the better finish. */
+function closest(
+  strong: readonly ArchetypeList[],
+  typical: ReadonlyMap<string, number>
+): { list: ArchetypeList; off: number } | null {
+  let best: { list: ArchetypeList; off: number } | null = null;
+  for (const list of strong) {
+    const off = distance(list.record, typical);
+    if (
+      !best ||
+      (off - best.off || VENUE_RANK[list.venue] - VENUE_RANK[best.list.venue] || byFinish(list, best.list)) < 0
+    ) {
+      best = { list, off };
+    }
+  }
+  return best;
+}
+
+/** Cards many lists run and many don't, the most even split first. */
+function splitCards(lists: readonly ArchetypeList[]): string[] {
+  const runs = new Map<string, number>();
+  for (const { record } of lists) {
+    for (const identity of slots(record).keys()) {
+      runs.set(identity, (runs.get(identity) ?? 0) + 1);
+    }
+  }
+  const total = lists.length;
+  const minority = (n: number) => Math.min(n, total - n);
+  return [...runs]
+    .filter(([identity, n]) => {
+      const share = (100 * n) / total;
+      // An identity is a UID (name::set::number) or a bare name.
+      return share >= SPLIT_MIN && share <= SPLIT_MAX && !isBasicEnergy(identity.split('::')[0]);
+    })
+    .sort((a, b) => minority(b[1]) - minority(a[1]))
+    .map(([identity]) => identity);
+}
+
+const runsCard = (list: ArchetypeList, identity: string): boolean => slots(list.record).has(identity);
+
+/**
+ * The archetype's standard lists, each a real 60 with everyone else who ran
+ * it. First the strong finish closest to the typical list, then one per big
+ * split: the closest strong finish among the lists on the other side of the
+ * typical list. Each is a different 60, close to what its side runs.
+ */
+export function standardGroups(lists: readonly ArchetypeList[]): Same60Group[] {
+  let groups = standardCache.get(lists);
+  if (!groups) {
+    groups = pickStandard(lists);
+    standardCache.set(lists, groups);
+  }
+  return groups;
+}
+
+// One pick per loaded set of lists: clearing a filter shows them again without redoing the work.
+const standardCache = new WeakMap<readonly ArchetypeList[], Same60Group[]>();
+
+function pickStandard(lists: readonly ArchetypeList[]): Same60Group[] {
+  const strong = lists.filter(isStrong);
+  const typical = typicalCounts(lists);
+  const main = closest(strong, typical);
+  if (!main) {
+    return [];
+  }
+  const picks = [main.list];
+  for (const identity of splitCards(lists)) {
+    if (picks.length > MAX_SPLITS) {
+      break;
+    }
+    const onSide = (list: ArchetypeList) => runsCard(list, identity) !== typical.has(identity);
+    const fresh = strong.filter(list => onSide(list) && !picks.some(pick => isSame60(pick.record, list.record)));
+    const side = fresh.length > 0 ? closest(fresh, typicalCounts(lists.filter(onSide))) : null;
+    if (side && side.off <= SPLIT_REACH) {
+      picks.push(side.list);
+    }
+  }
+  return picks.map(face => ({
+    face,
+    others: lists.filter(list => list !== face && isSame60(list.record, face.record)).sort(byFinish)
+  }));
+}
+
+/**
+ * Credit a standard list to the earliest top 8 with its exact 60, the pilot
+ * who first did well with it. A credited list already in the group leads it;
+ * otherwise the credit leads, with every list of the group under it.
+ */
+export function creditGroup(group: Same60Group, credits: Readonly<Record<string, ListCredit>>): Same60Group {
+  const credit = credits[listKey(slots(group.face.record))];
+  if (!credit) {
+    return group;
+  }
+  const [name, date, player, placement, players, eventId] = credit;
+  const credited = ({ record, venue }: ArchetypeList) =>
+    venue === 'live' && record.event?.id === eventId && record.player === player && record.placement === placement;
+  const all = [group.face, ...group.others];
+  const found = all.find(credited);
+  if (found === group.face && found.record.event?.name === name && found.record.event.date === date) {
+    return group;
+  }
+  // A found pilot takes the credit's event name and date, which its own index may have left empty.
+  const record: ListRecord = found
+    ? { ...found.record, event: { ...found.record.event!, name, date } }
+    : { ...group.face.record, player, placement, country: '', event: { id: '', name, date, players } };
+  // The group keeps its key, so a row opened before the credits land stays open.
+  return {
+    face: { key: group.face.key, venue: found?.venue ?? 'live', record },
+    others: all.filter(list => list !== found).sort(byFinish)
+  };
 }
 
 /** A card the tech filter offers, with a printing to show and its share of lists. */
