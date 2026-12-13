@@ -213,6 +213,22 @@ test('a printing picked before its prices land stays picked, focused and in plac
   await expect(frames.nth(2)).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a card page never claims "not seen" while its usage file is still loading', async ({ page }) => {
+  const { promise: held, resolve: release } = deferred<void>();
+  await page.route('**/cardUsage.json', async route => {
+    await held;
+    await route.continue();
+  });
+  const indexLoaded = page.waitForResponse(response => response.url().includes('archetypes/index.json'));
+  await gotoClean(page, '/cards/MEG/114');
+  await indexLoaded;
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.getByText('Not seen in any tracked archetype.')).toHaveCount(0);
+  release();
+  await expect(page.getByText('Played in').first()).toBeVisible();
+  await expect(page.getByText('Not seen in any tracked archetype.')).toHaveCount(0);
+});
+
 test('a variant card URL resolves to its canonical card', async ({ page }) => {
   // TWM/130 is a Dragapult ex reprint; PRE/073 is the cluster's canonical print.
   // The URL does NOT change here, and that is correct: the 301 lives in the edge

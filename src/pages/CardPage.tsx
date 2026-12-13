@@ -283,6 +283,9 @@ export function CardPage() {
     () => (cardUsage.loading || (usageCountsLists() && !listsWanted()) ? null : effectiveTournament()),
     t => fetchListIndex(t).catch(() => null)
   );
+  // Absence is only claimed once the usage file has answered too.
+  const usagePending = () =>
+    archetypeUsage.loading || archetypeIndex.loading || cardUsage.loading || (!usageCountsLists() && listIndex.loading);
   const listRecords = createMemo(() => {
     const payload = resolved(listIndex);
     return payload ? decodeListIndex(payload, db()) : null;
@@ -355,9 +358,7 @@ export function CardPage() {
           priceEntry={priceEntry()}
           conversion={conversionStat()}
           archetypeUsage={archetypeUsageData()}
-          archetypeUsageLoading={
-            archetypeUsage.loading || archetypeIndex.loading || (!usageCountsLists() && listIndex.loading)
-          }
+          archetypeUsageLoading={usagePending()}
           lists={cardLists()}
           listsLoading={listIndex.loading}
           onWantLists={() => setListsWanted(true)}
