@@ -190,6 +190,16 @@
 }
 .cs-item:is(button, a) {
   cursor: pointer;
+  transition: scale var(--ms-fast) var(--ease-spring);
+}
+.cs-item:is(button, a):active {
+  position: relative;
+  scale: 1.015 0.95;
+}
+.cs-item:is(button, a):active::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .cs-item.is-on {
   background: var(--surface-2);
@@ -285,7 +295,13 @@
   overflow: hidden;
   background: var(--surface-2);
   opacity: 0.7;
-  transition: opacity var(--ms-fast) var(--ease-base);
+  transition:
+    opacity var(--ms-fast) var(--ease-base),
+    scale var(--ms-fast) var(--ease-spring);
+}
+/* Card art shrinks evenly; it never squashes. */
+.ps-frame:active {
+  scale: 0.97;
 }
 .ps-frame:hover {
   opacity: 1;
@@ -399,13 +415,7 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   padding: 14px 16px;
-  animation: filter-panel-in var(--ms-fast) var(--ease-base);
-}
-@keyframes filter-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
+  animation: layer-in var(--ms-fast) var(--ease-base);
 }
 
 /* Full-width search + a square trigger sized to match the input's height —
@@ -684,4 +694,8 @@
   .pi-list-body {
     padding-left: 0;
   }
+}
+
+.au-detail {
+  animation: reveal-in var(--ms-fast) var(--ease-base);
 }

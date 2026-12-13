@@ -217,3 +217,7 @@
   justify-items: start;
   gap: var(--space-3);
 }
+
+.feedback-env-list {
+  animation: reveal-in var(--ms-fast) var(--ease-base);
+}

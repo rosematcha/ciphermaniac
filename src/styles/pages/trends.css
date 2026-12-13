@@ -237,6 +237,14 @@
   text-align: left;
   cursor: pointer;
   min-width: 0;
+  transition: scale var(--ms-fast) var(--ease-spring);
+}
+.trends-rail-toggle:active {
+  scale: 0.96;
+}
+/* Singling out a line dims the others over a beat. */
+.trend-chart g {
+  transition: opacity var(--ms-fast) var(--ease-base);
 }
 /* An archetype the reader added can be taken off again. */
 .trends-rail-remove {

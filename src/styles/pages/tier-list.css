@@ -1063,6 +1063,10 @@ body:not(.tl-labels) .tl-ico {
   border-radius: var(--radius-sm);
   cursor: pointer;
   overflow: hidden;
+  transition: scale var(--ms-fast) var(--ease-spring);
+}
+.tl-platebtn:active:not(:disabled) {
+  scale: 1.015 0.95;
 }
 /* The same white-on-outline treatment the plates wear, so a tier's colour
    never decides how its letter reads. */
@@ -1130,4 +1134,8 @@ body:not(.tl-labels) .tl-ico {
   .tl-conf .chip {
     padding-inline: 9px;
   }
+}
+
+:is(.tl-pop, .tl-queue) {
+  animation: layer-in var(--ms-fast) var(--ease-base);
 }

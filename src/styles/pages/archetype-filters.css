@@ -507,3 +507,7 @@
   opacity: 0.55;
   transition: opacity var(--ms-base) var(--ease-base);
 }
+
+.arche-menu {
+  animation: layer-in var(--ms-fast) var(--ease-base);
+}

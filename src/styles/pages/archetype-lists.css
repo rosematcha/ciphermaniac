@@ -21,7 +21,12 @@
   background: var(--surface-2);
   cursor: pointer;
   opacity: 0.75;
-  transition: opacity var(--ms-fast) var(--ease-base);
+  transition:
+    opacity var(--ms-fast) var(--ease-base),
+    scale var(--ms-fast) var(--ease-spring);
+}
+.lists-frame:active {
+  scale: 0.97;
 }
 .lists-frame:hover,
 .lists-frame.is-picked {
@@ -291,4 +296,8 @@
 .lists-standard {
   color: var(--muted);
   white-space: nowrap;
+}
+
+.lists-detail > td > * {
+  animation: reveal-in var(--ms-fast) var(--ease-base);
 }

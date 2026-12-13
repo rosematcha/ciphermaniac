@@ -179,6 +179,10 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+  transition: scale var(--ms-fast) var(--ease-spring);
+}
+.set-impact-pick:active {
+  scale: 1.015 0.95;
 }
 
 .set-impact-detail h2 {

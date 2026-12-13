@@ -418,7 +418,9 @@
     inset 0 1px var(--field-edge, var(--border)),
     inset 0 -1px var(--field-edge, var(--border));
   color: var(--fg);
-  transition: background-color var(--ms-fast);
+  transition:
+    background-color var(--ms-fast),
+    scale var(--ms-fast) var(--ease-spring);
 }
 .gsearch-trigger:hover {
   background-color: var(--surface-2);
@@ -1438,13 +1440,17 @@
   font-variant-numeric: tabular-nums;
   transition:
     background var(--ms-fast),
-    transform var(--ms-fast);
+    transform var(--ms-slow) var(--ease-settle);
 }
 .pagination button:hover:not(:disabled) {
   background: var(--surface-2);
 }
 .pagination button:active:not(:disabled) {
-  transform: scale(0.94);
+  position: relative;
+  transform: var(--press-squash);
+  transition:
+    background var(--ms-fast),
+    transform 90ms ease-out;
 }
 .pagination button:disabled {
   opacity: 0.4;
@@ -2400,6 +2406,7 @@ body[data-mode='dark'] .sheet-scrim.open {
   border: 0;
   padding: 4px 2px;
   cursor: pointer;
+  transition: scale var(--ms-fast) var(--ease-spring);
 }
 .sheet-close:hover {
   color: var(--fg);
@@ -2476,7 +2483,8 @@ body[data-mode='dark'] .sheet-scrim.open {
   transition:
     background-color var(--ms-fast),
     box-shadow var(--ms-fast),
-    color var(--ms-fast);
+    color var(--ms-fast),
+    scale var(--ms-fast) var(--ease-spring);
 }
 .filters-btn svg {
   flex-shrink: 0;
@@ -2567,4 +2575,48 @@ body[data-mode='dark'] .sheet-scrim.open {
     border-inline-end: 0;
     border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   }
+}
+
+/* ============================================================
+   Motion shared across pages. Movement has three jobs: a press on a compact
+   control, a 4px settle on a layer that just opened, and a fade on what a
+   click revealed. Height never animates and nothing delays a click.
+   ============================================================ */
+.filters-btn:active {
+  position: relative;
+  scale: 1.015 0.95; /* --press-squash, as the scale property */
+}
+/* A .select already transitions transform, so it takes the buttons' press. */
+.t-selector-trigger:active {
+  position: relative;
+  transform: var(--press-squash);
+}
+:is(.gsearch-trigger, .sheet-close):active {
+  scale: 0.96;
+}
+/* A pressed control shrinks away from a pointer on its edge and the click is
+   lost; while held, this keeps the whole footprint under the pointer. */
+:is(.pagination button, .filters-btn, .t-selector-trigger):active::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+/* A floating layer arrives from just above where it rests. Closing is instant. */
+@keyframes layer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+:is(.t-selector-pop, .gsearch-pop, .tl-list:popover-open) {
+  animation: layer-in var(--ms-fast) var(--ease-base);
+}
+/* What a row click reveals fades in where it lands. */
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+  }
+}
+.row-expansion > td > * {
+  animation: reveal-in var(--ms-fast) var(--ease-base);
 }

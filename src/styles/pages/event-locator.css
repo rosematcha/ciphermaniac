@@ -197,6 +197,10 @@ body[data-mode='dark'] .lm-tile {
   font-size: var(--text-lg);
   line-height: 1;
   color: var(--fg);
+  transition: scale var(--ms-fast) var(--ease-spring);
+}
+.lm-zoom button:active {
+  scale: 1.015 0.95;
 }
 .lm-zoom button + button {
   border-top: 1px solid var(--rule);
@@ -381,6 +385,10 @@ body[data-mode='dark'] .lm-tile {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  transition: scale var(--ms-fast) var(--ease-spring);
+}
+.el-map-button:active {
+  scale: 1.015 0.95;
 }
 .el-map-button:hover {
   background: var(--surface-2);
@@ -803,4 +811,11 @@ body[data-mode='dark'] .lm-tile {
   .el-actions .btn {
     min-height: 44px;
   }
+}
+
+:is(.el-filters-panel, .el-search-panel:not([hidden])) {
+  animation: layer-in var(--ms-fast) var(--ease-base);
+}
+.el-details {
+  animation: reveal-in var(--ms-fast) var(--ease-base);
 }
