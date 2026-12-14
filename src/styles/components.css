@@ -165,6 +165,18 @@
   }
 }
 
+/* A skeleton and its frame wait before they show, so a page that loads quickly never flashes gray
+   blocks. Keep in step with SKELETON and ARRIVAL_MS in lib/arrivals.ts. */
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+[class*='skeleton'],
+.table-wrap[aria-busy='true'] {
+  animation: skeleton-in var(--ms-base) var(--ease-base) 400ms both;
+}
+
 /* ---------- Top nav ---------- */
 .topnav {
   display: grid;

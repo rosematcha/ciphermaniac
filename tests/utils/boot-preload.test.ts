@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { dataClient } from '../../src/lib/data/client.ts';
 import { preloadRoute } from '../../src/lib/bootPreload.ts';
+import { ONLINE_META_NAME } from '../../src/lib/constants.ts';
+import { adoptScope } from '../../src/lib/scopeUrl.ts';
 
 /** The files a boot preload asks for, by path below the data origin. */
 function requests(t: TestContext, stored: string | null = null): string[] {
@@ -44,6 +46,21 @@ test('a cold archetype page starts its report, index, trends and prices at boot'
   assert.ok(requested.some(path => path.includes('/archetypes/Dragapult ex/')));
   assert.ok(requested.some(path => path.endsWith('/archetypes/index.json')));
   assert.ok(requested.some(path => path.endsWith('/prices-meta.json')));
+});
+
+test('a hovered archetype link never reads a report its scope may lack', async t => {
+  // A missing release body reloads the page; an old deck in a player's history can be missing.
+  adoptScope(ONLINE_META_NAME);
+  const requested = requests(t);
+  preloadRoute('/archetypes/old_deck', '', 'preload');
+  await settle();
+  assert.ok(!requested.some(path => path.includes('/archetypes/old_deck/')), requested.join(', '));
+  preloadRoute('/archetypes/old_deck', '', 'navigate');
+  await settle();
+  assert.ok(
+    requested.some(path => path.includes('/archetypes/old_deck/')),
+    requested.join(', ')
+  );
 });
 
 test('scope data waits for the page when the scope is not known up front', async t => {
@@ -143,6 +160,14 @@ test('a cold players page starts its first page and its index at boot', async t 
   await settle();
   assert.ok(requested.some(path => path.endsWith('/players/top.json')));
   assert.ok(requested.some(path => path.endsWith('/players/index-slim.json')));
+});
+
+test('an in-app visit to the players page starts only its first page, not the megabyte index', async t => {
+  const requested = requests(t);
+  preloadRoute('/players', '', 'preload');
+  await settle();
+  assert.ok(requested.some(path => path.endsWith('/players/top.json')));
+  assert.ok(!requested.some(path => path.endsWith('/players/index-slim.json')));
 });
 
 test('a custom player ranking skips the default preview', async t => {

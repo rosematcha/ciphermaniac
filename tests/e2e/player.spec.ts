@@ -142,3 +142,28 @@ test('a first page longer than a page, from a tie at the cutoff, offers no pages
   releaseIndex();
   await expect(page.locator('.pagination')).toBeVisible();
 });
+
+const touchPlayer: PlayerIndexSlimEntry = {
+  playerId: '77',
+  name: 'Anna Abe',
+  eventCount: 3,
+  day2s: 1,
+  wins: 0,
+  losses: 0,
+  topCuts: 0,
+  tournamentWins: 0
+};
+const profileRead = /\/players\/.*(_routes\/|77\/profile)/;
+
+test('a finger held on a player row starts that profile before the tap', async ({ page }) => {
+  await page.route('**/index-slim.json', route => route.fulfill({ json: encodeSlimIndex([touchPlayer]) }));
+  await page.goto('/players');
+  const warmed = page.waitForRequest(request => profileRead.test(request.url()));
+  // A figure cell, not the name link: the whole row opens the profile.
+  await page
+    .locator('main tr.is-link td.num')
+    .first()
+    .dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true });
+  await warmed;
+  await expect(page).toHaveURL(/\/players$/);
+});

@@ -11,7 +11,7 @@ import { ONLINE_META_NAME } from './constants';
 import { fetchCardUsage } from './data/cards';
 import { fetchArchetype, fetchArchetypes } from './data/archetypes';
 import { fetchPriceMovers, fetchPrices, fetchPricesFor, fetchPrintPrices } from './data/prices';
-import { readStored, startsOnline } from './scopeUrl';
+import { adoptedScope, readStored, startsOnline } from './scopeUrl';
 import { fetchPlayerIndexSlim, fetchPlayerProfile, fetchPlayerTop, isDefaultRanking } from './data/players';
 import { fetchMaster } from './data/reports';
 import { fetchMajorsTrendReport, fetchOnlineTrendReport } from './data/trends';
@@ -25,6 +25,10 @@ interface Visit {
   search: string;
   /** The scope the page will open on, or null while it can't be known before the catalog loads. */
   scope: string | null;
+  /** A hover, not a navigation: skip anything whose 404 would reload the page. */
+  hover: boolean;
+  /** A cold load, where the page's chunk is slow enough that even heavy files pay off. */
+  boot: boolean;
 }
 
 function cardPage(scope: string | null): Fetches {
@@ -32,18 +36,21 @@ function cardPage(scope: string | null): Fetches {
   return scope ? [...shared, fetchMaster(scope), fetchArchetypes(scope), fetchCardUsage(scope)] : shared;
 }
 
-function archetypePage(slug: string, scope: string | null): Fetches {
-  if (!scope) {
+function archetypePage(slug: string, scope: string | null, hover: boolean): Fetches {
+  // A missing release body reloads the page, and a hovered link (an old deck in a player's history)
+  // can name an archetype this scope doesn't have; only a followed link may risk that.
+  if (!scope || hover) {
     return [getSynonymDatabase()];
   }
   // The page asks the price cut for its own cards; the file is the same whatever it asks for.
-  return [
+  const fetches = [
     getSynonymDatabase(),
     fetchArchetype(scope, slug),
     fetchArchetypes(scope),
-    fetchOnlineTrendReport(),
     fetchPricesFor(scope, [])
   ];
+  // Only the online meta shows the trend chart.
+  return scope === ONLINE_META_NAME ? [...fetches, fetchOnlineTrendReport()] : fetches;
 }
 
 function cards({ rest: [set, number, extra], scope }: Visit): Fetches {
@@ -53,22 +60,25 @@ function cards({ rest: [set, number, extra], scope }: Visit): Fetches {
   return number && extra === undefined ? cardPage(scope) : [];
 }
 
-function archetypes({ rest: [slug, extra], scope }: Visit): Fetches {
+function archetypes({ rest: [slug, extra], scope, hover }: Visit): Fetches {
   if (slug === undefined) {
     return scope ? [fetchArchetypes(scope)] : [];
   }
-  return extra === undefined ? archetypePage(slug, scope) : [];
+  return extra === undefined ? archetypePage(slug, scope, hover) : [];
 }
 
-function players({ rest: [id, extra], search }: Visit): Fetches {
+function players({ rest: [id, extra], search, boot }: Visit): Fetches {
   if (id !== undefined) {
     // The router matches the static compare route case-insensitively.
     return id.toLowerCase() !== 'compare' && extra === undefined ? [fetchPlayerProfile(id)] : [];
   }
   const params = new URLSearchParams(search);
-  return isDefaultRanking(params.get('q'), params.get('sort'), params.get('dir'), params.get('page'))
-    ? [fetchPlayerTop(), fetchPlayerIndexSlim()]
-    : [fetchPlayerIndexSlim()];
+  if (!isDefaultRanking(params.get('q'), params.get('sort'), params.get('dir'), params.get('page'))) {
+    return [fetchPlayerIndexSlim()];
+  }
+  // The full index is a megabyte. Started on a hover or click, its parse lands as the page draws and
+  // holds it up; the page's own request, made as it draws, lands after the first paint.
+  return boot ? [fetchPlayerTop(), fetchPlayerIndexSlim()] : [fetchPlayerTop()];
 }
 
 function startsMajors(): boolean {
@@ -94,17 +104,31 @@ const SECTIONS: Record<string, (visit: Visit) => Fetches> = {
   trends
 };
 
-function routeFetches(pathname: string, search: string): Fetches {
-  const scope = startsOnline(search, readStored()) ? ONLINE_META_NAME : null;
-  const [section = '', ...rest] = pathname.replace(/\/+$/, '').split('/').slice(1).map(decodeURIComponent);
-  return Object.hasOwn(SECTIONS, section) ? SECTIONS[section]({ rest, search, scope }) : [];
+/** The scope the target will open on, or null while only the catalog can say. */
+function targetScope(search: string, inApp: boolean): string | null {
+  if (inApp) {
+    // A link without its own scope keeps the app's; one naming a scope needs the catalog.
+    return startsOnline(search, null) ? adoptedScope() : null;
+  }
+  return startsOnline(search, readStored()) ? ONLINE_META_NAME : null;
 }
 
-/** The fetches a cold load of `pathname` will make first, started now. */
-export function preloadRoute(pathname: string, search: string): void {
+function routeFetches(pathname: string, search: string, intent: string): Fetches {
+  const scope = targetScope(search, intent !== 'initial');
+  const [section = '', ...rest] = pathname.replace(/\/+$/, '').split('/').slice(1).map(decodeURIComponent);
+  return Object.hasOwn(SECTIONS, section)
+    ? SECTIONS[section]({ rest, search, scope, hover: intent === 'preload', boot: intent === 'initial' })
+    : [];
+}
+
+/**
+ * The fetches a load of `pathname` will make first, started now: at boot (`initial`), or when a
+ * link is hovered (`preload`) or followed, with the router's intent.
+ */
+export function preloadRoute(pathname: string, search: string, intent = 'initial'): void {
   let started: Array<Promise<unknown>> = [];
   try {
-    started = routeFetches(pathname, search);
+    started = routeFetches(pathname, search, intent);
   } catch {
     // A malformed path is the page's to report; it must never stop the app from booting.
   }

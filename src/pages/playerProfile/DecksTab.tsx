@@ -51,7 +51,7 @@ const STAT_LINE = { margin: '3.25px 0' };
 /** The tab loading: groups open and folded as they will arrive, each head with its figures' line. */
 export function DecksSkeleton() {
   return (
-    <div class='deck-groups' aria-busy='true'>
+    <div class='deck-groups is-skeleton' aria-busy='true'>
       <For each={Array.from({ length: 5 })}>
         {(_, index) => (
           <section class='deck-group'>

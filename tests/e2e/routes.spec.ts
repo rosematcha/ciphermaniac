@@ -1979,6 +1979,8 @@ const A11Y_KNOWN = new Set([
 
 for (const path of A11Y_PATHS) {
   test(`${path} meets WCAG 2.2 AA and fits the screen @mobile`, async ({ page }) => {
+    // Late content fades in on arrival; without motion, colours are judged as they settle.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await gotoClean(page, path);
     if (path.startsWith('/archetypes/')) {
       // axe names a node by its shortest unique selector, so a stat label scanned while

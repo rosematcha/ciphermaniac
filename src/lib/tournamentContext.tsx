@@ -12,6 +12,7 @@ import {
 import { ONLINE_META_NAME } from './constants';
 import { fetchScopeKeys } from './data/reports';
 import {
+  adoptScope,
   isScopeAwarePath,
   readStored,
   resolveInitialScope,
@@ -92,6 +93,7 @@ export const TournamentProvider: ParentComponent = props => {
 
   function adopt(key: string): void {
     setTournamentSig(key);
+    adoptScope(key);
     persist(key);
   }
 

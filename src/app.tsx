@@ -1,14 +1,17 @@
 import { ErrorBoundary, lazy, type ParentComponent, Suspense } from 'solid-js';
-import { useIsRouting } from '@solidjs/router';
+import { useIsRouting, useLocation } from '@solidjs/router';
 import { LiveBanner } from './components/LiveBanner';
 import { SiteFooter } from './components/SiteFooter';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { TopNav } from './components/TopNav';
 import { TournamentProvider } from './lib/tournamentContext';
 import { useScrollRestoration } from './lib/scrollRestore';
+import { watchArrivals } from './lib/arrivals';
 
 /** Its own chunk: the day rule and its strip are kept out of the initial bundle. */
 const DraftNotice = lazy(() => import('./components/DraftNotice').then(m => ({ default: m.DraftNotice })));
+/** Its own chunk too: touches need it only after boot, and the entry bundle stays inside its budget. */
+const TouchPreload = lazy(() => import('./components/TouchPreload').then(m => ({ default: m.TouchPreload })));
 
 /**
  * Fallback while a lazy route chunk downloads on a cold load (page data never
@@ -18,7 +21,7 @@ const DraftNotice = lazy(() => import('./components/DraftNotice').then(m => ({ d
  */
 function ChunkFallback() {
   return (
-    <div aria-hidden='true'>
+    <div class='chunk-fallback' aria-hidden='true'>
       <Skeleton width='220px' height='28px' />
       <div>
         <Skeleton width='320px' height='13px' />
@@ -35,6 +38,7 @@ function ChunkFallback() {
  */
 export const App: ParentComponent = props => {
   const isRouting = useIsRouting();
+  const location = useLocation();
   useScrollRestoration();
   return (
     <TournamentProvider>
@@ -44,7 +48,8 @@ export const App: ParentComponent = props => {
       <TopNav />
       <LiveBanner />
       <DraftNotice />
-      <main class='page'>
+      <TouchPreload />
+      <main class='page' ref={main => watchArrivals(main, () => location.pathname)}>
         <ErrorBoundary
           fallback={(err, reset) => (
             <section class='error-fallback' role='alert'>

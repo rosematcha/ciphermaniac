@@ -465,6 +465,14 @@
     width: 128px;
   }
 }
+/* Venue arrives with the lists, after Finish has drawn; set it after Finish so Finish holds still.
+   Unstacked toolbars keep it first: there the menus sit at the right edge, so a new one on the left
+   moves nothing. */
+@media (max-width: 640px) {
+  .arche-toolbar-controls > .select:first-child:not(:last-child) {
+    order: 1;
+  }
+}
 .arche-toolbar-controls.is-inert {
   opacity: 0.5;
 }

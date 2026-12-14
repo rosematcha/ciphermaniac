@@ -29,6 +29,15 @@ export function readStored(): string | null {
   }
 }
 
+let adopted: string | null = null;
+
+/** The scope the running app has open, or null until the provider adopts one. */
+export const adoptedScope = (): string | null => adopted;
+
+export function adoptScope(key: string): void {
+  adopted = key;
+}
+
 /** A default visit needs no catalog lookup. Explicit links and remembered events still wait. */
 export function startsOnline(search: string, stored: string | null): boolean {
   const params = new URLSearchParams(search);

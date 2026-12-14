@@ -1,7 +1,7 @@
 /* @refresh reload */
 import { type Component, lazy, onMount } from 'solid-js';
 import { render } from 'solid-js/web';
-import { Navigate, Route, Router, useLocation, useParams } from '@solidjs/router';
+import { Navigate, Route, type RoutePreloadFuncArgs, Router, useLocation, useParams } from '@solidjs/router';
 
 import './styles/fonts.css';
 import '@ciphermaniac/design/tokens.css';
@@ -81,6 +81,14 @@ const LiveSeatPage = page(() => import('./pages/live/LiveSeatPage'), 'LiveSeatPa
 const AboutPage = page(() => import('./pages/AboutPage'), 'AboutPage');
 const FeedbackPage = page(() => import('./pages/FeedbackPage'), 'FeedbackPage');
 
+// The router calls this when a link is hovered and on the navigation itself, so the page's data is
+// usually in flight before its chunk arrives. Boot preloads the first page.
+function warmRoute({ location, intent }: RoutePreloadFuncArgs): void {
+  if (intent !== 'initial') {
+    preloadRoute(location.pathname, location.search, intent);
+  }
+}
+
 function EventsRedirect() {
   const location = useLocation();
   onMount(() => {
@@ -125,16 +133,16 @@ render(
   () => (
     <Router root={App}>
       <Route path='/' component={HomePage} />
-      <Route path='/cards' component={CardsIndexPage} />
-      <Route path='/cards/:set/:number' component={CardPage} />
-      <Route path='/archetypes' component={ArchetypesIndexPage} />
-      <Route path='/archetypes/:slug' component={ArchetypePage} />
+      <Route path='/cards' component={CardsIndexPage} preload={warmRoute} />
+      <Route path='/cards/:set/:number' component={CardPage} preload={warmRoute} />
+      <Route path='/archetypes' component={ArchetypesIndexPage} preload={warmRoute} />
+      <Route path='/archetypes/:slug' component={ArchetypePage} preload={warmRoute} />
       {/* The majors list is gone; home lists the recent ones, under the same scope. */}
       <Route path='/tournaments' component={redirectKeepingQuery('/')} />
-      <Route path='/trends' component={TrendsPage} />
-      <Route path='/players' component={PlayersPage} />
+      <Route path='/trends' component={TrendsPage} preload={warmRoute} />
+      <Route path='/players' component={PlayersPage} preload={warmRoute} />
       <Route path='/players/compare' component={PlayerComparePage} />
-      <Route path='/players/:id' component={PlayerProfilePage} />
+      <Route path='/players/:id' component={PlayerProfilePage} preload={warmRoute} />
       <Route path='/standings' component={() => <Navigate href='/players' />} />
       <Route path='/standings/:id' component={StandingsPlayerRedirect} />
       <Route path='/live/:slug' component={LivePage} />
