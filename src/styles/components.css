@@ -245,21 +245,21 @@
   min-width: 190px;
   opacity: 0;
   visibility: hidden;
-  transition:
-    opacity var(--ms-fast) var(--ease-base),
-    visibility var(--ms-fast) var(--ease-base);
 }
 /* Keyboard focus opens it; a mouse click does not, or the menu would stay
-   pinned open after clicking Tools itself (the anchor keeps DOM focus). */
+   pinned open after clicking Tools itself (the anchor keeps DOM focus). It
+   fades in and, like every menu, closes at once. */
 .topnav-item:has(:focus-visible) > .topnav-menu {
   opacity: 1;
   visibility: visible;
+  transition: opacity var(--ms-fast) var(--ease-base);
 }
 /* Hover is gated on a real pointer so a tap does not leave it stuck open. */
 @media (hover: hover) and (pointer: fine) {
   .topnav-item:hover > .topnav-menu {
     opacity: 1;
     visibility: visible;
+    transition: opacity var(--ms-fast) var(--ease-base);
   }
 }
 .topnav-menu-link {
@@ -2636,4 +2636,25 @@ body[data-mode='dark'] .sheet-scrim.open {
 }
 .row-expansion > td > * {
   animation: reveal-in var(--ms-fast) var(--ease-base);
+}
+/* A copy button's label keeps the width of its resting words (data-rest) while
+   it says "Copied", so the button holds still, and the new word fades up. */
+.hold-words {
+  display: inline-grid;
+}
+.hold-words::after {
+  content: attr(data-rest);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.hold-words.is-said {
+  animation: reveal-in var(--ms-base) var(--ease-base);
+}
+/* Light and dark change as one piece, on one frame. The package fades body
+   alone, which left every panel flipping ahead of the page behind it. Fading
+   every surface instead costs frames on a long page, and a view transition
+   swallows a click made during it. */
+body {
+  transition: none;
 }

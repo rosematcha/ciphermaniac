@@ -256,9 +256,19 @@
   display: inline-flex;
   width: 16px;
 }
+/* Every row carries the tick; the picked row's pops in, and leaves at once. */
 .arche-tick {
   width: 14px;
   height: 14px;
+  opacity: 0;
+  transform: scale(0.5);
+}
+.arche-cmenu-row.is-on .arche-tick {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--ms-fast) var(--ease-base),
+    transform var(--ms-slow) var(--ease-settle);
 }
 .arche-cmenu-pct {
   color: var(--muted);

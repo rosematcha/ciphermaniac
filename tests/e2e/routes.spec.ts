@@ -281,51 +281,6 @@ test('card art already in memory shows at once instead of fading in again', asyn
   expect(await page.evaluate(() => (window as unknown as { heroSeen: boolean[] }).heroSeen)).toEqual([true]);
 });
 
-test('reused card art hides a failed source instead of showing it @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'quick rank is the phone layout, on the phone project');
-  // Quick rank keeps one <img> and hands it the next card. When that card's
-  // first source fails, the element drops the old art for a broken image, so
-  // it has to go back to hidden until the retry lands. The tray requests the
-  // same URLs, so every request is held until the test decides it: otherwise
-  // the next card is already cached and nothing fails.
-  type Verdict = 'serve' | 'fail';
-  const held = new Map<string, Route[]>();
-  const verdicts = new Map<string, Verdict>();
-  const settle = (route: Route, verdict: Verdict) =>
-    route.fulfill(
-      verdict === 'serve' ? { status: 200, contentType: 'image/svg+xml', body: CARD_ART } : { status: 404, body: '' }
-    );
-  const decide = async (path: string, verdict: Verdict) => {
-    verdicts.set(path, verdict);
-    await Promise.all((held.get(path) ?? []).map(route => settle(route, verdict)));
-    held.delete(path);
-  };
-  await page.route('**/thumbnails/**', async route => {
-    const path = new URL(route.request().url()).pathname;
-    const verdict = verdicts.get(path);
-    if (verdict) {
-      await settle(route, verdict);
-    } else {
-      held.set(path, [...(held.get(path) ?? []), route]);
-    }
-  });
-  await gotoClean(page, '/tools/tier-list');
-  await page.getByRole('tab', { name: 'Card arts', exact: true }).click();
-  await page.locator('.tl-rank').tap();
-  const face = page.locator('.tl-queue .tl-qface img');
-  await decide((await face.getAttribute('src'))!, 'serve');
-  await expect(face).toHaveAttribute('data-loaded', '', { timeout: 10_000 });
-
-  const first = await face.getAttribute('src');
-  await page.locator('.tl-queue .tl-skip').tap();
-  await expect(face).not.toHaveAttribute('src', first!);
-  // Its first source fails; the XS retry stays held open.
-  await decide((await face.getAttribute('src'))!, 'fail');
-  await expect(face).toHaveAttribute('src', /\/thumbnails\/xs\//);
-  await expect(face).not.toHaveAttribute('data-loaded', '');
-  await expect(face).toHaveCSS('opacity', '0');
-});
-
 test('archetypes index lists archetypes @mobile', async ({ page }) => {
   const icons = page.waitForResponse(response =>
     new URL(response.url()).pathname.endsWith('/assets/aaaaaaaaaaaa/archetype-icons.json')

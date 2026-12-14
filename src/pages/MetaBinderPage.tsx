@@ -3,6 +3,7 @@ import { useSearchParams } from '@solidjs/router';
 import { BottomSheet } from '../components/BottomSheet';
 import { CardImage } from '../components/CardImage';
 import { EmptyState } from '../components/EmptyState';
+import { HoldWords } from '../components/HoldWords';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import {
   fetchArchetype,
@@ -298,7 +299,7 @@ export function MetaBinderPage() {
             onClick={() => void copyChecklist()}
             disabled={!binder().cardCount}
           >
-            {copied() ? 'Copied' : 'Copy list'}
+            <HoldWords said={copied()} rest='Copy list' />
           </button>
           <button type='button' class='btn btn-secondary' onClick={printChecklist} disabled={!binder().cardCount}>
             Print list

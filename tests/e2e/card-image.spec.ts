@@ -155,3 +155,38 @@ test('a hover before the AVIF check answers warms nothing the preview will not u
   expect(set).toBeTruthy();
   expect(art).not.toContain(`/thumbnails/xs/${set}/${number}`);
 });
+
+test('reused card art hides a failed source instead of showing it', async ({ page }) => {
+  // The hero keeps one <img> and hands it the printing picked. When that
+  // printing's first source fails, the element drops the old art for a broken
+  // image, so it has to go back to hidden until the retry lands.
+  await page.addInitScript(() => sessionStorage.setItem('cm:r2CardImagesAvif', '0'));
+  let picked = false;
+  let failed = false;
+  await page.route('**/thumbnails/**', route => {
+    if (!picked || !/\/thumbnails\/(lg|sm)\//.test(route.request().url())) {
+      return route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="274" height="381"/>'
+      });
+    }
+    // The picked printing's first source fails; its retry stays held open.
+    if (failed) {
+      return undefined;
+    }
+    failed = true;
+    return route.fulfill({ status: 404, body: '' });
+  });
+  await page.goto('/cards/MEG/114');
+  const hero = page.locator('.card-image-real img');
+  await expect(hero).toHaveAttribute('data-loaded', '');
+  const first = await hero.getAttribute('src');
+  const element = await hero.elementHandle();
+  picked = true;
+  await page.locator('.ps-frame').nth(1).click();
+  await expect(hero).toHaveAttribute('src', /\/thumbnails\/sm\//);
+  expect(await hero.getAttribute('src')).not.toBe(first);
+  expect(await hero.evaluate((img, was) => img === was, element)).toBe(true);
+  await expect(hero).not.toHaveAttribute('data-loaded', '');
+  await expect(hero).toHaveCSS('opacity', '0');
+});

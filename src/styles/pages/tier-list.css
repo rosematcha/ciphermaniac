@@ -238,6 +238,10 @@ body.tl-rowdrag {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 15%, var(--surface));
 }
+/* The picture views have no chip to tint, so the picture takes the accent edge. */
+.tl-item.tl-dragging :is(.tl-prev .box, .tl-art img, .tl-fmt) {
+  outline: 2px solid var(--accent);
+}
 /* The gap the drop will land in. */
 .tl-slot {
   border-radius: var(--radius-sm);
@@ -355,6 +359,7 @@ body:not(.tl-labels) .tl-ico {
   position: relative;
   width: var(--fmt, 92px);
   aspect-ratio: 4 / 3;
+  border-radius: var(--radius-sm);
 }
 .tl-fmt .card-stack {
   padding: 0;
@@ -1017,7 +1022,15 @@ body:not(.tl-labels) .tl-ico {
   font-size: 12px;
   color: var(--muted);
 }
+/* Each deck is a new face (see QuickRank), so a rank or a skip shows the next one arrive. */
+@keyframes tl-face-in {
+  from {
+    opacity: 0.5;
+    transform: scale(0.96);
+  }
+}
 .tl-qface {
+  animation: tl-face-in var(--ms-base) var(--ease-spring);
   place-self: center;
   display: flex;
   flex-direction: column;

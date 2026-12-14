@@ -106,13 +106,15 @@ export function QuickRank(props: QuickRankProps): JSX.Element {
 
       <Show
         when={current()}
+        keyed
         fallback={
           <div class='tl-qface'>
             <b>Everything is ranked.</b>
           </div>
         }
       >
-        {item => <Face item={item()} />}
+        {/* Keyed, so each deck is a new face and its arrival shows. */}
+        {item => <Face item={item} />}
       </Show>
 
       <div class='tl-plates'>

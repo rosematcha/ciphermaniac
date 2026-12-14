@@ -1,5 +1,6 @@
 import { createSignal, onCleanup } from 'solid-js';
 import { buildPtcglDeck, type PtcglEntry } from '../utils/ptcglExport';
+import { HoldWords } from './HoldWords';
 
 /** Copies a decklist to the clipboard in PTCGL's import format; says "Copied" for a moment after. */
 export function CopyDeckButton(props: { cards: PtcglEntry[] }) {
@@ -19,7 +20,7 @@ export function CopyDeckButton(props: { cards: PtcglEntry[] }) {
   }
   return (
     <button type='button' class='btn btn-secondary' onClick={() => void copy()}>
-      {copied() ? 'Copied' : 'Copy for PTCGL'}
+      <HoldWords said={copied()} rest='Copy for PTCGL' />
     </button>
   );
 }

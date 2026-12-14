@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { createMemo, createSignal, For, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { CardImage } from '../../components/CardImage';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -351,7 +351,7 @@ function CloseButton(props: { onClose: () => void }) {
   );
 }
 
-const TICK = (
+const Tick = (): JSX.Element => (
   <svg class='arche-tick' viewBox='0 0 16 16' aria-hidden='true'>
     <path
       d='M3 8.5l3.2 3L13 4.5'
@@ -413,24 +413,32 @@ function CardMenu(props: CardMenuProps) {
             <CloseButton onClose={props.onClose} />
           </div>
           <div class='arche-cmenu-rows' role='group' aria-label={`Lists by their ${card().name}`}>
-            <For each={rows()}>
-              {row => (
-                <button
-                  type='button'
-                  class='arche-cmenu-row'
-                  classList={{ 'is-on': row.on, 'is-zero': row.lists === 0 }}
-                  disabled={row.lists === 0 && !row.on}
-                  aria-pressed={row.on}
-                  onClick={() =>
-                    row.on ? props.state.dropRule(props.cardKey) : props.state.setRule(props.cardKey, card(), row.allow)
-                  }
-                >
-                  <span class='arche-cmenu-tick'>{row.on ? TICK : null}</span>
-                  <span class='arche-cmenu-label'>{row.label}</span>
-                  <span class='arche-cmenu-pct'>{pct(row.pct)}</span>
-                </button>
+            {/* By position, so a pick re-ticks the rows in place and focus stays on the one pressed;
+                keyed by card, so another card's rows are new and a tick shows only for a pick. */}
+            <Show when={props.cardKey} keyed>
+              {key => (
+                <Index each={rows()}>
+                  {row => (
+                    <button
+                      type='button'
+                      class='arche-cmenu-row'
+                      classList={{ 'is-on': row().on, 'is-zero': row().lists === 0 }}
+                      disabled={row().lists === 0 && !row().on}
+                      aria-pressed={row().on}
+                      onClick={() =>
+                        row().on ? props.state.dropRule(key) : props.state.setRule(key, card(), row().allow)
+                      }
+                    >
+                      <span class='arche-cmenu-tick'>
+                        <Tick />
+                      </span>
+                      <span class='arche-cmenu-label'>{row().label}</span>
+                      <span class='arche-cmenu-pct'>{pct(row().pct)}</span>
+                    </button>
+                  )}
+                </Index>
               )}
-            </For>
+            </Show>
           </div>
           <Show when={often().length > 0}>
             <p class='arche-cmenu-often'>
