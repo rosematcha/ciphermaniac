@@ -2586,10 +2586,17 @@ body[data-mode='dark'] .sheet-scrim.open {
   position: relative;
   scale: 1.015 0.95; /* --press-squash, as the scale property */
 }
-/* A .select already transitions transform, so it takes the buttons' press. */
+/* A .select already transitions transform, so it takes the buttons' press: down
+   quickly and flat, since the settle curve is for the release. */
 .t-selector-trigger:active {
   position: relative;
   transform: var(--press-squash);
+  transition-duration: var(--ms-fast), var(--ms-fast), 90ms;
+  transition-timing-function: ease, ease, ease-out;
+}
+/* A button as wide as its sheet would bow past the sheet's padding; it shrinks evenly. */
+.sheet-apply {
+  --press-squash: scale(var(--press-scale));
 }
 :is(.gsearch-trigger, .sheet-close):active {
   scale: 0.96;
@@ -2610,6 +2617,16 @@ body[data-mode='dark'] .sheet-scrim.open {
 }
 :is(.t-selector-pop, .gsearch-pop, .tl-list:popover-open) {
   animation: layer-in var(--ms-fast) var(--ease-base);
+}
+/* A list turned upward rises from its field instead. */
+@keyframes layer-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.tl-list[data-side='above']:popover-open {
+  animation-name: layer-in-up;
 }
 /* What a row click reveals fades in where it lands. */
 @keyframes reveal-in {

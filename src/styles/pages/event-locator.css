@@ -200,7 +200,13 @@ body[data-mode='dark'] .lm-tile {
   transition: scale var(--ms-fast) var(--ease-spring);
 }
 .lm-zoom button:active {
+  position: relative;
   scale: 1.015 0.95;
+}
+.lm-zoom button:active::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .lm-zoom button + button {
   border-top: 1px solid var(--rule);
@@ -388,7 +394,13 @@ body[data-mode='dark'] .lm-tile {
   transition: scale var(--ms-fast) var(--ease-spring);
 }
 .el-map-button:active {
+  position: relative;
   scale: 1.015 0.95;
+}
+.el-map-button:active::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .el-map-button:hover {
   background: var(--surface-2);

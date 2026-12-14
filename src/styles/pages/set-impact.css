@@ -182,7 +182,13 @@
   transition: scale var(--ms-fast) var(--ease-spring);
 }
 .set-impact-pick:active {
+  position: relative;
   scale: 1.015 0.95;
+}
+.set-impact-pick:active::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 
 .set-impact-detail h2 {
