@@ -1,8 +1,7 @@
 name: CI
 on:
-  pull_request:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,11 +14,18 @@ jobs:
       group: verify-${{ github.ref }}
       cancel-in-progress: true
     env:
-      QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+      QUALITY_BASE: ${{ github.event.before || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      # A task branch is checked against the main it would fast-forward; main reruns against its own
+      # previous tip before deploy. Compared in the shell because a step's `if` ignores case.
+      - run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            base=$(git merge-base origin/main HEAD)
+            echo "QUALITY_BASE=$base" >> "$GITHUB_ENV"
+          fi
       - uses: ./.github/actions/setup
         with:
           python: 'true'
@@ -40,7 +46,7 @@ jobs:
       - run: npm run test:lighthouse
   deploy:
     needs: [quality-gates, lighthouse]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -61,6 +67,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The job's `if` ignores case, so a branch named Main would get here too.
+      - name: Deploy from main only
+        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup
       - name: Embed current immutable data release
