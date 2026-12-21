@@ -38,7 +38,8 @@ export function appConfig(release: unknown): UserConfig {
       emptyOutDir: true,
       target: 'es2022',
       minify: 'terser',
-      sourcemap: false,
+      // Maps without a sourceMappingURL comment: the deploy uploads them to Sentry and drops them.
+      sourcemap: 'hidden',
       rollupOptions: {
         output: {
           // Keep entry + chunk filenames predictable so cache busting is by hash only.

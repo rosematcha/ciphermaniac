@@ -1290,6 +1290,45 @@ test('a lazy route whose chunk a deploy removed recovers with one reload', async
   expect(errors, 'the preload failure should be handled, not thrown').toEqual([]);
 });
 
+test('a blocked error-reporting download leaves the page alone', async ({ page }) => {
+  let loads = 0;
+  page.on('load', () => (loads += 1));
+  // Chunks are named by hash alone, so the reporter is the one holding the build's DSN.
+  await page.route('**/assets/*.js', async route => {
+    const response = await route.fetch();
+    await ((await response.text()).includes('sentry.invalid') ? route.abort() : route.fulfill({ response }));
+  });
+  const blocked = page.waitForEvent('requestfailed', request => request.url().includes('/assets/'));
+  await gotoClean(page, '/about');
+  await blocked;
+  // Preload recovery would reload at once; leave it time to.
+  await page.waitForTimeout(500);
+  expect(loads).toBe(1);
+});
+
+test("a failed click reports the error without the button's label", async ({ page }) => {
+  await gotoClean(page, '/about');
+  // The SDK marks the window once it is up; only then does it wrap new handlers.
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  await page.route('**/assets/broken-handler.js', route =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `const button = document.createElement('button');
+        button.ariaLabel = 'Follow Ash Ketchum';
+        button.addEventListener('click', () => { throw new Error('follow broke'); });
+        document.body.append(button);`
+    })
+  );
+  await page.route('https://sentry.invalid/**', route => route.fulfill({ json: {} }));
+  await page.addScriptTag({ url: '/assets/broken-handler.js' });
+  const report = page.waitForRequest('https://sentry.invalid/**');
+  await page.evaluate(() => document.querySelector<HTMLElement>('[aria-label="Follow Ash Ketchum"]')?.click());
+  const payload = (await report).postData() ?? '';
+  expect(payload).toContain('follow broke');
+  expect(payload).not.toContain('Ketchum');
+  expect(payload).not.toContain('timezone');
+});
+
 test('an entry bundle that fails to load clears the current shell cache before its one reload', async ({ page }) => {
   const version = /const VERSION = '([^']+)'/.exec(readFileSync('static/sw.js', 'utf8'))?.[1];
   const shell = `cm-shell-${version}`;

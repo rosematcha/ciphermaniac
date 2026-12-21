@@ -48,7 +48,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${PREVIEW_PORT}/`,
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { VITE_DATA_ORIGIN: FIXTURE_ORIGIN }
+      env: { VITE_DATA_ORIGIN: FIXTURE_ORIGIN, VITE_SENTRY_DSN: 'https://0@sentry.invalid/0' }
     }
   ]
 });

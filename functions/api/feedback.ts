@@ -102,7 +102,9 @@ export async function onRequestPost({ request, env }: RequestContext): Promise<R
     }
     const response = await sendFeedbackEmail(env, parsed.value);
     if (!response.ok) {
-      console.error('Resend API error:', response.status, await response.text());
+      // console.error goes to Sentry; the body can quote the visitor's message, so it stays out.
+      console.error('Resend API error:', response.status);
+      console.warn(await response.text());
       return jsonError('Internal server error', 500, CORS);
     }
     return jsonSuccess({ success: true });

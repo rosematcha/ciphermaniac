@@ -51,16 +51,20 @@ export const App: ParentComponent = props => {
       <TouchPreload />
       <main class='page' ref={main => watchArrivals(main, () => location.pathname)}>
         <ErrorBoundary
-          fallback={(err, reset) => (
-            <section class='error-fallback' role='alert'>
-              <h1>Something went wrong</h1>
-              <p>This page hit an unexpected error. The rest of the site should still work.</p>
-              <pre class='muted'>{err instanceof Error ? err.message : String(err)}</pre>
-              <button type='button' onClick={reset}>
-                Try again
-              </button>
-            </section>
-          )}
+          fallback={(err, reset) => {
+            // The boundary swallows the error; this hands it to the error reporter.
+            reportError(err);
+            return (
+              <section class='error-fallback' role='alert'>
+                <h1>Something went wrong</h1>
+                <p>This page hit an unexpected error. The rest of the site should still work.</p>
+                <pre class='muted'>{err instanceof Error ? err.message : String(err)}</pre>
+                <button type='button' onClick={reset}>
+                  Try again
+                </button>
+              </section>
+            );
+          }}
         >
           {/* Routes are code-split (lazy()) — this boundary only covers route
               chunk loading. Page DATA must never suspend (see lib/resource.ts):

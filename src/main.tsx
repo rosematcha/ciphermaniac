@@ -29,6 +29,24 @@ import { preloadRoute } from './lib/bootPreload';
 // fail the next lazy route's preload. Recover before any route can hit it.
 installPreloadRecovery();
 
+// Error reporting loads after the page does; errors before then wait for it.
+if (import.meta.env.VITE_SENTRY_DSN) {
+  const early: Event[] = [];
+  const queue = (event: Event) => early.push(event);
+  addEventListener('error', queue);
+  addEventListener('unhandledrejection', queue);
+  // A second argument, not a catch: Vite keeps `.then` inside its preload wrapper, so a blocked
+  // or dropped download never reaches preload recovery, which would reload the page.
+  addEventListener(
+    'load',
+    () =>
+      void import('./lib/sentry').then(
+        module => module.startSentry(early, queue),
+        () => undefined
+      )
+  );
+}
+
 // Warm the image origin marker at startup. The synonym database is intentionally
 // demand-loaded by card-facing data fetches; most routes never need its payload.
 probeR2Ready();

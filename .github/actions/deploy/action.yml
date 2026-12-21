@@ -15,7 +15,26 @@ runs:
       run: npx tsx .github/scripts/require-verified-code.ts
     - name: Build and enforce bundle budget
       shell: bash
-      run: npm run verify:build
+      env:
+        VITE_SENTRY_RELEASE: ${{ github.sha }}
+      run: |
+        [ -n "${VITE_SENTRY_DSN:-}" ] || echo "::warning::SENTRY_FRONTEND_DSN is not set; browser errors will not be reported"
+        npm run verify:build
+    # Functions are bundled here instead of by `pages deploy`, so the bundle that runs
+    # is the one whose source map Sentry has. Browser maps match by release instead,
+    # which leaves the shipped files byte for byte as built. A failed or skipped upload
+    # only costs readable traces, never the deploy; the maps never ship either way.
+    - name: Bundle Functions and upload source maps to Sentry
+      shell: bash
+      run: |
+        npm run build:functions -- --sourcemap --outdir dist/_worker.js --output-routes-path dist/_routes.json
+        if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
+          timeout 120 npm run upload:sourcemaps -- rosematcha/ciphermaniac-functions dist/_worker.js --no-wait ||
+            echo "::warning::Sentry upload of Functions source maps failed"
+          timeout 120 npm run upload:sourcemaps -- rosematcha/ciphermaniac-frontend dist/assets --no-rewrite --no-wait \
+            --release "$GITHUB_SHA" --url-prefix '~/assets/' || echo "::warning::Sentry upload of browser source maps failed"
+        fi
+        find dist -name '*.map' -delete
     - name: Record deployment attempt and release marker
       id: attempt
       shell: bash
@@ -26,8 +45,16 @@ runs:
       with:
         apiToken: ${{ inputs.cloudflare_api_token || env.CLOUDFLARE_API_TOKEN }}
         accountId: ${{ inputs.cloudflare_account_id || env.CLOUDFLARE_ACCOUNT_ID }}
-        command: pages deploy dist --project-name=ciphermaniac --branch=main --commit-hash=${{ github.sha }} --commit-message=ciphermaniac:${{ steps.attempt.outputs.attempt-id }}
+        command: pages deploy dist --no-bundle --project-name=ciphermaniac --branch=main --commit-hash=${{ github.sha }} --commit-message=ciphermaniac:${{ steps.attempt.outputs.attempt-id }}
     - name: Verify deployed release and conditionally promote
       if: always() && steps.attempt.outcome == 'success'
       shell: bash
       run: npx tsx .github/scripts/update-channel.ts ${{ steps.attempt.outputs.attempt-id }}
+    # The release check above reads a static file, so it passes even if no Function runs.
+    # A missing Function answers 200 with the app's HTML, hence the look at the body.
+    - name: Check that Functions answer
+      shell: bash
+      run: |
+        fetch() { curl -fsS --retry 5 --retry-all-errors --retry-delay 5 "https://ciphermaniac.com$1"; }
+        fetch /api/me | jq -e 'has("user")' > /dev/null
+        fetch "/sitemap.xml?check=$GITHUB_RUN_ID" | grep '<urlset' > /dev/null

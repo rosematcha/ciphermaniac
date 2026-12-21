@@ -46,10 +46,13 @@
     "coverage:check:core": "c8 check-coverage --per-file --lines 95 --statements 95 --functions 95 --branches 80 --include 'shared/data/canonicalJson.ts'",
     "coverage:check:changed": "node scripts/check-changed-coverage.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "build:functions": "wrangler pages functions build --compatibility-date=2024-09-23 --compatibility-flags=nodejs_compat",
+    "upload:sourcemaps": "sentry sourcemap upload",
+    "check:functions": "mkdir -p .cache && npm run build:functions -- --outdir .cache/functions-build --output-routes-path .cache/functions-routes.json",
     "knip:production": "knip --production --include files,dependencies,unlisted,unresolved",
     "verify:static": "npm run format:check && npm run validate && npm run knip && npm run knip:production && npm run check:architecture && npm run lint:python && npm run lint:workflows && npm run check:metadata && npm run check:generated",
     "verify:tests": "npm run test:coverage && npm run coverage:check && npm run coverage:check:domain && npm run coverage:check:core && npm run coverage:check:changed && npm run test:python",
-    "verify:build": "npm run build && npm run check:bundle",
+    "verify:build": "VITE_SENTRY_DSN=${VITE_SENTRY_DSN-https://0@sentry.invalid/0} npm run build && npm run check:bundle && npm run check:functions",
     "format:check": "prettier --check package.json package-lock.json 'tsconfig*.json' '*.config.{ts,mjs}' .dependency-cruiser.cjs 'config/quality/*.json' '.github/workflows/*.yml'",
     "check:generated": "node scripts/check-generated-files.mjs",
     "test:lighthouse": "node .github/scripts/run-lighthouse.mjs"
@@ -77,12 +80,14 @@
     "knip": "^6.39.0",
     "lint-staged": "^17.6.0",
     "prettier": "^3.9.9",
+    "sentry": "4.9.0",
     "sharp": "^0.35.5",
     "terser": "5.51.4",
     "tsx": "^4.23.15",
     "typescript": "^5.9.2",
     "vite": "^8.3.3",
-    "vite-plugin-solid": "^2.11.0"
+    "vite-plugin-solid": "^2.11.0",
+    "wrangler": "4.176.1"
   },
   "engines": {
     "node": ">=22.0.0"
@@ -98,6 +103,8 @@
   "license": "MIT",
   "dependencies": {
     "@ciphermaniac/design": "github:ciphermaniac-tcg/design#v0.1.12",
+    "@sentry/browser": "11.29.0",
+    "@sentry/cloudflare": "11.29.0",
     "@solid-primitives/keyed": "1.5.3",
     "@solidjs/router": "^0.15.0",
     "modern-screenshot": "^4.7.0",
