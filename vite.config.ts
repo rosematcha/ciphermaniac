@@ -3,21 +3,30 @@ import solid from 'vite-plugin-solid';
 import { resolve } from 'node:path';
 import { EMBEDDED_RELEASE } from './shared/generated/release.js';
 import { ALIASES, PAGES, staticPage, withPageMeta } from './shared/pageMeta.js';
+import type { ReleaseManifest } from './shared/data/build/release';
 
 /**
  * Inline the release manifest into index.html as JSON, read by src/lib/releaseClient.ts.
  * Kept out of the module graph so a data-only release renames no JS chunk.
  * `<` is escaped so manifest strings can't close the script element. It goes at
  * the end of the head, so `<meta charset>` stays within the first 1024 bytes.
+ *
+ * The event list every page reads is preloaded beside it. Chrome gives the app's data no use of
+ * a `crossorigin` preconnect, so without this a first visit's data waits two more round trips.
  */
 function embedRelease(manifest: unknown): Plugin {
   const children = JSON.stringify(manifest).replaceAll('<', '\\u003c');
+  const origin = process.env.VITE_DATA_ORIGIN || 'https://r2.ciphermaniac.com';
+  const href = `${origin}${(manifest as ReleaseManifest | null)?.roots.catalogs}/tournaments.json`;
   return {
     name: 'embedded-release',
     transformIndexHtml: () =>
       manifest === null
         ? []
-        : [{ tag: 'script', attrs: { type: 'application/json', id: 'release' }, children, injectTo: 'head' }]
+        : [
+            { tag: 'link', attrs: { rel: 'preload', as: 'fetch', href, crossorigin: '' }, injectTo: 'head' },
+            { tag: 'script', attrs: { type: 'application/json', id: 'release' }, children, injectTo: 'head' }
+          ]
   };
 }
 
