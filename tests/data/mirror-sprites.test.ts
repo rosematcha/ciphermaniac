@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
-import { mirrorSprites } from '../../.github/scripts/lib/mirrorSprites';
+import { mirrorSprites, trimPng } from '../../.github/scripts/lib/mirrorSprites';
 
 const PREFIX = 'pokemon-sprites/gen9/';
 const key = (slug: string) => `${PREFIX}${slug}.png`;
@@ -29,9 +29,24 @@ function bucketStub(pages: string[][]) {
 function source(fetches: string[], status = 200): typeof fetch {
   return async url => {
     fetches.push(String(url));
-    return new Response(new Uint8Array([1, 2, 3]), { status });
+    return new Response(new Uint8Array(PNG), { status });
   };
 }
+
+const chunk = (type: string, data: number[]) => [0, 0, 0, data.length, ...Buffer.from(type), ...data, 0, 0, 0, 0];
+const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+const PNG = [
+  ...SIGNATURE,
+  ...chunk('IHDR', [1]),
+  ...chunk('iTXt', [2, 2]),
+  ...chunk('IDAT', [3]),
+  ...chunk('IEND', [])
+];
+
+test('a sprite keeps only the chunks that draw it', () => {
+  const drawn = [...SIGNATURE, ...chunk('IHDR', [1]), ...chunk('IDAT', [3]), ...chunk('IEND', [])];
+  assert.deepEqual([...trimPng(Buffer.from(PNG))], drawn);
+});
 
 const sourceUrl = (slug: string) => `https://sprites.example/${slug}.png`;
 
@@ -122,7 +137,7 @@ test('sprite mirror uploads concurrently with a limit of eight', async () => {
         setImmediate(resolve);
       });
       active--;
-      return new Response(new Uint8Array([1]));
+      return new Response(new Uint8Array(PNG));
     }
   });
   assert.equal(stats.uploaded, 20);

@@ -110,7 +110,7 @@ function decodeRow(context: DecodeContext, row: ListIndexPayload['decks'][number
  * archetype's few hundred.
  */
 export function decodeListIndex(
-  payload: ListIndexPayload,
+  payload: ListIndexPayload & { ids?: readonly number[] },
   db: SynonymDatabase | null,
   keep: (archetype: string) => boolean = () => true
 ): ListRecord[] {
@@ -124,7 +124,7 @@ export function decodeListIndex(
   const records: ListRecord[] = [];
   payload.decks.forEach((row, id) => {
     if (kept[row[3]] ?? keep('')) {
-      records.push(decodeRow(context, row, id));
+      records.push(decodeRow(context, row, payload.ids?.[id] ?? id));
     }
   });
   return records;

@@ -188,18 +188,25 @@ export async function captureScope(options: {
   return `/${root}`;
 }
 
+/** The online deck files run-deck-files.ts adds. Without them pages read the full files. */
+const isDeckFile = ({ relativeKey }: ScopeObject) => /^archetypes\/[^/]+\/(?:matchups|lists)\.json$/.test(relativeKey);
+
 /**
- * Capture the trends with the staged card archive and histories. If those can't be read or written,
- * the release keeps the ones it serves, or goes without: an extra must not hold back the day's data.
- * The run still ends red.
+ * Capture a scope with its optional files: the staged card archive and histories in the trends, the
+ * deck files in the online report. If those can't be read or written, the release keeps the archive it
+ * serves, or goes without: an extra must not hold back the day's data. The run still ends red.
  * @param options - As {@link captureScope}'s, and the trends root being served
  */
-async function captureTrends(options: Parameters<typeof captureScope>[0] & { served: string }): Promise<string> {
-  for (const readArchive of [stagedArchive, servedArchive]) {
+async function captureWithExtras(options: Parameters<typeof captureScope>[0] & { served: string }): Promise<string> {
+  const deckFiles = options.objects.filter(isDeckFile);
+  const needed = { ...options, objects: options.objects.filter(object => !isDeckFile(object)) };
+  const extras =
+    options.scope === 'trends' ? [stagedArchive, servedArchive] : deckFiles.length ? [() => deckFiles] : [];
+  for (const read of extras) {
     try {
       const client = withDeadline(options.client);
-      const archive = await readArchive(client, options.bucket, options.served);
-      return await captureScope({ ...options, client, objects: [...options.objects, ...archive] });
+      const files = await read(client, options.bucket, options.served);
+      return await captureScope({ ...needed, client, objects: [...needed.objects, ...files] });
     } catch (error) {
       console.error(`::error::Could not publish every optional file with ${options.scope}.`, error);
       if (process.env.GITHUB_ENV) {
@@ -207,7 +214,7 @@ async function captureTrends(options: Parameters<typeof captureScope>[0] & { ser
       }
     }
   }
-  return captureScope(options);
+  return captureScope(needed);
 }
 
 /**
@@ -661,7 +668,7 @@ export async function main(): Promise<void> {
             publish,
             written
           })
-        : await (capture.scope === 'trends' ? captureTrends : captureScope)({ ...shared, ...capture });
+        : await captureWithExtras({ ...shared, ...capture });
     console.log(
       JSON.stringify({
         scope: capture.scope,

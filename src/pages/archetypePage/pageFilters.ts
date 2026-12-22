@@ -10,7 +10,8 @@ import { buildPool, type FilterSpec, isFiltered, type PageTab, subset, tabView }
 import { createListsState, type VenueMenu } from './listsControls';
 import type { ArchetypeLists } from './loadLists';
 import type { Venue } from './listsModel';
-import { fetchMajorsMatchups } from './majorMatchups';
+import type { MatchupTotals } from './deckFiles';
+import { fetchMajorsMatchups, fetchMajorsRounds } from './majorMatchups';
 
 interface PageFiltersProps {
   slug: string;
@@ -97,10 +98,14 @@ export function createPageFilters(props: PageFiltersProps) {
     get listed() {
       return data()?.listed ?? null;
     },
-    loadMajors: (slug: string) =>
-      loader()
-        .then(m => m.fetchInPersonMajors())
-        .then(majors => fetchMajorsMatchups(majors, slug)),
+    loadTotals: async (tournament: string, slug: string): Promise<MatchupTotals | null> =>
+      tournament === ONLINE_META_NAME ? (await loader()).fetchMatchupTotals(slug) : null,
+    loadMajors: (slug: string, totals: MatchupTotals | null) =>
+      totals
+        ? fetchMajorsRounds(totals.majors)
+        : loader()
+            .then(m => m.fetchInPersonMajors())
+            .then(majors => fetchMajorsMatchups(majors, slug)),
     onVenue: state.setVenue,
     onRetry: retry
   };

@@ -10,29 +10,16 @@
 import { formatIdFromKey, isLimitlessPlayScope } from '../../../shared/formats/registry';
 import { fetchTournamentsList } from '../../lib/data/reports';
 import { fetchStandardLists } from '../../lib/data/standardLists';
-import { weekendOf } from '../../../shared/data/reports/standardLists';
 import { decodeListIndex, fetchListIndex, isPlayEventId } from '../../lib/data/lists';
 import { ONLINE } from '../../lib/data/paths';
 import { getSynonymDatabase } from '../../utils/cardSynonyms';
-import { majorTournaments } from '../../../shared/data/tournamentKeys';
 import { normalizeArchetypeKey } from '../../../shared/data/archetypes/winRate';
 import type { ListIndexPayload } from '../../../shared/data/reports/listIndex';
 import type { ArchetypeList, Venue } from './listsModel';
+import { fetchDeckLists, fetchMatchupTotals } from './deckFiles';
+import { inPersonMajors, recentMajors } from './majorsPool';
 
-/** How far back the online scope reaches for majors the pipeline's pool lacks. */
-export const RECENT_MAJOR_DAYS = 30;
-const DAY_MS = 86_400_000;
-
-/**
- * Event folders dated within `days` of `now`. Folder keys lead with their
- * start date ("2026-09-18, Regional Championship Baltimore").
- */
-export function recentMajors(keys: readonly string[], now: number, days = RECENT_MAJOR_DAYS): string[] {
-  return majorTournaments([...keys]).filter(key => {
-    const start = Date.parse(`${key.slice(0, 10)}T00:00:00Z`);
-    return Number.isFinite(start) && now - start <= days * DAY_MS && start <= now;
-  });
-}
+export { fetchMatchupTotals, inPersonMajors, recentMajors };
 
 interface Source {
   tournament: string;
@@ -50,24 +37,6 @@ function ownSource(tournament: string): Source {
 export async function fetchInPersonMajors(): Promise<string[]> {
   const [pool, keys] = await Promise.all([fetchStandardLists(), fetchTournamentsList()]);
   return inPersonMajors(pool?.majors, keys, Date.now());
-}
-
-/**
- * The online scope's majors: the pipeline's pool plus any major in its span
- * published since it was built, or the last month's majors without a pool.
- * @param pool - The pool, newest first
- * @param keys - Every published event folder key
- * @param now - Clock, in ms
- */
-export function inPersonMajors(pool: readonly string[] | undefined, keys: readonly string[], now: number): string[] {
-  const last = pool?.at(-1);
-  if (!pool || !last) {
-    return recentMajors(keys, now);
-  }
-  const oldest = weekendOf(last.slice(0, 10));
-  const inSpan = (key: string) => weekendOf(key.slice(0, 10)) >= oldest && !pool.includes(key);
-  // A repeated key would load an event twice and double its weight in the picks.
-  return [...new Set([...recentMajors(keys, now, Infinity).filter(inSpan), ...pool])].sort().reverse();
 }
 
 /** An archetype's lists, and what the online scope couldn't load of them. */
@@ -90,6 +59,14 @@ async function readMajors(): Promise<{ majors: string[]; indexes: ListIndexPaylo
   const indexes = await Promise.all((majors ?? []).map(readIndex));
   return majors && indexes.every(isIndex) ? { majors, indexes } : null;
 }
+
+/** The online lists and the majors', from the archetype's own cut of them when the release has one. */
+async function readPooled(slug: string) {
+  const cut = await fetchDeckLists(slug);
+  return cut
+    ? ([cut.online, { majors: cut.majors.map(([key]) => key), indexes: cut.live }] as const)
+    : Promise.all([readIndex(ONLINE), readMajors()]);
+}
 const isIndex = (payload: ListIndexPayload | null | undefined): payload is ListIndexPayload => Boolean(payload);
 
 function countLists({ archetypes, decks }: ListIndexPayload): Map<string, number> {
@@ -110,9 +87,8 @@ function countLists({ archetypes, decks }: ListIndexPayload): Map<string, number
 export async function fetchArchetypeLists(tournament: string, names: readonly string[]): Promise<ArchetypeLists> {
   const wanted = new Set(names.map(normalizeArchetypeKey));
   const pooled = tournament === ONLINE;
-  const [own, beside, db] = await Promise.all([
-    readIndex(tournament),
-    pooled ? readMajors() : null,
+  const [[own, beside], db] = await Promise.all([
+    pooled ? readPooled(names[0]) : Promise.all([readIndex(tournament), null]),
     getSynonymDatabase().catch(() => null)
   ]);
   const majors = beside?.majors ?? [];
@@ -133,5 +109,5 @@ export async function fetchArchetypeLists(tournament: string, names: readonly st
   });
   // The online scope always publishes its lists, so one without them is missing too.
   const missing: Venue[] = pooled ? [...(own ? [] : ['online' as const]), ...(beside ? [] : ['live' as const])] : [];
-  return { lists, majors, missing, listed: pooled && own ? countLists(own) : null };
+  return { lists, majors, missing, listed: pooled && own && !('ids' in own) ? countLists(own) : null };
 }

@@ -4,6 +4,22 @@ import { deleteR2Keys, listR2Keys } from './r2Inventory.mjs';
 
 const PREFIX = 'pokemon-sprites/gen9/';
 
+/** The PNG chunks that draw the picture. The source's others, a color profile and Photoshop notes, are 4 KB of 5. */
+const DRAWN = new Set(['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND']);
+
+/** The PNG with only the chunks that draw it; every pixel is unchanged. */
+export function trimPng(png: Buffer): Buffer {
+  const kept = [png.subarray(0, 8)];
+  for (let at = 8; at < png.length;) {
+    const end = at + 12 + png.readUInt32BE(at);
+    if (DRAWN.has(png.toString('latin1', at + 4, at + 8))) {
+      kept.push(png.subarray(at, end));
+    }
+    at = end;
+  }
+  return Buffer.concat(kept);
+}
+
 interface MirrorOptions {
   bucket: string;
   slugs: readonly string[];
@@ -31,7 +47,7 @@ export async function mirrorSprites(client: S3Client, options: MirrorOptions) {
     if (!response.ok) {
       throw new Error(`Sprite source failed for ${slug}: HTTP ${response.status}`);
     }
-    const body = Buffer.from(await response.arrayBuffer());
+    const body = trimPng(Buffer.from(await response.arrayBuffer()));
     await withR2Retry(() =>
       client.send(
         new PutObjectCommand({

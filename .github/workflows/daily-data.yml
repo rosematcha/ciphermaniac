@@ -74,6 +74,13 @@ jobs:
         run: npx tsx .github/scripts/require-verified-code.ts
       - name: Online reports, trends, prices and pack EV
         run: npx tsx .github/scripts/run-data-pipeline.ts daily
+      # The report's rebuild cleared the last ones. Without them pages read the full files, so a
+      # failure doesn't hold back the day's data.
+      - name: Build deck files
+        id: deck_files
+        continue-on-error: true
+        timeout-minutes: 5
+        run: npx tsx .github/scripts/run-deck-files.ts
       # Before publishing, so the archive and histories quote the reports they ship with.
       - name: Build card archive
         id: archive
@@ -89,6 +96,11 @@ jobs:
           name: release-plan
           path: release-plan.json
           if-no-files-found: ignore
+      - name: Fail on missing deck files
+        if: steps.deck_files.outcome == 'failure'
+        run: |
+          echo "::error::Build deck files failed; online deck pages load the full files."
+          exit 1
       - name: Fail on stale optional files
         if: steps.archive.outcome == 'failure' || env.EXTRAS_STALE == 'true'
         run: |

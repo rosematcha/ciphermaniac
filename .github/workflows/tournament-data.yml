@@ -161,6 +161,13 @@ jobs:
         if: env.DRY_RUN != 'true'
         continue-on-error: true
         run: npx tsx .github/scripts/run-standard-lists.ts
+      # The page reads the original files whenever these count other majors than its release.
+      - name: Build deck files
+        id: deck_files
+        if: env.DRY_RUN != 'true' && steps.standard_lists.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: npx tsx .github/scripts/run-deck-files.ts
       - name: Build card archive
         id: archive
         timeout-minutes: 5
@@ -181,6 +188,11 @@ jobs:
         if: steps.standard_lists.outcome == 'failure'
         run: |
           echo "::error::Build standard lists failed; reports/standard-lists.json is stale."
+          exit 1
+      - name: Fail on stale deck files
+        if: steps.deck_files.outcome == 'failure'
+        run: |
+          echo "::error::Build deck files failed; online deck pages may load the full files."
           exit 1
       - name: Fail on stale optional files
         if: steps.archive.outcome == 'failure' || env.EXTRAS_STALE == 'true'

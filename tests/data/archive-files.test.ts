@@ -190,7 +190,7 @@ test(
       await writeFile(env, '');
       process.env.GITHUB_ENV = env;
       await main();
-      const { trends } = JSON.parse(await readFile('roots.json', 'utf8'));
+      const { trends, online } = JSON.parse(await readFile('roots.json', 'utf8'));
       const live = JSON.parse(stored.get('releases/v1/manifests/live.json')!);
       live.roots.trends = trends;
       stored.set('releases/v1/manifests/live.json', JSON.stringify(live));
@@ -202,6 +202,9 @@ test(
       const extras = names.filter(name => /^archive|^history\//.test(name));
       return {
         root,
+        online: [...stored.keys()]
+          .filter(key => key.startsWith(`${online.slice(1)}/`))
+          .map(key => key.split('/').at(-1)),
         files: Object.fromEntries(extras.map(name => [name, read(name)])),
         red: (await readFile(env, 'utf8')).includes('EXTRAS_STALE=true')
       };
@@ -252,6 +255,19 @@ test(
     faults.set('/history/PAF.json$', refused);
     const unwritten = await publish();
     assert.deepEqual([unwritten.files, unwritten.red], [{}, true], 'none can be written');
+
+    // Nor do the small files the online report has per deck.
+    faults.clear();
+    const { online } = await publish();
+    for (const file of ['matchups', 'lists']) {
+      stored.set(`${ONLINE_ROOT}/archetypes/Raichu/${file}.json`, '{}');
+    }
+    faults.set('^CopyObjectCommand .*/archetypes/Raichu/lists.json$', refused);
+    const plain = await publish();
+    assert.deepEqual([plain.online.sort(), plain.red], [online.sort(), true], 'all but the deck files');
+    faults.clear();
+    const full = await publish();
+    assert.deepEqual([full.online.length, full.red], [online.length + 2, false]);
   }
 );
 

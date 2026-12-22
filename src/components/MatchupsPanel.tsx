@@ -43,6 +43,7 @@ import { type DifferenceRange, matchPointWilson } from '../lib/confidence';
 import type { ArchetypeIndexEntry } from '../types';
 import type { Venue } from '../pages/archetypePage/listsModel';
 import type { MajorMatchups } from '../pages/archetypePage/majorMatchups';
+import type { MatchupTotals } from '../pages/archetypePage/deckFiles';
 import { SortTh } from '@ciphermaniac/design/components/SortTh';
 import { EmptyState } from './EmptyState';
 import { VenueMissing } from './VenueMissing';
@@ -64,8 +65,10 @@ interface MatchupsPanelProps {
   venue: Venue | 'all';
   /** The online scope's lists per archetype key, which count the decks its index leaves out; null until they land. */
   listed: ReadonlyMap<string, number> | null;
+  /** Loads the archetype's records already summed; null where there are none and its rounds must be counted. */
+  loadTotals: (tournament: string, slug: string) => Promise<MatchupTotals | null>;
   /** Loads the archetype's rounds at every in-person major. */
-  loadMajors: (slug: string) => Promise<MajorMatchups[]>;
+  loadMajors: (slug: string, totals: MatchupTotals | null) => Promise<MajorMatchups[]>;
   /** Venues whose lists didn't load, which a filter can't count. */
   missingLists: readonly Venue[];
   onVenue: (venue: Venue) => void;
@@ -96,12 +99,20 @@ interface Tallies {
 
 /**
  * The panel's fetched data, read without suspending (see lib/resource.ts). The
- * archetype's rounds come first; scopes without them (events built before the
+ * archetype's summed record comes first, and its rounds only once a filter
+ * must recount them or there is no sum. Scopes without them (events built before the
  * file, snapshots) read the precomputed matchup tables instead.
  */
 function useMatchupsData(props: MatchupsPanelProps) {
-  const [rounds, { refetch: refetchRounds }] = createResource(
+  const [totals] = createResource(
     () => ({ t: props.tournament, slug: props.slug }),
+    ({ t, slug }) => props.loadTotals(t, slug).catch(() => null)
+  );
+  const recount = createMemo(
+    () => resolved(totals) === null || (!totals.loading && (props.waiting || Boolean(props.lists)))
+  );
+  const [rounds, { refetch: refetchRounds }] = createResource(
+    () => recount() && { t: props.tournament, slug: props.slug },
     ({ t, slug }) => fetchArchetypeRounds(t, slug).catch(() => null)
   );
   const fallback = () =>
@@ -112,21 +123,25 @@ function useMatchupsData(props: MatchupsPanelProps) {
   // Kept once wanted, so a trip through Online doesn't load the majors again.
   const wantMajors = createMemo<boolean>(wanted => wanted || props.venue !== 'online', false);
   const [majors, { refetch: refetchMajors }] = createResource(
-    () => wantMajors() && props.slug,
-    slug => props.loadMajors(slug)
+    () => recount() && wantMajors() && { slug: props.slug, sums: resolved(totals) ?? null },
+    ({ slug, sums }) => props.loadMajors(slug, sums)
   );
   /** The venue on screen: a deck nobody played at the majors has only its online rounds. */
-  const venue = createMemo(() =>
-    props.venue === 'all' && resolved(majors)?.every(m => !m.rounds) ? 'online' : props.venue
-  );
+  const onlineOnly = () =>
+    resolved(totals)?.majors.every(([, , folder]) => !folder) ?? resolved(majors)?.every(m => !m.rounds);
+  const venue = createMemo(() => (props.venue === 'all' && onlineOnly() ? 'online' : props.venue));
   const ownLoading = () => rounds.loading || profiles.loading || online.loading;
+  const counting = () => (venue() !== 'live' && ownLoading()) || (venue() !== 'online' && majors.loading);
   return {
+    totals: () => resolved(totals) ?? null,
+    /** The rounds a filter recounts are on their way; the summed record stays up until they land. */
+    counting: () => Boolean(resolved(totals)) && counting(),
     venue,
     rounds: () => resolved(rounds) ?? null,
     majors: () => resolved(majors) ?? null,
     profiles: () => resolved(profiles) ?? null,
     online: () => resolved(online) ?? null,
-    loading: () => (venue() !== 'live' && ownLoading()) || (venue() !== 'online' && majors.loading),
+    loading: () => totals.loading || (!resolved(totals) && counting()),
     indexEntries: (): ArchetypeIndexEntry[] => props.indexEntries ?? latestValue(indexFallback) ?? [],
     retry: () => {
       if (!resolved(rounds)) {
@@ -195,30 +210,35 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
 
   const sources = createMemo(() => countedRounds(data, props.tournament));
   const allTallies = createMemo(() => {
-    const counted = sources();
-    return counted ? tallySources(counted, null) : null;
+    const totals = data.totals();
+    const counted = totals ? null : sources();
+    return totals?.tallies(data.venue()) ?? (counted && tallySources(counted, null));
   });
   const tallies = createMemo<Tallies | null>(() => {
-    const counted = sources();
     const all = allTallies();
-    if (!counted || !all) {
-      return null;
-    }
     const { lists } = props;
-    return { all, kept: lists ? tallySources(counted, lists) : all, filtered: Boolean(lists) };
+    if (!all || !lists || data.counting()) {
+      return all && { all, kept: all, filtered: false };
+    }
+    const counted = sources();
+    return counted && { all, kept: tallySources(counted, lists), filtered: true };
   });
   /** Shares over every deck the venue counts; null when the scope's own index already has them. */
   const shares = createMemo(() =>
     data.venue() === 'online'
       ? null
-      : pooledShares([
+      : (data.totals()?.shares(data.venue()) ??
+        pooledShares([
           ...(data.venue() === 'all' ? [{ index: data.indexEntries(), listed: props.listed }] : []),
           ...(data.majors() ?? [])
-        ])
+        ]))
   );
   /** The shares that place rows: ones landing late move nothing until the reader sorts, filters or opens the rest. */
   const placing = createMemo(on([tallies, indexByKey, sort, showThin], () => shares()));
-  const missing = createMemo(() => missingVenues(data, props.lists ? props.missingLists : []));
+  const missing = createMemo(() => {
+    const summed = data.totals() && (!props.lists || data.counting());
+    return summed ? [] : missingVenues(data, props.lists ? props.missingLists : []);
+  });
   const retry = () => {
     data.retry();
     if (props.missingLists.length > 0) {
@@ -228,7 +248,7 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
 
   const rows = createMemo<FieldRow[]>(() => {
     const t = tallies();
-    const split = Boolean(props.lists);
+    const split = Boolean(t?.filtered);
     const pooled = placing();
     const cores = t
       ? rowsFromRounds(t.kept, props.label, split)
@@ -252,7 +272,7 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
     return base.map(row => ({
       ...row,
       shown: shown.has(row.opponentLabel),
-      evenMirror: row.isMirror && !(split && t),
+      evenMirror: row.isMirror && !split,
       change: changed(row) ? changeOf(row, t) : null
     }));
   });
@@ -278,12 +298,13 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
     )
   );
   const onSort = (key: SortKey) => setSort(prev => ({ key, descending: prev.key === key ? !prev.descending : true }));
+  const waiting = () => props.waiting || data.counting();
   const hasData = () => Boolean(tallies() || data.profiles() || data.online());
   // Only rounds can be recounted; the precomputed tables would show every list as if filtered.
   const unfilterable = () => Boolean(props.lists) && !tallies();
 
   return (
-    <div class='matchups' classList={{ 'is-waiting': props.waiting }} aria-busy={props.waiting}>
+    <div class='matchups' classList={{ 'is-waiting': waiting() }} aria-busy={waiting()}>
       <Show when={!data.loading()} fallback={<Skeleton height='320px' />}>
         <Show
           when={hasData() && !unfilterable() && missing().length === 0}
