@@ -1,31 +1,33 @@
 /**
  * The global search box's index and ranking, as pure functions.
  *
- * Entries from every searchable surface (archetypes, cards, players,
+ * Entries from every searchable surface (archetypes, cards, pages, players,
  * tournaments) are flattened into one list with pre-folded match keys, then
  * ranked in tiers: exact key, label prefix, label word-start, substring. When
  * none of those match, a typo pass allows an edit or two per long word. No
  * Solid, no DOM, no fetching. The box is on every page, so it loads this module
- * only when it is first opened.
+ * after the page has.
  * @module lib/globalSearch
  */
 
 import type { ArchivePayload } from '../../shared/data/archive';
 import { getCanonicalCardFromData, itemUid, type SynonymDatabase } from '../../shared/data/cardIdentity';
 import type { PlayerIndexSlimEntry } from '../../shared/playerTypes';
-import { tournamentDate } from '../../shared/data/tournamentKeys';
+import { ONLINE_META_NAME, tournamentDate } from '../../shared/data/tournamentKeys';
+import { formatScopeKey, type FormatsIndexEntry } from '../../shared/formats/registry';
 import { prefixWithinEdits } from '../utils/editDistance';
 import { foldSearch } from '../utils/searchFold';
 import { formatPercent, nameFromTournamentKey, shortDate } from './format';
 import { reportName } from './reportName';
 import { scopeHref } from './scopeUrl';
+import { SITE_PAGES } from './sitePages';
 import { dateFormatter } from '../../shared/data/dateFormat';
 import type { ArchetypeIndexEntry, CardItem } from '../types';
 
-export type SearchKind = 'archetype' | 'card' | 'player' | 'tournament';
+export type SearchKind = 'archetype' | 'card' | 'page' | 'player' | 'tournament';
 
 /** Kind order within a tier. */
-const KIND_PRIORITY: Record<SearchKind, number> = { archetype: 0, card: 1, player: 2, tournament: 3 };
+const KIND_PRIORITY: Record<SearchKind, number> = { archetype: 0, card: 1, page: 2, player: 3, tournament: 4 };
 
 interface BaseEntry {
   label: string;
@@ -35,7 +37,7 @@ interface BaseEntry {
   keys: string[];
   /** Folded label, for the prefix tier. */
   labelFold: string;
-  /** Folded label words, for the word-start tier. */
+  /** Folded label words, for the word-start tier; a page's other names join them. */
   labelWords: string[];
   /** Folded label with spaces and punctuation removed, so "pokepad" finds "Poké Pad". */
   compact: string;
@@ -47,7 +49,7 @@ export type SearchEntry = BaseEntry &
   (
     | { kind: 'archetype'; icons: string[] }
     | { kind: 'card'; set: string; number: string }
-    | { kind: 'player' }
+    | { kind: 'page' | 'player' }
     | { kind: 'tournament'; tournament: string; date: string }
   );
 
@@ -57,12 +59,16 @@ export interface SearchArchive {
   synonyms: SynonymDatabase;
 }
 
+type FormatRow = Pick<FormatsIndexEntry, 'id' | 'label'>;
+
 export interface SearchSources {
   cards?: readonly CardItem[] | null;
   archetypes?: readonly ArchetypeIndexEntry[] | null;
   players?: readonly PlayerIndexSlimEntry[] | null;
   /** Tournament keys, most recent first. */
   tournaments?: readonly string[] | null;
+  /** The published formats; Standard joins them. */
+  formats?: readonly FormatRow[] | null;
   /** Past cards and archetypes; the ones missing from `cards` and `archetypes` join the results. */
   archive?: SearchArchive | null;
 }
@@ -189,6 +195,27 @@ function tournamentEntries(keys: readonly string[]): SearchEntry[] {
   });
 }
 
+/** Each format opens home in its scope. Events that match as well come first, so "worlds" is the latest Worlds. */
+function formatEntries(formats: readonly FormatRow[]): SearchEntry[] {
+  const entry = (label: string, id: string, tournament: string): SearchEntry => ({
+    ...base({ label, sublabel: '', href: scopeHref(tournament), extraKeys: [id], weight: -1000 }),
+    kind: 'tournament',
+    tournament,
+    date: 'Format'
+  });
+  return [
+    // The online meta is the site's current Standard, though its own name never says so.
+    entry('Standard', 'standard', ONLINE_META_NAME),
+    ...formats.map(({ id, label }) => entry(label, id, formatScopeKey(id)))
+  ];
+}
+
+/** The site's own pages and tools, listed in the code rather than loaded. */
+export const PAGE_ENTRIES: readonly SearchEntry[] = SITE_PAGES.map(({ href, name, words = '' }, i) => {
+  const entry = base({ label: name, sublabel: '', href, extraKeys: [], weight: -i });
+  return { ...entry, labelWords: [...entry.labelWords, ...splitWords(words)], kind: 'page' };
+});
+
 /** Ranks a past entry below every current one in its tier: current weights are never negative. */
 const PAST_WEIGHT = -1000;
 
@@ -241,6 +268,7 @@ export function buildSearchIndex(sources: SearchSources): SearchEntry[] {
   return entries.concat(
     sources.archive ? pastEntries(sources.archive, sources) : [],
     playerEntries(sources.players ?? []),
+    sources.formats ? formatEntries(sources.formats) : [],
     tournamentEntries(sources.tournaments ?? [])
   );
 }
@@ -255,7 +283,8 @@ function wordTier(entry: SearchEntry, word: string): SearchTier | null {
   if (entry.labelWords.some(w => w.startsWith(word))) {
     return 3;
   }
-  return entry.keys.some(k => k.includes(word)) ? 4 : null;
+  // The few pages match whole words or their starts, so "ca" can't list Event Locator.
+  return entry.kind !== 'page' && entry.keys.some(k => k.includes(word)) ? 4 : null;
 }
 
 /** Edits a query word may carry: none under five letters, one up to eight, two from nine. */
@@ -355,7 +384,7 @@ function collectHits(
   matchWord: WordMatcher,
   perKind: number
 ): SearchHit[] {
-  const buckets: SearchHit[][] = [[], [], [], []];
+  const buckets: SearchHit[][] = [[], [], [], [], []];
   for (const entry of index) {
     const tier = entryTier(entry, query.phrase, query.words, matchWord);
     if (tier !== null) {

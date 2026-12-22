@@ -6,6 +6,7 @@ import { CardImage } from './CardImage';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import {
   fetchArchetypes,
+  fetchFormatsList,
   fetchMaster,
   fetchPlayerIndexSlim,
   fetchTournamentsList,
@@ -24,12 +25,13 @@ import { getSynonymDatabase } from '../utils/cardSynonyms';
 const KIND_LABEL: Record<SearchKind, string> = {
   archetype: 'Archetypes',
   card: 'Cards',
+  page: 'Pages',
   player: 'Players',
   tournament: 'Tournaments'
 };
 
-/** The prefetch key (see `prefetchRoute`) for each kind's destination. */
-const KIND_ROUTE: Record<SearchKind, string> = {
+/** The prefetch key (see `prefetchRoute`) for each kind's destination; a page's is its own address. */
+const KIND_ROUTE: Record<Exclude<SearchKind, 'page'>, string> = {
   archetype: '/archetypes/:slug',
   card: '/cards/:set/:number',
   player: '/players/:id',
@@ -49,6 +51,21 @@ const loader = createSearchLoader({
     return payload && { payload, synonyms };
   }
 });
+
+/**
+ * The index and ranking, or null when they didn't load. A second argument, not a catch: Vite keeps
+ * `.then` inside its preload wrapper, so a failure never reaches preload recovery, which would reload
+ * the page and lose a visitor's unfinished work. Chrome and Safari remember a failed import until a
+ * reload, so the box asks for one rather than retrying.
+ */
+const loadEngine = () =>
+  import('../lib/globalSearch').then(
+    module => module,
+    () => null
+  );
+// Fetched as soon as the page is in, so the first search on a slow phone doesn't wait for it, and a
+// tab left open across a deploy, which removes the old chunk, can still search.
+addEventListener('load', () => void loadEngine());
 
 const NO_RESULTS: SearchResults = { groups: [], hits: [] };
 
@@ -84,14 +101,19 @@ function createSearchState(onChosen: () => void) {
   const [players] = createResource(global, () => loader.players());
   const [tournaments] = createResource(global, () => loader.tournaments());
   const [archive] = createResource(global, () => loader.archive());
-  const [engine] = createResource(global, () => import('../lib/globalSearch'));
-  const sources = [cards, archetypes, players, tournaments, archive, engine];
+  const [formats] = createResource(global, fetchFormatsList);
+  const [engine] = createResource(global, loadEngine);
+  const sources = [cards, archetypes, players, tournaments, archive, formats, engine];
+  const failed = () => latestValue(engine) === null;
   const entriesOf = (from: SearchSources) => latestValue(engine)?.buildSearchIndex(from) ?? [];
   const search = (text: string) => latestValue(engine)?.searchTiered(index(), text) ?? NO_RESULTS;
 
   // Keep the large player index intact when the tournament changes.
   const people = createMemo(() => entriesOf({ players: latestValue(players) }));
-  const events = createMemo(() => entriesOf({ tournaments: latestValue(tournaments) }));
+  const events = createMemo(() => [
+    ...(latestValue(engine)?.PAGE_ENTRIES ?? []),
+    ...entriesOf({ tournaments: latestValue(tournaments), formats: latestValue(formats) })
+  ]);
   const scopedEntries = createMemo(() =>
     entriesOf({
       cards: latestValue(cards),
@@ -104,6 +126,7 @@ function createSearchState(onChosen: () => void) {
   const results = createMemo(() => search(settled()));
   const loading = () => sources.some(r => r.loading);
   const hasQuery = () => query().trim().length > 0;
+  const ranked = () => settled() === query();
 
   // A new query starts at the top; a late index load only clamps the row.
   createEffect(on(settled, () => setActive(0), { defer: true }));
@@ -142,8 +165,7 @@ function createSearchState(onChosen: () => void) {
     ArrowUp: () => move(-1),
     Enter: () => {
       // Typed faster than the debounce: rank what is in the box right now.
-      const current = settled() === query();
-      const hit = current ? results().hits[active()] : search(query()).hits[0];
+      const hit = ranked() ? results().hits[active()] : search(query()).hits[0];
       if (hit) {
         choose(hit.entry);
       }
@@ -176,7 +198,9 @@ function createSearchState(onChosen: () => void) {
     setActive,
     results,
     loading,
+    failed,
     hasQuery,
+    ranked,
     choose,
     onKeyDown,
     activate: () => {
@@ -226,8 +250,9 @@ function ResultRow(props: { state: SearchState; hit: SearchHit; id: string; inde
         props.state.choose(props.hit.entry);
       }}
       onMouseEnter={() => {
+        const { kind, href } = props.hit.entry;
         props.state.setActive(props.index);
-        prefetchRoute(KIND_ROUTE[props.hit.entry.kind]);
+        prefetchRoute(kind === 'page' ? href : KIND_ROUTE[kind]);
       }}
     >
       <Leading entry={props.hit.entry} />
@@ -235,6 +260,18 @@ function ResultRow(props: { state: SearchState; hit: SearchHit; id: string; inde
       <span class='gsearch-sub'>{props.hit.entry.sublabel}</span>
     </div>
   );
+}
+
+/** What the results come to, or why there are none. */
+function outcome(state: SearchState): string {
+  const count = state.results().hits.length;
+  if (count > 0) {
+    return count === 1 ? '1 result' : `${count} results`;
+  }
+  if (state.loading()) {
+    return 'Loading';
+  }
+  return state.failed() ? "Search didn't load. Reload the page." : 'No matches';
 }
 
 function ResultList(props: { state: SearchState; prefix: string }) {
@@ -268,7 +305,9 @@ function ResultList(props: { state: SearchState; prefix: string }) {
         </div>
       </Show>
       <Show when={empty()}>
-        <div class='gsearch-empty'>No matches</div>
+        <div class='gsearch-empty' aria-hidden='true'>
+          {outcome(props.state)}
+        </div>
       </Show>
     </div>
   );
@@ -284,6 +323,14 @@ function SearchField(props: {
   const activeId = () =>
     expanded() && props.state.results().hits.length > 0 ? `${props.prefix}-opt-${props.state.active()}` : undefined;
 
+  // Waits for the ranking to catch up with the box, or each search would start with "No matches".
+  const status = createMemo((last: string) => {
+    if (!expanded()) {
+      return '';
+    }
+    return props.state.ranked() ? outcome(props.state) : last;
+  }, '');
+
   return (
     <div class='gsearch-field' classList={{ 'gsearch-field-sheet': props.inSheet }}>
       <input
@@ -292,7 +339,7 @@ function SearchField(props: {
         type='search'
         role='combobox'
         placeholder='Search'
-        aria-label='Search cards, archetypes, players, and tournaments'
+        aria-label='Search cards, archetypes, pages, players, and tournaments'
         aria-autocomplete='list'
         aria-expanded={expanded() ? 'true' : 'false'}
         aria-controls={`${props.prefix}-list`}
@@ -315,6 +362,10 @@ function SearchField(props: {
           }
         }}
       />
+      {/* Always in the page, and outside the list, so screen readers hear each change. */}
+      <p class='sr-only' role='status'>
+        {status()}
+      </p>
       <Show when={expanded()}>
         <div class={props.inSheet ? 'gsearch-results-sheet' : 'gsearch-pop'}>
           <ResultList state={props.state} prefix={props.prefix} />

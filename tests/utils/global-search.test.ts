@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buildSearchIndex,
+  PAGE_ENTRIES,
   type SearchEntry,
   type SearchHit,
   type SearchKind,
@@ -133,7 +134,7 @@ test('caps apply per kind and in total', () => {
 });
 
 function compareReference(a: SearchHit, b: SearchHit): number {
-  const kinds = ['archetype', 'card', 'player', 'tournament'];
+  const kinds = ['archetype', 'card', 'page', 'player', 'tournament'];
   return (
     a.tier - b.tier ||
     kinds.indexOf(a.entry.kind) - kinds.indexOf(b.entry.kind) ||
@@ -413,4 +414,32 @@ test('spacing and punctuation can be left out', () => {
   assert.deepEqual(found('bosss orders'), ["Boss's Orders"]);
   assert.deepEqual(found('bosses orders'), ["Boss's Orders"]);
   assert.deepEqual(labels('pokegear3'), ['Pokégear 3.0']);
+});
+
+/** The pages and formats a query finds, as [kind, label, href]. */
+function found(query: string): string[][] {
+  const everything = [...index, ...PAGE_ENTRIES, ...buildSearchIndex({ formats: [{ id: 'rspk', label: 'RS-PK' }] })];
+  return searchTiered(everything, query).hits.map(({ entry }) => [entry.kind, entry.label, entry.href]);
+}
+
+test('pages are found by name and by the other words people use for them', () => {
+  assert.deepEqual(found('tier list')[0], ['page', 'Tier List Maker', '/tools/tier-list']);
+  assert.deepEqual(found('trends')[0], ['page', 'Trends', '/trends']);
+  assert.deepEqual(found('prize money'), [['page', 'Earnings', '/tools/earnings']]);
+  assert.deepEqual(found('tierlist')[0], ['page', 'Tier List Maker', '/tools/tier-list']);
+  assert.deepEqual(found('deck list')[0], ['page', 'Archetypes', '/archetypes']);
+  assert.deepEqual(found('social graphics'), []);
+});
+
+test('pages match from the start of a word only', () => {
+  assert.ok(found('loca').some(([, label]) => label === 'Event Locator'));
+  assert.ok(!found('ca').some(([, label]) => label === 'Event Locator'), 'not through "locals" or "Locator"');
+  assert.ok(!found('oney').some(([, label]) => label === 'Earnings'), 'not through "money"');
+});
+
+test('formats open home in their scope, and Standard opens the online meta', () => {
+  assert.deepEqual(found('rs-pk'), [['tournament', 'RS-PK', '/?scope=rspk']]);
+  assert.deepEqual(found('rspk'), [['tournament', 'RS-PK', '/?scope=rspk']]);
+  assert.deepEqual(found('standard'), [['tournament', 'Standard', '/']]);
+  assert.deepEqual(buildSearchIndex({ formats: null }), []);
 });

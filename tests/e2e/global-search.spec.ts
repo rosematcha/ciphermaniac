@@ -69,6 +69,84 @@ test('a rotated card is found through the archive and opens its page', async ({ 
   await expect(page).toHaveURL(/\/cards\/SVI\/086(\?|$)/);
 });
 
+test('a tool is found by another word for it, and Enter opens it', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+  await gotoHome(page);
+  const box = page.getByRole('combobox', { name: /Search cards/ });
+  await box.click();
+  await box.fill('prize money');
+  await expect(page.getByRole('group', { name: 'Pages' }).getByRole('option')).toHaveText(['Earnings']);
+  await box.press('Enter');
+  await expect(page).toHaveURL(/\/tools\/earnings$/);
+});
+
+test("search's code failing to load keeps a tool's unfinished work, and search says so", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+  let blocked = true;
+  let fail = () => {};
+  const edited = new Promise<void>(resolve => {
+    fail = resolve;
+  });
+  await page.route('**/assets/*.js', async route => {
+    const response = await route.fetch();
+    // Chunks are named by hash alone, so the ranking's is known by a string only it holds.
+    if (blocked && (await response.text()).includes('last major ')) {
+      await edited;
+      return route.abort();
+    }
+    return route.fulfill({ response });
+  });
+  let loads = 0;
+  page.on('load', () => loads++);
+  await page.goto('/tools/tier-list', { waitUntil: 'load' });
+  const field = page.locator('main [contenteditable]').first();
+  await field.fill('My list');
+  const status = page.locator('.gsearch').getByRole('status');
+  const box = page.getByRole('combobox', { name: /Search cards/ });
+  await box.click();
+  await box.fill('Dragapult');
+  await expect(status).toHaveText('Loading');
+  fail();
+  await expect(status).toHaveText("Search didn't load. Reload the page.");
+  await expect(page.locator('.gsearch-empty')).toHaveText("Search didn't load. Reload the page.");
+  await expect(field).toHaveText('My list');
+  expect(loads, 'a failed search must not reload the page').toBe(1);
+
+  blocked = false;
+  await page.reload();
+  await box.click();
+  await box.fill('Dragapult');
+  await expect(status).toHaveText(/^\d+ results?$/);
+});
+
+test('search tells screen readers the outcome, and never "No matches" while it is still ranking', async ({
+  page
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+  await gotoHome(page);
+  const box = page.getByRole('combobox', { name: /Search cards/ });
+  const status = page.locator('.gsearch').getByRole('status');
+  await box.click();
+  await box.fill('Dragapult');
+  await expect(status).toHaveText(/^\d+ results?$/);
+  await box.fill('');
+  await expect(status).toHaveText('');
+  const said = await status.evaluateHandle(region => {
+    const texts: string[] = [];
+    new MutationObserver(() => texts.push(region.textContent ?? '')).observe(region, {
+      subtree: true,
+      childList: true,
+      characterData: true
+    });
+    return texts;
+  });
+  await box.fill('Dragapult');
+  await expect(status).toHaveText(/^\d+ results?$/);
+  expect(await said.jsonValue()).not.toContain('No matches');
+  await box.fill('zzzzqq');
+  await expect(status).toHaveText('No matches');
+});
+
 test('Escape clears and closes the results', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', 'desktop field only');
   await gotoHome(page);
