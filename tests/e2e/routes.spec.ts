@@ -70,6 +70,45 @@ test('a recent major on home opens that event', async ({ page }) => {
   await expect(page.locator('.home-event-title')).toContainText('New Orleans');
 });
 
+test("a major's winner and Top 8 link to their profiles", async ({ page }) => {
+  const player = (placement: number, name: string, playerRef: number | null, deckName: string) => ({
+    tpId: placement,
+    placement,
+    name,
+    playerRef,
+    deckName
+  });
+  await page.route('**/players.json', route =>
+    route.fulfill({
+      json: [
+        player(1, 'Ash Ketchum', 1272, 'Dragapult'),
+        player(2, 'Gary Oak', 999, 'Gardevoir'),
+        player(3, 'Misty Waterflower', null, 'Slowking')
+      ]
+    })
+  );
+  // Two cards fan out in layers, which must not cover the deck's link.
+  await page.route('**/archetypes/index.json', async route => {
+    const response = await route.fetch();
+    const [first, ...others] = await response.json();
+    await route.fulfill({ json: [{ ...first, thumbnails: ['PRE/073', 'PRE/073'] }, ...others] });
+  });
+  await gotoClean(page, '/?scope=2026-06-12-international-championship-new-orleans');
+  const band = page.locator('.home-band');
+  await expect(band.getByRole('link', { name: 'Gary Oak' })).toHaveAttribute('href', '/players/999');
+  // No published id, so no link to a profile that isn't there.
+  await expect(band.getByText('Misty Waterflower')).toBeVisible();
+  await expect(band.getByRole('link', { name: 'Misty Waterflower' })).toHaveCount(0);
+
+  // The champion's block opens the deck, art included, except on the name. Forced: the link lies over the art.
+  await expect(band.locator('.home-champ-art img')).toHaveCount(2);
+  await band.locator('.home-champ-art').click({ force: true });
+  await expect(page).toHaveURL(/\/archetypes\/Dragapult\?/i);
+  await page.goBack();
+  await band.getByRole('link', { name: 'Ash Ketchum' }).click();
+  await expect(page).toHaveURL(/\/players\/1272$/);
+});
+
 test("this week's online share arrows stay off an event's tiles", async ({ page }) => {
   await page.route('**/trends.json', route =>
     route.fulfill({

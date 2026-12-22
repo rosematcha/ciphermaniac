@@ -19,24 +19,19 @@
 .home-story .card-stack-slot {
   box-shadow: none;
 }
+/* The deck's link covers the block, art included; the name has its own, above it. */
 .home-champ {
+  position: relative;
   grid-column: span 2;
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 24px;
   align-items: center;
-  color: var(--fg);
-  text-decoration: none;
-}
-.home-champ:hover {
-  text-decoration: none;
-}
-.home-champ:hover .home-champ-name {
-  text-decoration: underline;
 }
 /* The fan fills the band's height, so the champion lines up with the Top 8;
    smaller slots keep its rotated corners inside the box. */
 .home-champ-art {
+  pointer-events: none;
   align-self: stretch;
   min-height: 200px;
   background: var(--surface-2);
@@ -52,6 +47,10 @@
   align-content: start;
 }
 .home-champ-name {
+  position: relative;
+  z-index: 1;
+  justify-self: start;
+  color: var(--fg);
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -67,8 +66,14 @@
   align-items: center;
   gap: 6px;
   margin-top: 2px;
+  color: var(--fg);
   font-size: 13px;
   font-weight: 600;
+}
+a.home-champ-deck::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 .home-champ-deck .home-country {
   margin-left: 4px;
@@ -100,6 +105,7 @@
   font-variant-numeric: tabular-nums;
 }
 .home-player {
+  color: var(--fg);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -212,7 +218,7 @@ a.home-story:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-/* Phones: the Top 8 keeps every row, tighter and without rules. */
+/* Phones: the Top 8 keeps every row, without rules, each tall enough to tap. */
 @media (max-width: 560px) {
   .home-band {
     padding: 12px;
@@ -229,9 +235,16 @@ a.home-story:hover {
     margin-bottom: 2px;
   }
   .home-cut-row {
-    min-height: 30px;
     border-bottom: 0;
     font-size: 13px;
+  }
+  .home-player,
+  .home-deck {
+    line-height: 44px;
+  }
+  a.home-champ-name {
+    margin-block: -9px;
+    padding-block: 9px;
   }
 }
 

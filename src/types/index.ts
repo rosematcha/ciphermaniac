@@ -31,6 +31,8 @@ export interface CardItem {
 export interface TournamentParticipant {
   tpId: number;
   playerId?: number | string | null;
+  /** The id of their profile page, `/players/:id`. */
+  playerRef?: number | string | null;
   name: string;
   country?: string | null;
   placement?: number | null;

@@ -68,6 +68,8 @@ function buildLookup(
     return { entry: onlineHit ?? eventHit, href };
   };
 }
+const profileHref = ({ playerRef }: TournamentParticipant) =>
+  playerRef ? `/players/${encodeURIComponent(playerRef)}` : undefined;
 const deckIcons = (deck: string, a: ArchetypeIndexEntry | undefined) =>
   resolveArchetypeIcons(a ?? { label: deck }, getArchetypeIconMap());
 const whole = (n: number) => `${Math.round(n)}%`;
@@ -170,27 +172,29 @@ function Band(props: { winner: TournamentParticipant; rest: TournamentParticipan
   const record = () => formatRecord(props.winner);
   return (
     <div class='home-band'>
-      <MaybeLink class='home-champ' href={deckRef().href}>
+      <div class='home-champ'>
         <div class='home-champ-art'>
           <CardStack thumbnails={entry()?.thumbnails ?? []} size='sm' sizes='180px' />
         </div>
         <div class='home-champ-body'>
           <span class='home-label'>Winner</span>
-          <span class='home-champ-name'>{props.winner.name}</span>
+          <MaybeLink class='home-champ-name' href={profileHref(props.winner)}>
+            {props.winner.name}
+          </MaybeLink>
           <Show when={record() !== '—'}>
             <span class='home-champ-record'>{record()}</span>
           </Show>
           <Show when={deck()}>
-            <span class='home-champ-deck'>
+            <MaybeLink class='home-champ-deck' href={deckRef().href}>
               <ArchetypeIcons slugs={deckIcons(deck(), entry())} size={18} />
               {deck()}
               <Show when={props.winner.country}>
                 <span class='home-country'>{props.winner.country}</span>
               </Show>
-            </span>
+            </MaybeLink>
           </Show>
         </div>
-      </MaybeLink>
+      </div>
       <Show when={props.rest.length > 0}>
         <div class='home-cut'>
           <h3 class='home-cut-title'>Top 8</h3>
@@ -210,7 +214,9 @@ function CutRow(props: { player: TournamentParticipant; lookup: Lookup }) {
   return (
     <li class='home-cut-row'>
       <span class='home-place'>{props.player.placement}</span>
-      <span class='home-player'>{props.player.name}</span>
+      <MaybeLink class='home-player' href={profileHref(props.player)}>
+        {props.player.name}
+      </MaybeLink>
       <MaybeLink class='home-deck' href={deckRef().href}>
         <ArchetypeIcons slugs={deckIcons(deck(), entry())} size={18} reserveSlot />
         <span>{deck() || '—'}</span>
