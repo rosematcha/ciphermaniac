@@ -26,6 +26,65 @@ import { R2_ORIGIN as R2_BASE } from '../constants';
  */
 export const FETCH_TTL_MS = 5 * 60 * 1000;
 
+/** How often to check that bytes are still arriving; a request gives up after one check to the next without any. */
+const QUIET_MS = 8_000;
+/** How many checks a request may wait for bytes of its own while others get theirs: about a minute. */
+const MAX_CHECKS = 8;
+/** The pauses before asking again. */
+const RETRY_MS = [1_000, 4_000];
+
+let heard = 0;
+/** The response, calling `arrived` now and for each piece of its body. */
+function listen(response: Response, arrived: () => void): Response {
+  arrived();
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, out) {
+      arrived();
+      out.enqueue(chunk);
+    }
+  });
+  return response.body ? new Response(response.body.pipeThrough(counter), response) : response;
+}
+
+/**
+ * Run a download, again when its connection drops or goes silent, as a phone's does between cell
+ * towers: the browser can wait on a dead connection forever. A slow one is left alone, as is one
+ * waiting its turn, for about a minute. An answer, whatever its status, is never asked for twice.
+ */
+async function persist<T>(
+  download: (signal: AbortSignal, arrived: () => void) => Promise<T>,
+  pauses: readonly number[]
+): Promise<T> {
+  const quiet = new AbortController();
+  let before = heard;
+  let checks = 0;
+  const timer = setInterval(() => {
+    checks += 1;
+    if (heard === before || checks === MAX_CHECKS) {
+      quiet.abort();
+    }
+    before = heard;
+  }, QUIET_MS);
+  try {
+    return await download(quiet.signal, () => {
+      heard += 1;
+      checks = 0;
+    });
+  } catch (error) {
+    const [pause, ...rest] = pauses;
+    // Fetch reports a lost connection as a TypeError.
+    if (pause === undefined || !(quiet.signal.aborted || error instanceof TypeError)) {
+      throw error;
+    }
+    await new Promise(resolve => {
+      setTimeout(resolve, pause);
+    });
+    return await persist(download, rest);
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 export interface DataClientOptions {
   /** Transport. Defaults to the global `fetch`. */
   fetch?: typeof globalThis.fetch;
@@ -35,6 +94,8 @@ export interface DataClientOptions {
   baseUrl?: string;
   /** Resolved-response cache lifetime. Defaults to {@link FETCH_TTL_MS}. */
   ttlMs?: number;
+  /** Pauses before asking again for a file whose connection was lost. Defaults to {@link RETRY_MS}. */
+  retryMs?: readonly number[];
   /**
    * Legacy path → path to actually fetch. Defaults to the embedded release
    * resolver, which is a no-op when no manifest is embedded.
@@ -83,6 +144,7 @@ export function createDataClient(options: DataClientOptions = {}): DataClient {
     now = Date.now,
     baseUrl = R2_BASE,
     ttlMs = FETCH_TTL_MS,
+    retryMs = RETRY_MS,
     resolvePath = resolveDataPath,
     isReleaseBodyPath = isReleasePath,
     recoverFromMissingBody = recoverFromMissingReleaseBody
@@ -139,7 +201,16 @@ export function createDataClient(options: DataClientOptions = {}): DataClient {
       return hit as Promise<T | null>;
     }
     const promise = (async () => {
-      const response = await fetchImpl(url, { mode: 'cors' });
+      const [response, body] = await persist(async (signal, arrived) => {
+        const answer = listen(await fetchImpl(url, { mode: 'cors', signal }), arrived);
+        if (!answer.ok) {
+          // An unread body holds the request open, and with it the page's
+          // network idle.
+          void answer.body?.cancel();
+          return [answer, null] as const;
+        }
+        return [answer, (await answer.json()) as T] as const;
+      }, retryMs);
       // A 404 on an IMMUTABLE release body is corruption, not an optional miss:
       // recover with one controlled reload (adopt a newer release) rather than
       // mixing a legacy generation into this document. recoverFromMissingBody
@@ -152,18 +223,10 @@ export function createDataClient(options: DataClientOptions = {}): DataClient {
       ) {
         return new Promise<T | null>(() => {}); // navigation underway; never resolves
       }
-      if (!response.ok) {
-        // An unread body holds the request open, and with it the page's
-        // network idle.
-        void response.body?.cancel();
-      }
-      if (optional && response.status === 404) {
-        return null;
-      }
-      if (!response.ok) {
+      if (!response.ok && !(optional && response.status === 404)) {
         throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
       }
-      return (await response.json()) as T;
+      return body;
     })();
     remember(url, promise);
     return promise;

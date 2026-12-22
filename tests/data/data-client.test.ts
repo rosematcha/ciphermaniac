@@ -53,6 +53,7 @@ function json(body: unknown, status = 200): Response {
 /** A client with every seam stubbed to an inert default. */
 function client(options: DataClientOptions = {}) {
   return createDataClient({
+    retryMs: [0, 0],
     resolvePath: p => p,
     isReleaseBodyPath: () => false,
     recoverFromMissingBody: () => false,
@@ -259,7 +260,10 @@ test('a 404 on an immutable release body starts recovery and never resolves', as
   });
 
   const pending = c.fetchJson('/reports/master.json');
-  const settled = await Promise.race([pending.then(() => 'settled'), Promise.resolve('pending')]);
+  const later = new Promise(resolve => {
+    setImmediate(() => resolve('pending'));
+  });
+  const settled = await Promise.race([pending.then(() => 'settled'), later]);
   assert.equal(settled, 'pending', 'a navigation is underway; the caller must not see a value or an error');
   assert.equal(recovered, 1);
 });
@@ -324,4 +328,81 @@ test('clearCache forces the next request back to the network', async () => {
   c.clearCache();
   await c.fetchJson('/reports/x.json');
   assert.equal(calls.length, 2);
+});
+
+test('a request whose connection drops is asked again, and an answer never is', async () => {
+  const answers = [() => Promise.reject(new TypeError('Failed to fetch')), () => json({ ok: true })];
+  const dropped = makeFetch({ '/a.json': () => answers.shift()!() });
+  assert.deepEqual(await client({ fetch: dropped.impl }).fetchJson('/a.json'), { ok: true });
+  assert.equal(dropped.calls.length, 2);
+
+  for (const answer of [() => json({}, 500), () => new Response('{"cut')]) {
+    const { impl, calls } = makeFetch({ '/a.json': answer });
+    await assert.rejects(client({ fetch: impl }).fetchJson('/a.json'));
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('a connection that stays down fails, so the page can say so', async () => {
+  const { impl, calls } = makeFetch({ '/a.json': () => Promise.reject(new TypeError('Failed to fetch')) });
+  await assert.rejects(client({ fetch: impl }).fetchJson('/a.json'), TypeError);
+  assert.equal(calls.length, 3);
+});
+
+test('a request that goes silent is given up and asked again; a slow one is left alone', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const settle = () =>
+    new Promise(resolve => {
+      setImmediate(resolve);
+    });
+  let send: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let attempts = 0;
+  const impl = ((_url: string, init: RequestInit) => {
+    attempts += 1;
+    if (attempts > 1) {
+      return Promise.resolve(json({ ok: true }));
+    }
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        send = controller;
+        init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      }
+    });
+    return Promise.resolve(new Response(body));
+  }) as typeof globalThis.fetch;
+  const loaded = client({ fetch: impl }).fetchJson('/a.json');
+  for (let check = 0; check < 20; check += 1) {
+    await settle();
+    send?.enqueue(new TextEncoder().encode(' '));
+    await settle();
+    t.mock.timers.tick(8_000);
+  }
+  await settle();
+  assert.equal(attempts, 1, 'bytes were still arriving');
+  t.mock.timers.tick(8_000);
+  assert.deepEqual(await loaded, { ok: true });
+  assert.equal(attempts, 2);
+});
+
+test('a dead request is asked again even while other downloads keep arriving', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let attempts = 0;
+  const { impl } = makeFetch({ '/other': () => json({}) });
+  const fetch = ((url: string, init: RequestInit) => {
+    attempts += url.includes('/dead') ? 1 : 0;
+    return !url.includes('/dead') || attempts > 1
+      ? impl(url)
+      : new Promise((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        });
+  }) as typeof globalThis.fetch;
+  const data = client({ fetch, retryMs: [0] });
+  const dead = data.fetchJsonOptional('/dead.json');
+  for (let check = 0; check < 8; check += 1) {
+    assert.equal(attempts, 1);
+    await data.fetchJson(`/other/${check}.json`);
+    t.mock.timers.tick(8_000);
+  }
+  assert.equal(await dead, null);
+  assert.equal(attempts, 2);
 });
