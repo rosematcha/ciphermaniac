@@ -1,6 +1,11 @@
 import test from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { promisify } from 'node:util';
 
 import { formatReportScope, runFormatMetas } from '../../.github/scripts/lib/formatMeta';
 import { parseMajorDecklists } from '../../.github/scripts/lib/limitlessMajors';
@@ -164,7 +169,7 @@ test('a format scope asks Limitless for its format and organizer and filters by 
 test('formats are listed City Leagues first, and only City Leagues names its window', () => {
   assert.deepEqual(
     FORMAT_SCOPES.map(format => format.id),
-    ['city-leagues', 'expanded', 'eternal', 'glc', 'rspk', 'worlds-2010', 'efg']
+    ['city-leagues', 'expanded', 'glc', 'eternal', 'svi-asc', 'efg', 'sum-lot', 'worlds-2010', 'rspk']
   );
   assert.deepEqual(
     FORMAT_SCOPES.filter(format => format.windowLabel).map(format => [format.id, format.windowLabel]),
@@ -438,8 +443,10 @@ test("a format's trends name cards by its own prints, as its card reports do", a
 
 const EFG = FORMAT_SCOPES.find(format => format.id === 'efg') as FormatScope;
 
+const CHARIZARD = { id: 'charizard', name: 'Charizard', icons: ['charizard'] };
+
 /** Limitless Play in the EFG era: one event before rotation, one after, counting every request. */
-function efgLimitless({ failStandings = '' } = {}) {
+function efgLimitless({ failStandings = '', answers = {} as Record<string, unknown> } = {}) {
   const requests: string[] = [];
   const charizard = { pokemon: [{ name: 'Charizard ex', count: 3, set: 'OBF', number: '125' }] };
   const walkingWake = { pokemon: [{ name: 'Walking Wake ex', count: 3, set: 'TEF', number: '50' }] };
@@ -453,8 +460,14 @@ function efgLimitless({ failStandings = '' } = {}) {
       const query = options?.searchParams as Record<string, unknown>;
       return query.page === 1 ? events.map(({ id, name, date }) => ({ id, name, date, players: 8 })) : [];
     }
-    if (path === '/games/PTCG/decks' || path.endsWith('/pairings')) {
+    if (path in answers) {
+      return answers[path];
+    }
+    if (path === '/games/PTCG/decks') {
       return [];
+    }
+    if (path.endsWith('/pairings')) {
+      return [{ round: 1, player1: 'p1', player2: 'p2', winner: 'p1' }];
     }
     if (path.endsWith('/details')) {
       return { decklists: true, isOnline: true, format: 'STANDARD', organizer: { name: 'Organizer', id: 1 } };
@@ -463,10 +476,18 @@ function efgLimitless({ failStandings = '' } = {}) {
       throw new Error('Limitless is down');
     }
     const event = events.find(({ id }) => path.includes(id))!;
-    const deck = { id: 'charizard', name: 'Charizard', icons: ['charizard'] };
-    return Array.from({ length: 8 }, (_, index) => player(index + 1, deck, event.decklist));
+    return Array.from({ length: 8 }, (_, index) => player(index + 1, CHARIZARD, event.decklist));
   };
   return { fetchJson, requests };
+}
+
+/** Card data that knows every card of the fixture's lists, and the Pokémon the fake events play. */
+function eraStore(seed: Record<string, unknown> = {}) {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const listed = parseMajorDecklists(page, 393).lists.flatMap(({ list }) => list.cards);
+  const keys = [...listed.map(({ set, number }) => `${set}::${number.padStart(3, '0')}`), 'OBF::125', 'TWM::130'];
+  const types = Object.fromEntries(keys.map(key => [key, { cardType: 'pokemon', stage: 'Basic' }]));
+  return memoryStore({ 'assets/data/card-types.json': types, ...seed });
 }
 
 test('EFG leaves out post-rotation events, adds its Regionals, and is built only once', async () => {
@@ -476,7 +497,7 @@ test('EFG leaves out post-rotation events, adds its Regionals, and is built only
     pages.push(url);
     return page;
   };
-  const bucket = memoryStore();
+  const bucket = eraStore();
   const first = efgLimitless();
   const index = await runFormatMetas({ ...runOptions(bucket.store, first.fetchJson, [EFG]), fetchPageText });
 
@@ -528,7 +549,7 @@ test('a parsed Regional keeps each list with its finish, player and archetype', 
 test('EFG built while Limitless failed is published but built again next run', async () => {
   const fixture = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
   const fetchPageText = async () => fixture;
-  const bucket = memoryStore();
+  const bucket = eraStore();
   const flaky = efgLimitless({ failStandings: 'ditto-forces' });
   const index = await runFormatMetas({ ...runOptions(bucket.store, flaky.fetchJson, [EFG]), fetchPageText });
   assert.equal(index.formats[0].fingerprint, undefined);
@@ -543,4 +564,237 @@ test('a Regional page with an unreadable list is refused, and a field may carry 
   const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
   assert.equal(parseMajorDecklists(page.replace('1985', '1,985'), 393).players, 1985);
   assert.throws(() => parseMajorDecklists(page.replace('1st Azul', 'Azul'), 393), /Unreadable list/);
+});
+
+const card = (name: string, set: string, number: string) => ({ name, count: 3, set, number });
+
+test('SVI-ASC joins its retro events by id, and only a card with no legal print is off format', async () => {
+  const dragapult = card('Dragapult ex', 'TWM', '130');
+  // Poke Pad is in Ascended Heroes; its Perfect Order reprint is the same card. Rosa's Encouragement is new there.
+  const legal = { pokemon: [dragapult], trainer: [card('Poke Pad', 'POR', '081')] };
+  const rotated = { pokemon: [dragapult], trainer: [card("Rosa's Encouragement", 'POR', '084')] };
+  const seville = '6ae1358022fd412b92a4e52b';
+  const showdown = '6b0894bce0b5cca158bbe1c3';
+  const events = [
+    { id: 'reprint', date: '2026-03-20T18:00:00.000Z', lists: [legal, legal, legal, legal] },
+    { id: 'post-rotation', date: '2026-03-25T18:00:00.000Z', lists: [legal, legal, legal, rotated] },
+    // Listed as well as picked: a hand-picked event may fall in the window.
+    { id: seville, date: '2026-03-24T19:00:00.000Z', lists: [...Array.from({ length: 7 }, () => legal), rotated] },
+    { id: showdown, date: '2026-11-27T03:00:00.000Z', lists: [legal, legal, legal, legal] }
+  ];
+  const fetchJson: OnlineMetaOptions['fetchJson'] = async (path, options) => {
+    if (path === '/tournaments') {
+      const query = options?.searchParams as Record<string, unknown>;
+      return query.page === 1 ? events.slice(0, 3).map(({ id, date }) => ({ id, name: id, date, players: 4 })) : [];
+    }
+    if (path === `/tournaments/${seville}/pairings`) {
+      // p8 played the rotated list.
+      return ['p2', 'p8'].map(player2 => ({ round: 1, player1: 'p1', player2, winner: 'p1' }));
+    }
+    const event = events.find(({ id }) => path.includes(id));
+    if (!event || path.endsWith('/pairings')) {
+      return [];
+    }
+    if (path.endsWith('/details')) {
+      const { id, date } = event;
+      const format = id === seville ? 'RMGP' : id === showdown ? 'CUSTOM' : 'STANDARD';
+      return { id, name: id, date, players: 4, decklists: true, isOnline: true, format };
+    }
+    const deck = { id: 'dragapult', name: 'Dragapult', icons: ['dragapult'] };
+    return event.lists.map((decklist, index) => player(index + 1, deck, decklist));
+  };
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const synonyms = { synonyms: { 'Poke Pad::POR::081': 'Poke Pad::ASC::198' }, canonicals: {} };
+  const bucket = eraStore({ 'assets/card-synonyms.json': synonyms });
+  const sviAsc = FORMAT_SCOPES.filter(format => format.id === 'svi-asc');
+  const index = await runFormatMetas({
+    ...runOptions(bucket.store, fetchJson, sviAsc),
+    fetchPageText: async () => page
+  });
+
+  const meta = bucket.objects.get('reports/Formats/svi-asc/meta.json') as {
+    deckTotal: number;
+    tournaments: Array<{ id: string }>;
+  };
+  const played = meta.tournaments.map(event => event.id).filter(id => !id.startsWith('limitless-'));
+  assert.deepEqual(played, [showdown, seville, 'reprint']);
+  // Four lists, four, Seville's seven legal ones, and two from each of seven majors.
+  assert.equal(meta.deckTotal, 4 + 4 + 7 + 7 * 2);
+  // Both sides of p1's win over p2, and nothing of the win over p8.
+  const { rounds } = bucket.objects.get('reports/Formats/svi-asc/archetypes/Dragapult/rounds.json') as {
+    rounds: number[][];
+  };
+  assert.deepEqual(rounds.map(([, , result]) => result).sort(), [0, 1]);
+  assert.ok(index.formats[0].fingerprint);
+});
+
+test('a major skips one list short of 60 cards, and refuses a page with more', () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const [before, first, second] = page.split('<div class="tournament-decklist">');
+  const short = (list: string) => list.replace('card-count">4<', 'card-count">3<');
+  const join = (...lists: string[]) => [before, ...lists].join('<div class="tournament-decklist">');
+
+  const event = parseMajorDecklists(join(short(first), second), 393);
+  assert.deepEqual(
+    event.lists.map(list => list.player),
+    ['Grant Hays']
+  );
+  assert.throws(() => parseMajorDecklists(join(short(first), short(second)), 393), /2 lists without 60 cards/);
+});
+
+test('a major names Prism Star cards as Limitless Play does', () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const glyph = '<span style="font-family:ptcg-font" data-tooltip="Prism Star">♢</span>';
+  const event = parseMajorDecklists(page.replace(/(card-name">)[^<]*/, `$1Ditto ${glyph}`), 393);
+  assert.equal(event.lists[0].list.cards[0].name, 'Ditto Prism Star');
+});
+
+test('EFG built from an answer short of anything is built again next run', async () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const fetchPageText = async () => page;
+  const event = '/tournaments/late-night';
+  const rows = (await efgLimitless().fetchJson(`${event}/standings`)) as object[];
+  const badAnswers = [
+    { [`${event}/details`]: { error: 'busy' } },
+    { [`${event}/standings`]: { error: 'busy' } },
+    { [`${event}/standings`]: [] },
+    { [`${event}/standings`]: [...rows.slice(1), { error: 'busy' }] },
+    { [`${event}/standings`]: [...rows.slice(1), player(8, CHARIZARD, { pokemon: { error: 'busy' } })] },
+    { [`${event}/pairings`]: { error: 'busy' } },
+    { [`${event}/pairings`]: [] },
+    { [`${event}/pairings`]: [{ round: 1, player1: 'p1', player2: 'p2', winner: 'p1' }, { error: 'busy' }] },
+    { [`${event}/pairings`]: [{ round: 1, player1: 'p1', player2: 'p2' }] }
+  ];
+  for (const answers of badAnswers) {
+    const bucket = eraStore();
+    const { fetchJson } = efgLimitless({ answers });
+    const index = await runFormatMetas({ ...runOptions(bucket.store, fetchJson, [EFG]), fetchPageText });
+    assert.equal(index.formats[0].fingerprint, undefined, JSON.stringify(answers));
+
+    const healthy = efgLimitless();
+    const again = await runFormatMetas({ ...runOptions(bucket.store, healthy.fetchJson, [EFG]), fetchPageText });
+    assert.ok(again.formats[0].fingerprint);
+    assert.equal(again.formats[0].decks, 8 + 13 * 2);
+  }
+});
+
+test('EFG rebuilt without one event keeps the complete report it has', async () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const fetchPageText = async () => page;
+  const bucket = eraStore();
+  const options = (answers = {}) => runOptions(bucket.store, efgLimitless({ answers }).fetchJson, [EFG]);
+  const built = await runFormatMetas({ ...options(), fetchPageText });
+  const report = () => [...bucket.objects].filter(([key]) => key.startsWith('reports/Formats/efg/'));
+  const complete = report();
+  // Different icons are a different definition, which rebuilds the era.
+  const changed = { fetchPageText, icons: { efg: { Charizard: ['pidgeot'] } } };
+  const cut = await runFormatMetas({ ...options({ '/tournaments/late-night/pairings': [] }), ...changed });
+  assert.match(cut.failed?.[0].message ?? '', /1 event/);
+  assert.deepEqual(cut.formats, built.formats);
+  assert.deepEqual(report(), complete);
+  const again = await runFormatMetas({ ...options(), ...changed });
+  assert.notEqual(again.formats[0].fingerprint, built.formats[0].fingerprint);
+});
+
+test('an event list cut short refuses the era rather than build it without the rest', async () => {
+  const { store } = eraStore();
+  const { fetchJson } = efgLimitless();
+  const late = { id: 'late', name: 'Late', date: '2024-06-01T00:00:00.000Z', players: 8 };
+  const index = await runFormatMetas({
+    ...runOptions(
+      store,
+      async (path, options) => {
+        const page = (options?.searchParams as { page?: number } | undefined)?.page;
+        return path === '/tournaments' ? (page === 1 ? Array(500).fill(late) : []) : fetchJson(path, options);
+      },
+      [EFG]
+    ),
+    fetchPageText: async () => ''
+  });
+  assert.match(index.failed?.[0].message ?? '', /\/tournaments incompletely/);
+});
+
+/** Builds EFG with the site's own readers sent to `argv[1]`, which never finishes an answer. */
+const TRICKLED_BUILD = `
+import { runFormatMetas } from './.github/scripts/lib/formatMeta.ts';
+import { fetchLimitlessJson } from './.github/scripts/lib/onlineFetch.ts';
+import { FORMAT_SCOPES } from './shared/formats/registry.ts';
+const [host, trickled] = process.argv.slice(1);
+const real = globalThis.fetch;
+globalThis.fetch = (url, init) => real(host, init);
+const event = { id: 'a', name: 'A', date: '2024-02-20T23:00:00.000Z', players: 8 };
+const play = async (path, { searchParams } = {}) =>
+  path === '/tournaments' ? (searchParams.page === 1 ? [event] : [])
+  : path.endsWith('/details') ? { decklists: true, isOnline: true }
+  : [{ placing: 8, player: 'p1', name: 'P', deck: { id: 'd', name: 'D' } }];
+const objects = new Map([['assets/card-synonyms.json', { synonyms: { a: 'a' }, canonicals: {} }]]);
+const index = await runFormatMetas({
+  store: { read: async key => objects.get(key) ?? null, write: async (key, value) => { objects.set(key, value); }, list: async () => [], remove: async () => 0 },
+  fetchJson: trickled === 'play' ? fetchLimitlessJson : play,
+  limitlessApiKey: 'test-key', now: new Date(), reportsPrefix: 'reports', closedEraFetchMs: 300,
+  formats: FORMAT_SCOPES.filter(format => format.id === 'efg'), log: () => {}, warn: () => {}
+});
+console.log(JSON.stringify({ failed: index.failed, written: objects.has('reports/Formats/index.json') }));
+`;
+
+for (const trickled of ['play', 'pages']) {
+  test(`an answer that never finishes (${trickled}) fails the era in time, and the process ends`, async () => {
+    let requests = 0;
+    const server = createServer((_request, response) => {
+      requests += 1;
+      response.writeHead(200, { 'Content-Type': 'application/json' }).write('[');
+      const drip = setInterval(() => response.write(' '), 30);
+      response.on('close', () => clearInterval(drip));
+    }).listen(0);
+    await once(server, 'listening');
+    const host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const args = ['--import', 'tsx', '--input-type=module', '-e', TRICKLED_BUILD, host, trickled];
+    // Rejects when the child outlives its time.
+    const { stdout } = await promisify(execFile)(process.execPath, args, { timeout: 15_000 }).finally(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const { failed, written } = JSON.parse(stdout) as { failed: Array<{ message: string }>; written: boolean };
+    assert.match(failed[0].message, /timeout|aborted/);
+    assert.ok(written);
+    assert.equal(requests, 1);
+  });
+}
+
+test('an era waits for the site to learn its cards, then settles', async () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const bucket = memoryStore({
+    'assets/data/card-types.json': { 'OBF::125': { cardType: 'pokemon', stage: 'Basic' } }
+  });
+  const build = async () => {
+    const { fetchJson, requests } = efgLimitless();
+    const index = await runFormatMetas({
+      ...runOptions(bucket.store, fetchJson, [EFG]),
+      fetchPageText: async () => page
+    });
+    return { entry: index.formats[0], requests: requests.length };
+  };
+  const missing = await build();
+  assert.equal(missing.entry.decks, 8 + 13 * 2);
+  assert.equal(missing.entry.fingerprint, undefined);
+
+  bucket.objects.set('assets/data/card-types.json', eraStore().objects.get('assets/data/card-types.json'));
+  const enriched = await build();
+  assert.ok(enriched.requests > 0);
+  assert.ok(enriched.entry.fingerprint);
+  assert.equal((await build()).requests, 0);
+});
+
+test('an era settles after a week of builds when a card never gets its data', async () => {
+  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const { store } = memoryStore({
+    'assets/data/card-types.json': { 'OBF::125': { cardType: 'pokemon', stage: 'Basic' } }
+  });
+  const builds: boolean[] = [];
+  for (let day = 1; day <= 9; day += 1) {
+    const { fetchJson, requests } = efgLimitless();
+    await runFormatMetas({ ...runOptions(store, fetchJson, [EFG]), fetchPageText: async () => page });
+    builds.push(requests.length > 0);
+  }
+  assert.deepEqual(builds, [true, true, true, true, true, true, true, false, false]);
 });

@@ -94,9 +94,18 @@ const PRINTS: Record<string, Row[]> = {
     ['SVI', '181', 0.23],
     ['SVI', '255', 3.08]
   ],
+  'Mega Dragonite ex': [
+    ['ASC', '152', 3.27],
+    ['ASC', '271', 21.05],
+    ['MEP', '091', 3.06]
+  ],
   Pecharunt: [
     ['SVP', '129', 1.64],
     ['SVP', '149', 0.83]
+  ],
+  'Pikachu ex': [
+    ['ASC', '276', 541.1],
+    ['SVP', '106', 10.92]
   ],
   'Quick Ball': [
     ['FST', '237', 0.17],
@@ -184,6 +193,20 @@ const EXPECTED: Record<string, Record<string, string>> = {
     'Lightning Energy': 'BRS L',
     'Professor Burnet': 'SP 167',
     'Training Court': 'FST 282'
+  },
+  'svi-asc': {
+    // Its promo came out ahead of Ascended Heroes; only the promo of this Pikachu ex is cheap.
+    'Mega Dragonite ex': 'ASC 152',
+    'Pikachu ex': 'SVP 106',
+    Budew: 'PRE 004',
+    'Nest Ball': 'SVI 181',
+    'Lightning Energy': 'SVE 004'
+  },
+  'sum-lot': {
+    'Rare Candy': 'SUM 129',
+    'Nest Ball': 'SUM 123',
+    'Escape Rope': 'BUS 114',
+    'Warp Energy': 'SLG 070'
   },
   expanded: {
     'Rare Candy': 'MEG 125',

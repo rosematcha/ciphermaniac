@@ -23,6 +23,10 @@ const HEADING = /^(\d+)\D*?\s+(\S.*)$/;
 const DATE = /(\d{1,2})[a-z]*\s+([A-Za-z]+)\s+(\d{4})/;
 const PLAYERS = /([\d,]+)\s+Players/;
 const DECK_SIZE = 60;
+/** These pages draw the Prism Star symbol, which Limitless Play spells out in card names. */
+const PRISM_STAR = /\s*♢$/;
+/** What the page titles a list it has no archetype for. */
+const UNTITLED = 'Decklist';
 
 /** One posted list, as the decklists page heads it. */
 export interface MajorList {
@@ -63,25 +67,31 @@ function fieldSize(line: string): number {
   return players;
 }
 
-function parseBlock(block: ReturnType<CheerioAPI>, html: string, listId: string): MajorList {
+/** One posted list, or null when it lists some cards but not 60. */
+function parseBlock(block: ReturnType<CheerioAPI>, html: string, listId: string): MajorList | null {
   const toggle = block.find('.decklist-toggle').first().text().trim();
   const heading = HEADING.exec(toggle);
   const list = parseDecklistPage(html, listId);
   const cards = list.cards.reduce((total, card) => total + card.count, 0);
-  if (!heading || cards !== DECK_SIZE) {
+  if (!heading || !cards) {
     throw new Error(`Unreadable list "${toggle}" (${cards} cards)`);
   }
+  if (cards !== DECK_SIZE) {
+    console.warn(`[limitless-majors] Skipped "${toggle}" (${cards} cards)`);
+    return null;
+  }
+  const title = block.find('.decklist').attr('data-title')?.trim();
   return {
     placement: Number(heading[1]),
     player: heading[2].trim(),
-    archetype: block.find('.decklist').attr('data-title')?.trim() || 'Other',
-    list
+    archetype: title && title !== UNTITLED ? title : 'Other',
+    list: { ...list, cards: list.cards.map(card => ({ ...card, name: card.name.replace(PRISM_STAR, ' Prism Star') })) }
   };
 }
 
 /**
- * An event's decklists page. Every posted list must read as a placed,
- * 60-card list, or the page is refused whole.
+ * An event's decklists page. Every posted list must read as a placed list of
+ * cards, or the page is refused whole. One posted short of 60 cards is skipped.
  * @param html - `/tournaments/{id}/decklists`
  * @param id - The limitlesstcg.com tournament id
  * @returns The event and its lists in finishing order
@@ -89,9 +99,12 @@ function parseBlock(block: ReturnType<CheerioAPI>, html: string, listId: string)
 export function parseMajorDecklists(html: string, id: number): MajorEvent {
   const $ = cheerio.load(html);
   const line = $('.infobox-line').first().text();
-  const lists = $('.tournament-decklist')
-    .map((index, element) => parseBlock($(element), $.html(element), `${id}-${index}`))
-    .get();
+  const blocks = $('.tournament-decklist');
+  const lists = blocks.map((index, element) => parseBlock($(element), $.html(element), `${id}-${index}`)).get();
+  // One short list is the event's typo; more would mean the page now reads wrong.
+  if (blocks.length - lists.length > 1) {
+    throw new Error(`limitlesstcg.com tournament ${id} has ${blocks.length - lists.length} lists without 60 cards`);
+  }
   return {
     id: majorTournamentId(id),
     name: $('.infobox-heading').first().text().trim(),

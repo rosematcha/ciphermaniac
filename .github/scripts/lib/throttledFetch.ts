@@ -42,17 +42,17 @@ export interface ThrottledFetch {
 }
 
 /** The longest wait worth holding a worker for; a host asking for longer is refusing for now. */
-const MAX_WAIT_MS = 60_000;
+export const MAX_WAIT_MS = 60_000;
 
-/** How long the host asked to wait (Retry-After as seconds or an HTTP date), else a doubling backoff. */
-function waitMs(response: Response, attempt: number): number {
+/** How long the host asked to wait (Retry-After as seconds or an HTTP date), or null when it didn't say. */
+export function retryAfterMs(response: Response): number | null {
   const header = response.headers.get('retry-after')?.trim();
   const seconds = Number(header);
   if (header && Number.isFinite(seconds) && seconds >= 0) {
     return seconds * 1000;
   }
   const until = header ? Date.parse(header) : Number.NaN;
-  return Number.isFinite(until) ? Math.max(0, until - Date.now()) : 2000 * 2 ** attempt;
+  return Number.isFinite(until) ? Math.max(0, until - Date.now()) : null;
 }
 
 const sleep = (ms: number) =>
@@ -88,7 +88,7 @@ export function createThrottledFetch(options: ThrottleOptions = {}): ThrottledFe
         if (!THROTTLE_STATUSES.has(response.status)) {
           return response;
         }
-        const delay = waitMs(response, attempt);
+        const delay = retryAfterMs(response) ?? 2000 * 2 ** attempt;
         // Retrying before the host's stated time would only spend requests it has said it refuses.
         if (attempt === retries || delay > MAX_WAIT_MS) {
           refused++;

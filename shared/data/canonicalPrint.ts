@@ -289,6 +289,13 @@ function isSidePrint(variation: PrintVariation, firstPrintingIndex: number): boo
   );
 }
 
+// The prints that date a card's first printing. A promo out ahead of its set
+// doesn't make the set's own print a reprint, unless only the promo is cheap.
+function datingPrints(prints: PrintVariation[]): PrintVariation[] {
+  const isPromo = (v: PrintVariation) => FORMAT_PROMO_SETS.has(setOf(v));
+  return affordable(prints).every(isPromo) ? prints : prints.filter(v => !isPromo(v));
+}
+
 /**
  * Build the print chooser for one format's canonical policy.
  * @param canon - The format's policy from shared/formats/registry
@@ -305,7 +312,7 @@ export function makeFormatChooser(canon: FormatCanon): PrintChooser {
     if (energy) {
       return energy;
     }
-    const firstPrintingIndex = Math.max(...prints.map(v => getReleaseIndex(v.set)));
+    const firstPrintingIndex = Math.max(...datingPrints(prints).map(v => getReleaseIndex(v.set)));
     let pool = legalSets ? narrow(prints, v => legalSets.has(setOf(v))) : prints;
     pool = affordable(narrow(pool, v => !isSidePrint(v, firstPrintingIndex)));
     if (BASIC_ENERGY_NAMES.has(cardName)) {

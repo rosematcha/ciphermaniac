@@ -30,7 +30,13 @@ import { buildCardUsageIndex } from '../../../shared/data/reports/cardUsage.js';
 import { buildListIndex, listRowIds } from '../../../shared/data/reports/listIndex.js';
 import { type ArchetypeRoundsPayload, encodeRounds } from '../../../shared/data/reports/archetypeRounds.js';
 import { buildCardSuccessIndex } from '../../../shared/data/reports/cardSuccess.js';
-import { requireSynonymDatabase, type SynonymDatabase } from '../../../shared/data/cardIdentity.js';
+import { decodeTournamentDetails, decodeTournamentList } from '../../../shared/api/limitlessDecoders.js';
+import {
+  cardUidOrName,
+  parseCardUid,
+  requireSynonymDatabase,
+  type SynonymDatabase
+} from '../../../shared/data/cardIdentity.js';
 import { makeFormatResolver } from '../../../shared/data/canonicalPrint';
 import { type ArchetypePages, type FormatCanon, TOP_ARCHETYPE_PAGES } from '../../../shared/formats/registry';
 import { runR2Batch } from './r2.mjs';
@@ -66,6 +72,9 @@ const MAX_PAGES = 15;
 const MIN_MATCHUP_FIELD_PLAYERS = 16;
 const DECK_ID_LENGTH = 12;
 
+/** What a run had to leave out, by reason. */
+export type SkippedInputs = Record<string, unknown[] | undefined>;
+
 /**
  * What one report covers: where it is published, its window, which Limitless
  * events feed it, and the field floors its numbers are computed against.
@@ -94,12 +103,17 @@ export interface ReportScope {
    * window, and its events carry no pairings, so the report has no matchups.
    */
   gather?: (cardTypesDb: CardTypesDatabase | null) => Promise<GatheredSource>;
+  /** Throws when the report must not replace the one published; given what the run had to skip. */
+  accept?: (skipped: SkippedInputs) => void;
+  /** Limitless Play events to add by id, whatever their date and format. */
+  events?: readonly string[];
   /**
-   * A card the format never had. An event where any list plays one ran under
-   * the next format (a post-rotation event filed under the old one), so the
-   * whole event is left out.
+   * Sets the format never had. A card with no print outside them is off
+   * format; a later reprint of a legal card is not. An event in the window
+   * where any list plays one ran under the next format, so the whole event is
+   * left out. From an event in `events`, only that list is.
    */
-  offFormat?: (card: CardEntry) => boolean;
+  laterSets?: readonly string[];
   /**
    * Decks from events off Limitless Play that join the Play events, such as a
    * closed era's Regionals. They carry no pairings, so they add no matchups.
@@ -176,6 +190,8 @@ interface Run extends Required<Omit<OnlineMetaOptions, 'scope'>> {
   limitlessEnv: { LIMITLESS_API_KEY: string };
   basePath: string;
   published: Set<string>;
+  /** `tournamentId\0playerId` of each off-format list, whose games don't count either. */
+  leftOut: Set<string>;
 }
 
 function startRun(options: OnlineMetaOptions): Run {
@@ -190,7 +206,8 @@ function startRun(options: OnlineMetaOptions): Run {
     warn: options.warn ?? (message => console.warn(message)),
     limitlessEnv: { LIMITLESS_API_KEY: options.limitlessApiKey },
     basePath: `${options.reportsPrefix}/${scope.folder}`,
-    published: new Set()
+    published: new Set(),
+    leftOut: new Set()
   };
 }
 
@@ -211,6 +228,7 @@ async function gatherPairingsData(
   run.log(`[online-meta] Fetching pairings data for ${tournaments.length} tournaments...`);
 
   for (const tournament of tournaments) {
+    const counts = (player: unknown) => !run.leftOut.has(`${tournament.id}\u0000${player}`);
     try {
       const [pairings, standings] = await Promise.all([
         run.fetchJson(`/tournaments/${tournament.id}/pairings`, { env: run.limitlessEnv }),
@@ -220,7 +238,9 @@ async function gatherPairingsData(
       if (Array.isArray(pairings) && Array.isArray(standings)) {
         pairingsData.push({
           tournamentId: tournament.id,
-          pairings: pairings as PairingData['pairings'],
+          pairings: (pairings as NonNullable<PairingData['pairings']>).filter(
+            match => counts(match.player1) && counts(match.player2)
+          ),
           standings: standings as PairingData['standings']
         });
       }
@@ -289,6 +309,11 @@ async function loadCardSynonyms(run: Run): Promise<SynonymDatabase> {
   return data;
 }
 
+/** One 2021 event numbers Sun & Moon promos `SM30`, where every other source says `30`. */
+function plainPromoNumber(card: CardEntry): CardEntry {
+  return card.set === 'SMP' ? { ...card, number: String(card.number).replace(/^SM/, '') } : card;
+}
+
 /** The deck under the scope's own archetype rules, when one of them names it. */
 function reclassify(deck: GatheredDeck, scope: ReportScope): GatheredDeck {
   const name = scope.classify?.(deck);
@@ -339,7 +364,8 @@ async function gatherFromSource(
  */
 async function gatherWindow(
   run: Run,
-  cardTypesDb: CardTypesDatabase | null
+  cardTypesDb: CardTypesDatabase | null,
+  resolveUid?: (uid: string) => string
 ): Promise<GatheredWindow & { fetchWindowDays: number }> {
   const { now, fetchJson, limitlessEnv, scope } = run;
   if (scope.gather) {
@@ -352,7 +378,7 @@ async function gatherWindow(
   const diagnostics: DiagnosticsCollector = {};
 
   run.log(`[online-meta] Gathering tournaments ${fetchWindow.start.toISOString()} .. ${fetchWindow.end.toISOString()}`);
-  const fetched = await fetchRecentOnlineTournaments(limitlessEnv, fetchWindow.start, {
+  const listed = await fetchRecentOnlineTournaments(limitlessEnv, fetchWindow.start, {
     windowEnd: fetchWindow.lastInstant,
     maxPages: MAX_PAGES,
     diagnostics,
@@ -360,6 +386,8 @@ async function gatherWindow(
     fetchJson,
     ...scope.fetch
   });
+  const named = await fetchNamedEvents(run);
+  const fetched = [...named, ...listed.filter(({ id }) => !scope.events?.includes(id))];
   run.log(
     `[online-meta] Found ${fetched.length} eligible tournaments (${diagnostics.excludedTournaments?.length || 0} excluded by config)`
   );
@@ -394,26 +422,62 @@ async function gatherWindow(
   const tournamentIds = new Set(tournaments.map(tournament => tournament.id));
   const decks = gathered
     .filter(deck => tournamentIds.has(deck.tournamentId))
-    .map(deck => reclassify({ ...deck, id: deck.id.slice(0, DECK_ID_LENGTH) }, scope));
+    .map(deck =>
+      reclassify({ ...deck, id: deck.id.slice(0, DECK_ID_LENGTH), cards: deck.cards.map(plainPromoNumber) }, scope)
+    );
   if (!decks.length) {
     throw new Error('No decklists remained after report-window filtering');
   }
 
-  const population = await withSupplement(run, withoutOffFormatEvents(run, { tournaments, decks }), cardTypesDb);
+  const population = await withSupplement(run, withoutOffFormat(run, { tournaments, decks }, resolveUid), cardTypesDb);
   return { ...population, diagnostics, fetchWindowDays };
 }
 
-/** Leave out every event where a list plays a card the format never had. */
-function withoutOffFormatEvents(run: Run, population: DeckPopulation): DeckPopulation {
-  const { offFormat } = run.scope;
-  if (!offFormat) {
+/** The scope's hand-picked events. One that can't be read fails the run, as a missing major does. */
+async function fetchNamedEvents(run: Run): Promise<OnlineTournamentSummary[]> {
+  return Promise.all(
+    (run.scope.events ?? []).map(async (id): Promise<OnlineTournamentSummary> => {
+      const raw = await run.fetchJson(`/tournaments/${id}/details`, { env: run.limitlessEnv });
+      const [summary] = decodeTournamentList([raw]).rows;
+      if (!summary) {
+        throw new Error(`Limitless event ${id} has no readable details`);
+      }
+      const { platform, organizer } = decodeTournamentDetails(raw);
+      return {
+        id,
+        name: summary.name,
+        date: summary.date,
+        format: summary.format ?? null,
+        platform: platform ?? null,
+        game: summary.game ?? 'PTCG',
+        players: summary.players ?? null,
+        organizer: organizer?.name ?? null,
+        organizerId: organizer?.id ?? null
+      };
+    })
+  );
+}
+
+/** Leave out what plays a card the format never had: whole events, or single lists of a hand-picked one. */
+function withoutOffFormat(
+  run: Run,
+  population: DeckPopulation,
+  resolveUid: (uid: string) => string = uid => uid
+): DeckPopulation {
+  const later = new Set(run.scope.laterSets);
+  if (!later.size) {
     return population;
   }
-  const dropped = new Set(population.decks.filter(deck => deck.cards.some(offFormat)).map(deck => deck.tournamentId));
-  run.log(`[online-meta] Left out ${dropped.size} event(s) whose lists play off-format cards`);
+  const isLater = ({ name, set, number }: CardEntry) =>
+    later.has(parseCardUid(resolveUid(cardUidOrName(name, set, number)))?.set ?? '');
+  const offFormat = new Set(population.decks.filter(deck => deck.cards.some(isLater)));
+  offFormat.forEach(deck => run.leftOut.add(`${deck.tournamentId}\u0000${deck.playerId}`));
+  const dropped = new Set([...offFormat].map(deck => deck.tournamentId));
+  run.scope.events?.forEach(id => dropped.delete(id));
+  run.log(`[online-meta] ${offFormat.size} list(s) play off-format cards; left out ${dropped.size} whole event(s)`);
   return {
     tournaments: population.tournaments.filter(tournament => !dropped.has(tournament.id)),
-    decks: population.decks.filter(deck => !dropped.has(deck.tournamentId))
+    decks: population.decks.filter(deck => !offFormat.has(deck) && !dropped.has(deck.tournamentId))
   };
 }
 
@@ -441,7 +505,7 @@ async function withSupplement(
 function buildMeta(
   run: Run,
   window: GatheredWindow & { fetchWindowDays: number },
-  archetypes: { minDecks: number; pairingsFailures: PairingsFailure[] }
+  archetypes: { minDecks: number; pairingsFailures: PairingsFailure[]; unordered: string[] }
 ): Record<string, unknown> {
   const { now, scope } = run;
   const reportWindow = utcDayWindow(scope.windowEnd ?? now, scope.windowDays);
@@ -473,7 +537,8 @@ function buildMeta(
       belowMinimum: diagnostics.tournamentsBelowMinimum || [],
       standingsFailures: diagnostics.standingsFetchFailures || [],
       detailsFailures: diagnostics.detailsFetchFailures || [],
-      pairingsFailures: archetypes.pairingsFailures
+      pairingsFailures: archetypes.pairingsFailures,
+      unorderedArchetypes: archetypes.unordered
     },
     tournaments: window.tournaments.map(t => ({
       id: t.id,
@@ -707,7 +772,9 @@ export async function runOnlineMeta(options: OnlineMetaOptions): Promise<Record<
 
   const cardTypesDb = await loadCardTypesDatabase(run);
   const synonymDb = await loadCardSynonyms(run);
-  const window = await gatherWindow(run, cardTypesDb);
+  const canonicalization = scopeCanonicalization(run, synonymDb);
+  const resolveUid = canonicalization?.resolveUid;
+  const window = await gatherWindow(run, cardTypesDb, resolveUid);
   const { tournaments: reportTournaments, decks: reportDecks, diagnostics } = window;
   run.log(`[online-meta] Archetype classification summary: ${JSON.stringify(diagnostics.archetypeClassification)}`);
 
@@ -726,8 +793,6 @@ export async function runOnlineMeta(options: OnlineMetaOptions): Promise<Record<
   // Decklist-less standings entries stay in the deck list — they're real decks
   // in the meta and carry an archetype — but they can't contribute a card, so
   // card inclusion divides by the listed decks only (D13).
-  const canonicalization = scopeCanonicalization(run, synonymDb);
-  const resolveUid = canonicalization?.resolveUid;
   const marker = canonicalMarker(canonicalization);
   const masterReport = {
     ...generateReportFromDecks(
@@ -761,7 +826,13 @@ export async function runOnlineMeta(options: OnlineMetaOptions): Promise<Record<
     );
   }
 
-  const meta = buildMeta(run, window, { minDecks: archetypes.minDecks, pairingsFailures });
+  const meta = buildMeta(run, window, {
+    minDecks: archetypes.minDecks,
+    pairingsFailures,
+    unordered: archetypes.files.filter(file => !('itemOrder' in file.data)).map(file => file.base)
+  });
+
+  run.scope.accept?.(meta.skipped as SkippedInputs);
 
   // Pre-generate every archetype's trends BEFORE any destructive step. Trend
   // generation is pure/in-memory, so a failure here signals a real bug — surface

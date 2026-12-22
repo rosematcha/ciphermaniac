@@ -1,9 +1,12 @@
 /**
  * The one way the City League source talks to other sites: a request at a
  * time, a gap between requests, a User-Agent that says who we are, and a
- * widening backoff on failure. Limitless and pokemonproxies.com are both
- * volunteer projects; we are guests on both.
+ * widening backoff on failure, or the wait the site asks for. Limitless and
+ * pokemonproxies.com are both volunteer projects; we are guests on both.
  */
+
+import { setTimeout as delay } from 'node:timers/promises';
+import { MAX_WAIT_MS, retryAfterMs } from '../throttledFetch';
 
 export const CITY_LEAGUES_USER_AGENT = 'ciphermaniac-city-leagues/1.0 (+https://ciphermaniac.com)';
 
@@ -14,6 +17,10 @@ interface PoliteFetchOptions {
   attempts?: number;
   /** First retry delay, doubled each retry. Default 2000 ms. */
   backoffMs?: number;
+  /** Longest one attempt may take, its body included. Default 60 s. */
+  timeoutMs?: number;
+  /** Ends every request, wait and retry when it aborts. */
+  signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -32,10 +39,16 @@ export class NotFoundError extends Error {
   }
 }
 
-const defaultSleep = (ms: number) =>
-  new Promise<void>(resolve => {
-    setTimeout(resolve, ms);
-  });
+/** A refusal, with the wait the site asked for when it named one. */
+class RefusedError extends Error {
+  constructor(
+    url: string,
+    status: number,
+    readonly waitMs: number
+  ) {
+    super(`HTTP ${status} for ${url}`);
+  }
+}
 
 /**
  * A fetcher that serialises every request it makes and spaces them out.
@@ -46,44 +59,49 @@ export function createPoliteFetcher(options: PoliteFetchOptions = {}): PoliteFet
   const minGapMs = options.minGapMs ?? 1500;
   const attempts = options.attempts ?? 4;
   const backoffMs = options.backoffMs ?? 2000;
+  const timeoutMs = options.timeoutMs ?? 60_000;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const sleep = options.sleep ?? defaultSleep;
+  const { signal } = options;
+  const sleep = options.sleep ?? (ms => delay(ms, undefined, { signal }));
   const now = options.now ?? Date.now;
   let lastStart = Number.NEGATIVE_INFINITY;
   let queue: Promise<unknown> = Promise.resolve();
 
-  async function once(url: string): Promise<Response> {
+  async function once<T>(url: string, read: (response: Response) => Promise<T>): Promise<T> {
     const wait = lastStart + minGapMs - now();
     if (wait > 0) {
       await sleep(wait);
     }
     lastStart = now();
-    const response = await fetchImpl(url, { headers: { 'User-Agent': CITY_LEAGUES_USER_AGENT } });
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const response = await fetchImpl(url, {
+      headers: { 'User-Agent': CITY_LEAGUES_USER_AGENT },
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+    });
     if (response.status === 404) {
       throw new NotFoundError(url);
     }
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status} for ${url}`);
+      throw new RefusedError(url, response.status, retryAfterMs(response) ?? 0);
     }
-    return response;
+    return read(response);
   }
 
-  async function withRetries(url: string): Promise<Response> {
-    let lastError: unknown = null;
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (attempt > 0) {
-        await sleep(backoffMs * 2 ** (attempt - 1));
-      }
+  async function withRetries<T>(url: string, read: (response: Response) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
       try {
-        return await once(url);
+        return await once(url, read);
       } catch (error) {
+        const asked = error instanceof RefusedError ? error.waitMs : 0;
         if (error instanceof NotFoundError) {
           throw error;
         }
-        lastError = error;
+        if (attempt >= attempts || asked > MAX_WAIT_MS) {
+          throw new Error(`Gave up on ${url} after ${attempt} attempts: ${String(error)}`, { cause: error });
+        }
+        await sleep(Math.max(asked, backoffMs * 2 ** (attempt - 1)));
       }
     }
-    throw new Error(`Gave up on ${url} after ${attempts} attempts: ${String(lastError)}`);
   }
 
   // Chained so concurrent callers still go one at a time.
@@ -94,7 +112,7 @@ export function createPoliteFetcher(options: PoliteFetchOptions = {}): PoliteFet
   }
 
   return {
-    fetchText: url => enqueue(async () => (await withRetries(url)).text()),
-    fetchBytes: url => enqueue(async () => new Uint8Array(await (await withRetries(url)).arrayBuffer()))
+    fetchText: url => enqueue(() => withRetries(url, response => response.text())),
+    fetchBytes: url => enqueue(() => withRetries(url, async response => new Uint8Array(await response.arrayBuffer())))
   };
 }

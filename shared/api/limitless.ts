@@ -75,45 +75,8 @@ function buildLimitlessUrl(
   return url;
 }
 
-export async function fetchLimitlessJson(pathname: string, options: LimitlessOptions = {}): Promise<unknown> {
-  const { env, searchParams, fetchOptions } = options;
-  const apiKey = resolveLimitlessApiKey(env);
-  if (!apiKey) {
-    throw new Error('Limitless API key not configured. Set LIMITLESS_API_KEY in .env and Cloudflare environment.');
-  }
-
-  const url = buildLimitlessUrl(pathname, searchParams);
-  // Authentication is handled via X-Access-Key header only (no query params for security)
-
-  const headers = new Headers(fetchOptions?.headers || undefined);
-  if (!headers.has('X-Access-Key')) {
-    headers.set('X-Access-Key', apiKey);
-  }
-  if (!headers.has('Accept')) {
-    headers.set('Accept', 'application/json');
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10_000);
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: 'GET',
-      ...fetchOptions,
-      headers,
-      signal: controller.signal
-    });
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (err instanceof Error && err.name === 'AbortError') {
-      const error: LimitlessError = new Error('Limitless API request timed out');
-      error.status = undefined;
-      throw error;
-    }
-    throw err;
-  }
-  clearTimeout(timeoutId);
-
+/** The response's JSON; throws, with the start of the body, on any other answer. */
+async function readJson(response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json') || contentType.includes('text/json');
 
@@ -148,4 +111,47 @@ export async function fetchLimitlessJson(pathname: string, options: LimitlessOpt
   }
 
   return response.json();
+}
+
+export async function fetchLimitlessJson(pathname: string, options: LimitlessOptions = {}): Promise<unknown> {
+  const { env, searchParams, fetchOptions } = options;
+  const apiKey = resolveLimitlessApiKey(env);
+  if (!apiKey) {
+    throw new Error('Limitless API key not configured. Set LIMITLESS_API_KEY in .env and Cloudflare environment.');
+  }
+
+  const url = buildLimitlessUrl(pathname, searchParams);
+  // Authentication is handled via X-Access-Key header only (no query params for security)
+
+  const headers = new Headers(fetchOptions?.headers || undefined);
+  if (!headers.has('X-Access-Key')) {
+    headers.set('X-Access-Key', apiKey);
+  }
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10_000);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      ...fetchOptions,
+      headers,
+      // The caller's signal, when it has one, also covers the body.
+      signal: fetchOptions?.signal ? AbortSignal.any([controller.signal, fetchOptions.signal]) : controller.signal
+    });
+  } catch (err: unknown) {
+    clearTimeout(timeoutId);
+    if (err instanceof Error && err.name === 'AbortError') {
+      const error: LimitlessError = new Error('Limitless API request timed out');
+      error.status = undefined;
+      throw error;
+    }
+    throw err;
+  }
+  clearTimeout(timeoutId);
+
+  return readJson(response);
 }

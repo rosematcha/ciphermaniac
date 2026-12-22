@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import * as cheerio from 'cheerio';
 
 import { cityLeagueWindow, gatherCityLeagues, isSettledEvent } from '../../.github/scripts/lib/cityLeagues/index';
@@ -497,4 +500,40 @@ test('fetcher: one request at a time, spaced, identified, retried with backoff',
   }
   assert.ok(calls.every(call => call.agent?.startsWith('ciphermaniac-city-leagues/')));
   assert.ok(sleeps.includes(50), 'backed off before the retry');
+});
+
+test('fetcher: a page that stalls mid-body times out and is asked for again', async () => {
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests += 1;
+    response.write('<html>');
+    if (requests > 1) {
+      response.end();
+    }
+  }).listen(0);
+  await once(server, 'listening');
+  const fetcher = createPoliteFetcher({ minGapMs: 0, backoffMs: 1, timeoutMs: 200 });
+  assert.equal(await fetcher.fetchText(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), '<html>');
+  assert.equal(requests, 2);
+  server.closeAllConnections();
+  server.close();
+});
+
+test('fetcher: a short Retry-After is waited out, a long one ends the attempts', async () => {
+  const sleeps: number[] = [];
+  const waits = ['5', null, '3600'];
+  const fetcher = createPoliteFetcher({
+    minGapMs: 0,
+    backoffMs: 50,
+    sleep: async ms => {
+      sleeps.push(ms);
+    },
+    fetchImpl: (async () => {
+      const wait = waits.shift();
+      return wait ? new Response('', { status: 429, headers: { 'Retry-After': wait } }) : new Response('body');
+    }) as typeof fetch
+  });
+  assert.equal(await fetcher.fetchText('https://a/1'), 'body');
+  await assert.rejects(fetcher.fetchText('https://a/2'), /after 1 attempts/);
+  assert.deepEqual(sleeps, [5000]);
 });

@@ -26,9 +26,6 @@
   "shared/analysis/archetypeClassifier.ts": [
     "complexity:c6663a8a044c6cb56eaea99f324e5480841a463f3f4782eba47df4312966604c:Function 'resolveArchetypeClassification' has a complexity of 44. Maximum allowed is 12."
   ],
-  "shared/api/limitless.ts": [
-    "complexity:586275ed21c60c9ac5c04d95d99d0ca71de0ad41fee58da247960bb14df30b85:Async function 'fetchLimitlessJson' has a complexity of 18. Maximum allowed is 12."
-  ],
   "shared/data/adapters/labsSource.ts": [
     "max-params:b57b2d6ab0dab59ca961672260eed1c437e452e4888f6d6f44e26d4df3839595:Function 'deriveOutcome' has too many parameters (5). Maximum allowed is 4.",
     "complexity:b57b2d6ab0dab59ca961672260eed1c437e452e4888f6d6f44e26d4df3839595:Function 'deriveOutcome' has a complexity of 16. Maximum allowed is 12.",

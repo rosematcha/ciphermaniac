@@ -36,10 +36,11 @@ const isPlayedNow = (format: FormatScope) => format.window.kind !== 'range' && f
 
 /** Reports beside the majors, in the order they are preferred. */
 const PLAYED_NOW = FORMAT_SCOPES.filter(isPlayedNow).map(format => formatScopeKey(format.id));
-const OTHER_REPORTS = [...PLAYED_NOW, formatScopeKey('efg'), formatScopeKey('city-leagues'), ONLINE_META_NAME];
+const CLOSED_ERAS = FORMAT_SCOPES.filter(({ window }) => window.kind === 'range').map(({ id }) => formatScopeKey(id));
+const OTHER_REPORTS = [...PLAYED_NOW, ...CLOSED_ERAS, formatScopeKey('city-leagues'), ONLINE_META_NAME];
 
 /** Eras whose archetypes can share a name with a later one and nothing else: Tyranitar, Gengar. */
-const OLD_ERAS = new Set([formatScopeKey('rspk'), formatScopeKey('worlds-2010')]);
+const OLD_ERAS = new Set(['rspk', 'worlds-2010', 'sum-lot'].map(formatScopeKey));
 
 interface ArchiveEntry {
   /** Index into {@link ArchivePayload.events} of the report to open. */

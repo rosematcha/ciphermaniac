@@ -109,15 +109,6 @@ export const FORMAT_SCOPES: readonly FormatScope[] = [
     canon: { sets: { oldest: 'BLW', also: ['BWP'] }, prefer: 'newest' }
   },
   {
-    id: 'eternal',
-    label: 'Eternal',
-    window: { kind: 'days', days: 365 },
-    source: { kind: 'limitless-online', format: 'CUSTOM', organizerId: 90, nameIncludes: 'Eternal' },
-    minFieldPlayers: 0,
-    minMatchupFieldPlayers: 0,
-    canon: { sets: 'all', prefer: 'newest' }
-  },
-  {
     // Gym Leader Challenge: singleton, one type per deck, Expanded's card pool.
     // Limitless names each deck by its type.
     id: 'glc',
@@ -129,19 +120,57 @@ export const FORMAT_SCOPES: readonly FormatScope[] = [
     canon: { sets: { oldest: 'BLW', also: ['BWP'] }, prefer: 'newest' }
   },
   {
-    id: 'rspk',
-    label: 'RS-PK',
-    window: { kind: 'days', days: 60 },
-    source: { kind: 'limitless-online', format: 'EX' },
+    id: 'eternal',
+    label: 'Eternal',
+    window: { kind: 'days', days: 365 },
+    source: { kind: 'limitless-online', format: 'CUSTOM', organizerId: 90, nameIncludes: 'Eternal' },
+    minFieldPlayers: 0,
+    minMatchupFieldPlayers: 0,
+    canon: { sets: 'all', prefer: 'newest' }
+  },
+  {
+    // Standard while Ascended Heroes was its newest set, plus the retro events
+    // played in that format since (formatMeta's FORMAT_EVENTS) and its majors.
+    // Online play rotated on 2026-03-26.
+    id: 'svi-asc',
+    label: 'SVI-ASC',
+    window: { kind: 'range', start: '2026-03-06', end: '2026-03-26' },
+    source: { kind: 'limitless-online', format: 'STANDARD' },
     minFieldPlayers: 4,
     minMatchupFieldPlayers: 8,
-    // ex Ruby & Sapphire through ex Power Keepers, POP 1-5 and the Nintendo
-    // black star promos. Basic energies show their Expedition prints.
     canon: {
-      sets: { oldest: 'RS', newest: 'P5', also: ['NP'] },
+      sets: { oldest: 'SVI', newest: 'ASC', also: ['SVP'] },
       prefer: 'oldest',
-      basicEnergy: { set: 'E1', types: EX_ERA_BASIC_TYPES }
+      basicEnergy: { set: 'SVE', types: BASIC_TYPES }
     }
+  },
+  {
+    // Standard from Paradox Rift's release until Temporal Forces' on
+    // 2024-03-22, when online play rotated. An event whose lists play a card
+    // newer than Paldean Fates ran after rotation and is left out.
+    id: 'efg',
+    label: 'EFG',
+    window: { kind: 'range', start: '2023-11-03', end: '2024-03-22' },
+    // The era's Regionals join it too (formatMeta's FORMAT_MAJORS).
+    source: { kind: 'limitless-online', format: 'STANDARD' },
+    minFieldPlayers: 4,
+    minMatchupFieldPlayers: 8,
+    canon: {
+      sets: { oldest: 'BST', newest: 'PAF', also: ['SP'] },
+      prefer: 'oldest',
+      basicEnergy: { set: 'BRS', types: BASIC_TYPES }
+    }
+  },
+  {
+    // The 2018-19 majors (formatMeta's FORMAT_MAJORS) and every retro event
+    // since. Move `end` past a new retro event to add it.
+    id: 'sum-lot',
+    label: 'SUM-LOT',
+    window: { kind: 'range', start: '2018-11-16', end: '2026-12-23' },
+    source: { kind: 'limitless-online', format: 'SUMLOT' },
+    minFieldPlayers: 4,
+    minMatchupFieldPlayers: 8,
+    canon: { sets: { oldest: 'SUM', newest: 'LOT', also: ['SMP'] }, prefer: 'oldest' }
   },
   {
     // Diamond & Pearl through Unleashed and the DP promos. Basic energies show
@@ -160,20 +189,18 @@ export const FORMAT_SCOPES: readonly FormatScope[] = [
     }
   },
   {
-    // Standard from Paradox Rift's release until Temporal Forces' on
-    // 2024-03-22, when online play rotated. An event whose lists play a card
-    // newer than Paldean Fates ran after rotation and is left out.
-    id: 'efg',
-    label: 'EFG',
-    window: { kind: 'range', start: '2023-11-03', end: '2024-03-22' },
-    // The era's Regionals join it too (formatMeta's FORMAT_MAJORS).
-    source: { kind: 'limitless-online', format: 'STANDARD' },
+    id: 'rspk',
+    label: 'RS-PK',
+    window: { kind: 'days', days: 60 },
+    source: { kind: 'limitless-online', format: 'EX' },
     minFieldPlayers: 4,
     minMatchupFieldPlayers: 8,
+    // ex Ruby & Sapphire through ex Power Keepers, POP 1-5 and the Nintendo
+    // black star promos. Basic energies show their Expedition prints.
     canon: {
-      sets: { oldest: 'BST', newest: 'PAF', also: ['SP'] },
+      sets: { oldest: 'RS', newest: 'P5', also: ['NP'] },
       prefer: 'oldest',
-      basicEnergy: { set: 'BRS', types: BASIC_TYPES }
+      basicEnergy: { set: 'E1', types: EX_ERA_BASIC_TYPES }
     }
   }
 ];
@@ -228,6 +255,8 @@ export interface FormatsIndexEntry {
   windowEnd: string;
   /** A closed era's build inputs; the producer rebuilds it only when they change. */
   fingerprint?: string;
+  /** Builds a closed era has made while the site lacked some of its cards' data. */
+  cardDataWaits?: number;
 }
 
 export interface FormatsIndex {

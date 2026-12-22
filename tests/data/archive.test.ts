@@ -178,6 +178,7 @@ test('a card opens on a format still played, then its major, then any report wit
   assert.equal(opensOn({ 'format:expanded': 19, 'format:eternal': 20, [MAJOR]: 900 }).open, 'format:eternal');
   assert.equal(opensOn({ 'format:expanded': 19, 'format:efg': 500, [MAJOR]: 3 }).open, MAJOR);
   assert.equal(opensOn({ 'format:city-leagues': 90, 'format:efg': 20, 'format:glc': 19 }).open, 'format:efg');
+  assert.equal(opensOn({ 'format:city-leagues': 90, 'format:svi-asc': 20 }).open, 'format:svi-asc');
   assert.equal(opensOn({ 'format:city-leagues': 20, 'format:glc': 19 }).open, 'format:city-leagues');
   assert.equal(opensOn({ 'format:glc': 3, 'format:rspk': 7, 'format:efg': 5 }).open, 'format:rspk');
 });
@@ -197,7 +198,11 @@ test('an archetype opens under its report’s slug, and an old era’s only wher
       deck('format:worlds-2010', 'Tyranitar'),
       deck('format:rspk', 'Bombtar'),
       deck('format:expanded', 'Gardevoir'),
-      deck('format:efg', 'Fusion_Mew', 'Fusion Mew')
+      deck('format:efg', 'Fusion_Mew', 'Fusion Mew'),
+      deck('format:city-leagues', 'Malamar'),
+      event('format:sum-lot', [], {
+        archetypes: ['Malamar', 'Passimian'].map(name => ({ name, label: name, deckCount: 40 }))
+      })
     ]
   );
   assert.deepEqual(
@@ -206,6 +211,8 @@ test('an archetype opens under its report’s slug, and an old era’s only wher
       ['Bombtar', 'Bombtar', 'format:rspk'],
       ['Fusion_Mew', 'Fusion Mew', 'format:efg'],
       ['Gardevoir', 'gardevoir', 'format:expanded'],
+      ['Malamar', 'Malamar', 'format:city-leagues'],
+      ['Passimian', 'Passimian', 'format:sum-lot'],
       ['tyranitar', 'tyranitar', MAJOR]
     ]
   );
