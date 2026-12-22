@@ -80,6 +80,11 @@ export function toneClass(wr: number | null): string {
   return wr > 50 ? 'mu-pos' : 'mu-neg';
 }
 
+/** Tone a win rate only when its 95% range stays on one side of 50%, as a vs all change is toned. */
+export function rateToneClass(wr: number | null, range: Pick<WilsonRange, 'low' | 'high'> | null): string {
+  return range && (range.low > 50 || range.high < 50) ? toneClass(wr) : 'mu-flat';
+}
+
 /** What a row needs to be sorted. */
 interface Sortable {
   prevalence: number | null;

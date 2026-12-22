@@ -16,6 +16,8 @@ export interface ArchetypeList {
   /** Unique across every source merged into the tab. */
   key: string;
   record: ListRecord;
+  /** Tournament key of the index it came from, which `record.id` numbers. */
+  source: string;
   venue: Venue;
   /** From a source beside the scope's own report: a recent major on the online scope. */
   secondary?: true;
@@ -396,7 +398,7 @@ export function creditGroup(group: Same60Group, credits: Readonly<Record<string,
     : { ...group.face.record, player, placement, country: '', event: { id: '', name, date, players } };
   // The group keeps its key, so a row opened before the credits land stays open.
   return {
-    face: { key: group.face.key, venue: found?.venue ?? 'live', record },
+    face: { ...group.face, venue: found?.venue ?? 'live', record },
     others: all.filter(list => list !== found).sort(byFinish)
   };
 }

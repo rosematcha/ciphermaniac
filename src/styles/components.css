@@ -2240,7 +2240,7 @@ a.home-major:hover .home-major-name {
   min-width: 0;
   max-width: 100%;
 }
-.mx-opp .mu-opp {
+.mx-table .mu-opp {
   display: flex;
 }
 .mu-opp .cardname {
@@ -2248,6 +2248,12 @@ a.home-major:hover .home-major-name {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
+}
+.mu-mirror {
+  flex: none;
+  margin-left: -4px;
+  font-style: italic;
+  color: var(--muted);
 }
 .mu-pos {
   color: var(--positive);
@@ -2262,11 +2268,10 @@ a.home-major:hover .home-major-name {
 .mx-table .mx-change {
   font-weight: 600;
 }
-.mx-table .mx-change.mu-flat {
+.mx-table .mu-flat {
   font-weight: 400;
 }
-.mx-table .mx-share,
-.mx-table .mx-rec {
+.mx-table .mx-share {
   color: var(--muted);
 }
 .mx-table .mx-bar-col {
@@ -2298,13 +2303,12 @@ a.home-major:hover .home-major-name {
   top: 0;
   bottom: 0;
   border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
 }
 .mx-fill.mu-pos {
-  left: 50%;
   background: var(--positive);
 }
 .mx-fill.mu-neg {
-  right: 50%;
   background: var(--negative);
 }
 .mx-thin td,

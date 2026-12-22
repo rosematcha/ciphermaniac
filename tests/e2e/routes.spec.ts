@@ -553,7 +553,7 @@ test('a legacy archetype tournament link is adopted and rewritten', async ({ pag
 
 test('archetype matchups show a 95% range for each row', async ({ page }) => {
   await gotoClean(page, '/archetypes/Dragapult?tab=matchups');
-  await expect(page.locator('.mx-bar[title^="95% interval"]').first()).toBeVisible();
+  await expect(page.locator('.mx-wr[title*="95% interval"]').first()).toBeVisible();
 });
 
 /** Hold every request matching `pattern` until the returned release is called. */
@@ -692,7 +692,7 @@ test('the Matchups tab loads under its own skeleton, keeping the page and scroll
 
   await releaseProfiles();
   await releaseTrends();
-  await expect(page.locator('.mx-bar[title^="95% interval"]').first()).toBeVisible();
+  await expect(page.locator('.mx-wr[title*="95% interval"]').first()).toBeVisible();
 });
 
 test('matchups count only the rounds of lists that pass the card filter', async ({ page }) => {
@@ -716,18 +716,18 @@ test('matchups count only the rounds of lists that pass the card filter', async 
   );
   await gotoClean(page, '/archetypes/Dragapult?tab=matchups');
   const row = page.getByRole('row', { name: /^Gardevoir/ });
-  await expect(row.locator('.mx-rec')).toHaveText('2-2-0');
+  await expect(row.locator('.mx-rec')).toHaveText(/\b2-2-0\b/);
 
   await page.getByRole('button', { name: 'Find a card' }).click();
   await page.getByRole('searchbox', { name: 'Search cards' }).fill('boss');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: /Without it/ }).click();
   await page.keyboard.press('Escape');
-  await expect(row.locator('.mx-rec')).toHaveText('0-2-0');
-  // A filtered mirror is its pilots' record against every Dragapult, toned like any matchup.
+  await expect(row.locator('.mx-rec')).toHaveText(/\b0-2-0\b/);
+  // A filtered mirror is its pilots' record against every Dragapult, gray as one game settles nothing.
   const mirror = page.getByRole('row', { name: /^Dragapult \(mirror\)/ }).locator('.mx-wr');
-  await expect(mirror).toHaveText('100%');
-  await expect(mirror).not.toHaveClass(/mu-flat/);
+  await expect(mirror).toHaveText(/^100%\s+1-0-0\b/);
+  await expect(mirror).toHaveClass(/mu-flat/);
   // A link to this page would drop the scope, so the mirror row has none.
   await expect(page.getByRole('row', { name: /^Dragapult \(mirror\)/ }).getByRole('link')).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'vs all' })).toBeVisible();
@@ -772,7 +772,7 @@ test('Matchups ignores a venue picked on All cards and keeps it for the other ta
   });
   await gotoClean(page, '/archetypes/Dragapult');
   const venue = page.getByRole('combobox', { name: 'Venue', exact: true });
-  await venue.selectOption({ label: 'In person' });
+  await venue.selectOption({ label: 'In person only' });
   await page.getByRole('tab', { name: 'Matchups', exact: true }).click();
   await expect(page.locator('.matchups')).toBeVisible();
   // Its card menu counts every venue too: the online list's card stays pickable.

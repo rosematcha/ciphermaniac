@@ -163,5 +163,12 @@ test('a filter recounts matchups from the rounds of the pilots it keeps', () => 
     [[1, 1, 2, 4]]
   );
   const kept = tallyRounds(payload, list => list !== 1);
-  assert.deepEqual(kept.get('Slowking'), { wins: 2, losses: 0, ties: 1, doubleLosses: 0, matches: 3 });
+  assert.deepEqual(kept.get('slowking'), {
+    label: 'Slowking',
+    wins: 2,
+    losses: 0,
+    ties: 1,
+    doubleLosses: 0,
+    matches: 3
+  });
 });

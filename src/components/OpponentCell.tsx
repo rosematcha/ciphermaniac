@@ -1,3 +1,4 @@
+import { Show } from 'solid-js';
 import type { ArchetypeIndexEntry } from '../types';
 import { getArchetypeIconMap, normalizeArchetypeKey, resolveArchetypeIcons } from '../lib/data';
 import { ArchetypeIcons } from './ArchetypeIcon';
@@ -29,6 +30,8 @@ export function buildArchetypeIndexByKey(entries: ArchetypeIndexEntry[]): Map<st
 }
 
 export interface OpponentMeta {
+  /** The index's spelling of the opponent, or the one given when it isn't in the index. */
+  label: string;
   /** Route slug (index `name`), or null if the opponent isn't in the index. */
   slug: string | null;
   iconSlugs: string[];
@@ -43,14 +46,17 @@ export function resolveOpponentMeta(
 ): OpponentMeta {
   const entry = indexByKey.get(normalizeArchetypeKey(label));
   const iconSlugs = resolveArchetypeIcons({ label, name: entry?.name, icons: entry?.icons }, iconMap);
-  return { slug: entry?.name ?? null, iconSlugs, percent: entry?.percent ?? null };
+  return { label: entry?.label ?? label, slug: entry?.name ?? null, iconSlugs, percent: entry?.percent ?? null };
 }
 
-export function OpponentCell(props: { label: string; iconSlugs: string[] }) {
+export function OpponentCell(props: { label: string; iconSlugs: string[]; mirror?: boolean }) {
   return (
     <span class='mu-opp'>
       <ArchetypeIcons slugs={props.iconSlugs} size={20} reserveSlot />
       <span class='cardname'>{props.label}</span>
+      <Show when={props.mirror}>
+        <span class='mu-mirror'> (mirror)</span>
+      </Show>
     </span>
   );
 }

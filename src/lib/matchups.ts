@@ -10,6 +10,7 @@
  */
 import { type MatchupProfile, normalizeArchetypeKey, type OnlineMatchupRecord } from './data';
 import type { ArchetypeRoundsPayload } from '../../shared/data/reports/archetypeRounds';
+import type { ArchetypeIndexEntry } from '../types';
 import { WR_MIN_GAMES } from './confidence';
 
 /** A win is worth 3× a tie — Pokémon match points (win 3, tie 1, loss 0). */
@@ -299,6 +300,8 @@ export function rowsFromOnlineMatchups(matchups: Record<string, OnlineMatchupRec
 
 /** A pilot-side count of the rounds against one opponent. */
 export interface RoundTally {
+  /** The opponent as first spelled. */
+  label: string;
   wins: number;
   losses: number;
   ties: number;
@@ -313,24 +316,92 @@ export type RoundFilter = (list: number) => boolean;
 const RESULT_FIELD = ['losses', 'wins', 'ties', 'doubleLosses'] as const;
 
 /**
- * Count the kept rounds per opponent label.
+ * Count the kept rounds per opponent, one however each source spells it.
  * @param payload - The archetype's rounds
  * @param keep - Which rounds count
- * @returns Opponent label -> tally
+ * @param out - Tallies to add to
+ * @returns Opponent archetype key -> tally
  */
-export function tallyRounds(payload: ArchetypeRoundsPayload, keep: RoundFilter): Map<string, RoundTally> {
-  const out = new Map<string, RoundTally>();
+export function tallyRounds(
+  payload: ArchetypeRoundsPayload,
+  keep: RoundFilter,
+  out = new Map<string, RoundTally>()
+): Map<string, RoundTally> {
+  const opponents = payload.opponents.map(label => [label, normalizeArchetypeKey(label)]);
   for (const [list, opponent, result] of payload.rounds) {
     if (!keep(list)) {
       continue;
     }
-    const label = payload.opponents[opponent];
-    const tally = out.get(label) ?? { wins: 0, losses: 0, ties: 0, doubleLosses: 0, matches: 0 };
+    const [label, key] = opponents[opponent];
+    const tally = out.get(key) ?? { label, wins: 0, losses: 0, ties: 0, doubleLosses: 0, matches: 0 };
     tally[RESULT_FIELD[result]] += 1;
     tally.matches += 1;
-    out.set(label, tally);
+    out.set(key, tally);
   }
   return out;
+}
+
+/** The archetype's rounds at one event, or in the online window. */
+export interface RoundsSource {
+  tournament: string;
+  rounds: ArchetypeRoundsPayload;
+}
+
+/** Which rounds count at each source. List numbers repeat between events, so each source has its own filter. */
+export type SourceFilter = (tournament: string) => RoundFilter;
+
+/** Count the kept rounds of every source together, each game once. */
+export function tallySources(sources: readonly RoundsSource[], keep: SourceFilter | null): Map<string, RoundTally> {
+  const out = new Map<string, RoundTally>();
+  for (const { tournament, rounds } of sources) {
+    tallyRounds(rounds, keep ? keep(tournament) : () => true, out);
+  }
+  return out;
+}
+
+/** Every deck in the scope an index entry's share is out of, including those too rare for the index. */
+export function scopeDecks(entry: Pick<ArchetypeIndexEntry, 'deckCount' | 'percent'> | undefined): number | null {
+  const { deckCount, percent } = entry ?? {};
+  return deckCount && percent && percent > 0 && Number.isFinite(percent)
+    ? Math.round((deckCount * 100) / percent)
+    : null;
+}
+
+/** A scope's archetype index, and its lists per archetype key where the index leaves rare decks out. */
+export interface ShareScope {
+  index: readonly ArchetypeIndexEntry[];
+  listed?: ReadonlyMap<string, number> | null;
+}
+
+/** How many decks in the scope played an archetype key, or null when the index leaves it out and its lists aren't in. */
+function deckCounter({ index, listed }: ShareScope, decks: number): (key: string) => number | null {
+  const counts = new Map(index.map(entry => [normalizeArchetypeKey(entry.label), entry.deckCount ?? 0]));
+  const whole = [...counts.values()].reduce((sum, count) => sum + count, 0) >= decks;
+  const absent = (key: string) => (listed ? (listed.get(key) ?? 0) : null);
+  return key => counts.get(key) ?? (whole ? 0 : absent(key));
+}
+
+/**
+ * An archetype's percent of the decks in several scopes taken together, by
+ * label. Null unless every scope can count it, as a share of what some of them
+ * know would read low.
+ */
+export function pooledShares(scopes: readonly ShareScope[]): (label: string) => number | null {
+  const sizes = scopes.map(({ index }) => scopeDecks(index.find(entry => scopeDecks(entry))) ?? 0);
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  const counters = scopes.map((scope, i) => deckCounter(scope, sizes[i]));
+  return label => {
+    const key = normalizeArchetypeKey(label);
+    let sum = 0;
+    for (const count of counters) {
+      const decks = count(key);
+      if (decks === null) {
+        return null;
+      }
+      sum += decks;
+    }
+    return sum > 0 && !sizes.includes(0) ? (100 * sum) / total : null;
+  };
 }
 
 /**
@@ -344,8 +415,8 @@ export function rowsFromRounds(
   splitMirror: boolean
 ): MatchupRowCore[] {
   const me = normalizeArchetypeKey(label);
-  return [...tallies].map(([opponentLabel, tally]) => {
-    const isMirror = normalizeArchetypeKey(opponentLabel) === me;
+  return [...tallies].map(([key, { label: opponentLabel, ...tally }]) => {
+    const isMirror = key === me;
     if (isMirror && !splitMirror) {
       const half = (n: number) => Math.round(n / 2);
       const pairs = { ties: half(tally.ties), doubleLosses: half(tally.doubleLosses), matches: half(tally.matches) };

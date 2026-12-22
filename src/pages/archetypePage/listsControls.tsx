@@ -4,9 +4,9 @@ import type { Venue } from './listsModel';
 import type { CardRule, FilterSpec } from './filterModel';
 
 const VENUE_OPTIONS: { value: FilterSpec['venue']; label: string }[] = [
-  { value: 'all', label: 'All events' },
-  { value: 'live', label: 'In person' },
-  { value: 'online', label: 'Online' }
+  { value: 'all', label: 'Online + in person' },
+  { value: 'online', label: 'Online only' },
+  { value: 'live', label: 'In person only' }
 ];
 
 const FINISH_OPTIONS = [
@@ -24,7 +24,8 @@ const FINISH_OPTIONS = [
 /** The page's filters, shared by All cards and Lists, owned by the page so the toolbar can hold them. */
 export function createListsState() {
   const [finish, setFinish] = createSignal('all');
-  const [venue, setVenue] = createSignal<Venue | 'all'>('all');
+  /** Null until one is picked, when each tab opens on its own. */
+  const [venue, setVenue] = createSignal<Venue | 'all' | null>(null);
   const [rules, setRules] = createSignal<readonly CardRule[]>([]);
   /** Set a card's rule, keeping its place among the others. */
   const setRule = (key: string, card: ListCard, allow: readonly number[]) =>
@@ -37,41 +38,59 @@ export function createListsState() {
   const clearRules = () => setRules([]);
   const reset = () => {
     setFinish('all');
-    setVenue('all');
+    setVenue(null);
     setRules([]);
   };
-  const spec = (): FilterSpec => ({ finish: finish(), venue: venue(), rules: rules() });
+  const spec = (): FilterSpec => ({ finish: finish(), venue: venue() ?? 'all', rules: rules() });
   return { finish, setFinish, venue, setVenue, rules, setRule, dropRule, clearRules, reset, spec };
 }
 export type ListsState = ReturnType<typeof createListsState>;
 
-/** Finish tier, and venue when both are present, for the page toolbar. */
-export function ListsControls(props: { state: ListsState; bothVenues: boolean }) {
+export interface VenueMenu {
+  /** The venue on screen, and the one the tab opens on. */
+  value: FilterSpec['venue'];
+  home: FilterSpec['venue'];
+  /** The majors In person counts beside the online scope; null on a scope without them. */
+  majors: readonly string[] | null;
+}
+
+/** "2026-12-04, Regional Championship Las Vegas" as "Las Vegas". */
+const cityOf = (key: string): string => key.slice(12).replace(/^.*(Championships?|Event) /, '');
+
+/** Finish tier, and venue when there are two, for the page toolbar. */
+export function ListsControls(props: { state: ListsState; venue: VenueMenu | null }) {
   return (
     <>
-      <Show when={props.bothVenues}>
-        <FilterSelect
-          label='Venue'
-          options={VENUE_OPTIONS}
-          value={props.state.venue()}
-          onSelect={props.state.setVenue}
-        />
+      <Show when={props.venue}>
+        {menu => (
+          <FilterSelect
+            label='Venue'
+            options={VENUE_OPTIONS}
+            value={menu().value}
+            home={menu().home}
+            title={menu().value === 'online' ? undefined : menu().majors?.map(cityOf).join(', ')}
+            onSelect={props.state.setVenue}
+          />
+        )}
       </Show>
       <FilterSelect
         label='Finish'
         options={FINISH_OPTIONS}
         value={props.state.finish()}
+        home='all'
         onSelect={props.state.setFinish}
       />
     </>
   );
 }
 
-/** A native menu whose first option is the unfiltered "all"; any other pick marks it on. */
+/** A native menu, marked on away from its home option. */
 function FilterSelect<T extends string>(props: {
   label: string;
   options: { value: T; label: string }[];
   value: T;
+  home: T;
+  title?: string;
   onSelect: (value: T) => void;
 }) {
   const pick = (index: number) => {
@@ -83,8 +102,9 @@ function FilterSelect<T extends string>(props: {
   return (
     <select
       class='select'
-      classList={{ 'is-on': props.value !== 'all' }}
+      classList={{ 'is-on': props.value !== props.home }}
       aria-label={props.label}
+      title={props.title}
       value={props.value}
       onChange={e => pick(e.currentTarget.selectedIndex)}
     >

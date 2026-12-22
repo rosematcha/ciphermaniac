@@ -127,18 +127,44 @@ export function subset(pool: FilterPool, spec: FilterSpec, skip: string | null =
   return pool.lists.filter(list => inScope(list, spec) && spec.rules.every(r => r.key === skip || passes(list, r)));
 }
 
-/**
- * The lists All cards counts: the scope's own that pass, unless a venue is
- * picked, which counts that venue's lists wherever they came from (In person
- * on the online scope is only the majors it adds).
- */
-export function cardLists(pool: FilterPool, spec: FilterSpec): PoolList[] {
-  return subset(pool, spec).filter(list => spec.venue !== 'all' || !list.list.secondary);
-}
-
 /** Whether any filter narrows the lists. */
 export function isFiltered(spec: FilterSpec): boolean {
   return spec.rules.length > 0 || spec.finish !== 'all' || spec.venue !== 'all';
+}
+
+/** What a tab counts: the lists its card strip reads, and the filters over them. */
+export interface TabView {
+  pool: FilterPool | undefined;
+  spec: FilterSpec;
+  /** All cards counts these lists; otherwise the scope's report already has the figures. */
+  recount: boolean;
+}
+
+export type PageTab = 'cards' | 'lists' | 'matchups' | 'history';
+
+/** The pool without the lists `keep` drops. Its cards stay, so a filtered one keeps its art and name. */
+const poolOf = (pool: FilterPool | undefined, keep: (list: ArchetypeList) => boolean): FilterPool | undefined =>
+  pool && { ...pool, lists: pool.lists.filter(entry => keep(entry.list)) };
+
+/**
+ * What a tab counts for the page's filters. On Matchups the venue picks whose
+ * rounds count, so it isn't a filter there. All cards has its own scope's
+ * lists in the report, which is what Online means beside the majors. History
+ * counts no lists.
+ * @param pooled - The scope shows its majors beside its own lists
+ */
+export function tabView(tab: PageTab, pool: FilterPool | undefined, spec: FilterSpec, pooled: boolean): TabView {
+  if (tab === 'history') {
+    return { pool, spec, recount: false };
+  }
+  const whole: FilterSpec = { ...spec, venue: 'all' };
+  if (tab === 'matchups') {
+    return { pool: pooled ? poolOf(pool, list => inVenue(list, spec.venue)) : pool, spec: whole, recount: false };
+  }
+  if (tab === 'cards' && spec.venue === (pooled ? 'online' : 'all')) {
+    return { pool: poolOf(pool, list => !list.secondary), spec: whole, recount: isFiltered(whole) };
+  }
+  return { pool, spec, recount: true };
 }
 
 /** Lists per copy count (index 0 to 4, where 4 is four or more). */

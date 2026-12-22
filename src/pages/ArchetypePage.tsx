@@ -40,22 +40,23 @@ import { MatchupsPanel } from '../components/MatchupsPanel';
 import { latestValue, resolved } from '../lib/resource';
 import { fetchArchetypeWinRate, type WinRateAggregate } from '../lib/archetypeWinRate';
 import { matchPointWilson, sampleTier } from '../lib/confidence';
+import { scopeDecks } from '../lib/matchups';
 import { formatRange } from '../components/matchupsPanel/model';
 import { estimateDeckCost } from '../lib/deckCost';
 import { cardSections } from './archetypePage/cardSections';
 import { shareTrend } from './archetypePage/shareTrend';
-import { createListsState, ListsControls } from './archetypePage/listsControls';
-import { buildPool, cardLists, type FilterSpec, isFiltered, poolItems, subset } from './archetypePage/filterModel';
+import { ListsControls } from './archetypePage/listsControls';
+import { type PageTab, poolItems, subset } from './archetypePage/filterModel';
 import { FilterStrip } from './archetypePage/FilterStrip';
+import { createPageFilters } from './archetypePage/pageFilters';
+import { VenueMissing } from '../components/VenueMissing';
 import { History } from './history/History';
 import { createHistoryNavigation } from './history/landing';
 import { historyHref, type HistoryView, historyView, type Place } from './history/model';
 import '../styles/pages/archetype.css';
 import '../styles/pages/archetype-tiers.css';
 
-type ArchTab = 'cards' | 'lists' | 'matchups' | 'history';
-
-const TAB_OPTIONS: { value: ArchTab; label: string }[] = [
+const TAB_OPTIONS: { value: PageTab; label: string }[] = [
   { value: 'cards', label: 'All cards' },
   { value: 'lists', label: 'Lists' },
   { value: 'matchups', label: 'Matchups' }
@@ -67,7 +68,7 @@ const HISTORY_TAB: (typeof TAB_OPTIONS)[number] = { value: 'history', label: 'Hi
  * The tab an address asks for. The tabs it no longer has ('core', 'tech' and 'advanced' became All
  * cards) land on All cards, as does no tab at all.
  */
-const tabIn = (param: unknown): ArchTab =>
+const tabIn = (param: unknown): PageTab =>
   [...TAB_OPTIONS, HISTORY_TAB].find(option => option.value === param)?.value ?? 'cards';
 
 /** Cards under this inclusion % wait behind each section's end cell. */
@@ -124,7 +125,7 @@ export function ArchetypePage() {
   // default and stays out. The signal opens a tab before the router has caught up with the address.
   const [tab, setTab] = createSignal(tabIn(searchParams.tab));
   createEffect(on(() => tabIn(searchParams.tab), setTab, { defer: true }));
-  const openTab = (next: ArchTab) => {
+  const openTab = (next: PageTab) => {
     setTab(next);
     setSearchParams({ tab: next === 'cards' ? undefined : next }, { replace: true });
   };
@@ -239,8 +240,8 @@ interface ArchetypeBodyProps {
   indexPending: boolean;
   /** Key of the report the archive opened the deck from, when the selected scope lacks it. */
   archivedFrom: string | null;
-  tab: ArchTab;
-  onTabChange: (t: ArchTab) => void;
+  tab: PageTab;
+  onTabChange: (t: PageTab) => void;
   history: HistoryView | null;
   historyHref: (place: Place) => string;
   onGo: (key: string, href: string) => void;
@@ -261,15 +262,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
   // from the entry's own deckCount/percent pair (exact by construction) rather
   // than summing the index, which under-counts scopes whose index omits
   // below-threshold archetypes and would disagree with the displayed share.
-  const metaTotal = createMemo(() => {
-    const entry = props.indexEntry;
-    const count = entry?.deckCount;
-    const pct = entry?.percent;
-    if (!count || !pct || !Number.isFinite(pct) || pct <= 0) {
-      return null;
-    }
-    return Math.round((count * 100) / pct);
-  });
+  const metaTotal = createMemo(() => scopeDecks(props.indexEntry));
 
   // Aggregate event win rate. The online index ships it precomputed from the
   // same matchup rows the Matchups tab reads; other scopes compute it from
@@ -321,59 +314,21 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     return points.length >= 2 ? points : null;
   });
 
-  // Lists back the filters on every tab (the online index is ~1.4 MB raw), and
-  // stay loaded, so switching tabs never refetches.
-  const listsState = createListsState();
-  const [archetypeLists] = createResource(
-    () => ({ t: props.tournament, names: [props.slug, props.label] }),
-    ({ t, names }) => import('./archetypePage/loadLists').then(m => m.fetchArchetypeLists(t, names)).catch(() => [])
-  );
-  const listsData = () => latestValue(archetypeLists);
-  const pool = createMemo(() => {
-    const lists = listsData();
-    return lists ? buildPool(lists) : undefined;
-  });
-  // A scope without a list index (an event built before lists.json)
-  // has nothing to filter: it keeps the report, and the controls stay in place
-  // but inert, so the page doesn't shift when that becomes known.
-  const filterable = () => (pool()?.lists.length ?? 1) > 0;
-  // Filtered, All cards counts the lists the filters leave (see cardLists);
-  // otherwise it shows the report. A filter set before the lists land keeps
-  // the report on screen, dimmed, until there is something to count.
-  const filtered = () => filterable() && isFiltered(listsState.spec());
+  // The page's filters, over every list of the archetype.
+  const filters = createPageFilters(props);
+  const { state: listsState, pool, view } = filters;
+  // Recounted, All cards shows the lists the filters leave; otherwise it shows
+  // the report. A filter set before the lists land keeps the report on screen,
+  // dimmed, until there is something to count.
+  const filtered = () => filters.filterable() && view().recount;
   const waiting = () => filtered() && !pool();
   const cardItems = createMemo<CardItem[]>(() => {
     const items = props.report.items as CardItem[];
-    const p = pool();
-    if (!filtered() || !p) {
-      return items;
-    }
-    return poolItems(p, cardLists(p, listsState.spec()), items);
+    const { pool: p, spec } = view();
+    return filtered() && p ? poolItems(p, subset(p, spec), items) : items;
   });
   const sections = createMemo(() => cardSections(cardItems()));
-  // Matchups count the rounds of the scope's own pilots whose lists pass. The
-  // venue doesn't apply, as the scope's rounds are all its own venue's, so it
-  // is ignored there and kept for the other tabs.
-  const matchupSpec = (): FilterSpec => ({ ...listsState.spec(), venue: 'all' });
-  const matchupFiltered = () => filterable() && isFiltered(matchupSpec());
-  const matchupLists = createMemo(() => {
-    const p = pool();
-    const spec = matchupSpec();
-    if (!matchupFiltered() || !p) {
-      return null;
-    }
-    const ids = new Set(
-      subset(p, spec)
-        .filter(l => !l.list.secondary)
-        .map(l => l.list.record.id)
-    );
-    return (list: number) => ids.has(list);
-  });
-
-  const bothVenues = createMemo(() => {
-    const venues = new Set((listsData() ?? []).map(l => l.venue));
-    return venues.size > 1;
-  });
+  const loaded = () => filters.missing().length === 0;
 
   return (
     <FanTranslationCredited when={hasJapanOnlyCard(props.report.items as CardItem[])}>
@@ -411,22 +366,21 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
           />
           <div
             class='arche-toolbar-controls has-filters'
-            classList={{ 'is-inert': !filterable() }}
-            inert={!filterable()}
+            classList={{ 'is-inert': !filters.filterable() }}
+            inert={!filters.filterable()}
           >
-            <ListsControls state={listsState} bothVenues={props.tab !== 'matchups' && bothVenues()} />
+            <ListsControls state={listsState} venue={filters.menu()} />
           </div>
         </div>
         <Show when={props.tab !== 'history'}>
-          <FilterStrip
-            pool={pool()}
-            state={props.tab === 'matchups' ? { ...listsState, spec: matchupSpec } : listsState}
-            label={props.label}
-          />
+          <FilterStrip pool={view().pool} state={{ ...listsState, spec: () => view().spec }} label={props.label} />
         </Show>
 
         <TabPanel tabs='archetype' selected={props.tab}>
-          <Show when={props.tab === 'cards'}>
+          <Show when={!loaded()}>
+            <VenueMissing missing={filters.missing()} onShow={listsState.setVenue} onRetry={filters.retry} />
+          </Show>
+          <Show when={props.tab === 'cards' && loaded()}>
             <Show
               when={sections().length > 0}
               fallback={
@@ -459,14 +413,14 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
             </Show>
           </Show>
 
-          <Show when={props.tab === 'lists'}>
+          <Show when={props.tab === 'lists' && loaded()}>
             {/* Its own boundaries: loading the chunk shows the tab's skeleton, not
               the app's, and a failed chunk costs the tab, not the page. */}
             <ErrorBoundary fallback={<p class='muted'>Couldn't load the lists. Reload the page.</p>}>
               <Suspense fallback={<Skeleton height='320px' />}>
                 <ListsTab
                   label={props.label}
-                  lists={listsData()}
+                  lists={filters.lists()}
                   pool={pool()}
                   state={listsState}
                   credited={trendEligible()}
@@ -481,15 +435,14 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               label={props.label}
               tournament={props.tournament}
               indexEntries={props.indexEntries}
-              lists={matchupLists()}
-              waiting={matchupFiltered() && !pool()}
+              {...filters.matchups}
             />
           </Show>
 
           <Show when={props.tab === 'history' && props.history}>
-            {view => (
+            {history => (
               <div class='hx-panel'>
-                <History view={view()} href={props.historyHref} onGo={props.onGo} left={props.left} />
+                <History view={history()} href={props.historyHref} onGo={props.onGo} left={props.left} />
               </div>
             )}
           </Show>

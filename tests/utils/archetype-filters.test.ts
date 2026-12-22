@@ -11,10 +11,10 @@ import type { ArchetypeList } from '../../src/pages/archetypePage/listsModel.ts'
 import {
   ANY,
   buildPool,
-  cardLists,
   type CardRule,
   type FilterPool,
   type FilterSpec,
+  isFiltered,
   lift,
   menuRows,
   NONE,
@@ -25,7 +25,8 @@ import {
   ruleText,
   searchGroups,
   stripCards,
-  subset
+  subset,
+  tabView
 } from '../../src/pages/archetypePage/filterModel.ts';
 
 const card = (name: string, count: number, category = 'trainer'): ListCard => ({
@@ -52,7 +53,7 @@ function list(cards: ListCard[], tags: string[] = []): ArchetypeList {
     cards: [...cards, card(`Filler ${seq}`, 1)],
     uids: new Set()
   };
-  return { key: `0:${seq}`, record, venue: 'online' };
+  return { key: `0:${seq}`, record, source: 'Online', venue: 'online' };
 }
 
 const spec = (rules: CardRule[] = [], finish = 'all'): FilterSpec => ({ finish, venue: 'all', rules });
@@ -232,16 +233,41 @@ test('two cards sharing a name are told apart by set, and filtered cards lead th
   assert.equal(stripCards(pool, spec([judge])).main[0].key, 'Judge');
 });
 
-test("All cards counts a picked venue's lists wherever they came from", () => {
+/** Players counted by a tab beside the majors: one online list, one from a major. */
+function counted(tab: 'cards' | 'lists' | 'matchups', venue: FilterSpec['venue'], pooled = true) {
   const own = list([card('Iono', 4)]);
-  const major: ArchetypeList = { ...list([card('Iono', 3)]), venue: 'live', secondary: true };
-  const pool = buildPool([own, major]);
-  assert.deepEqual(
-    cardLists(pool, spec()).map(l => l.list),
-    [own]
-  );
-  assert.deepEqual(
-    cardLists(pool, { ...spec(), venue: 'live' }).map(l => l.list),
-    [major]
-  );
+  const major: ArchetypeList = { ...list([card('Iono', 3)]), source: 'Major', venue: 'live', secondary: true };
+  const view = tabView(tab, buildPool([own, major]), { ...spec(), venue }, pooled);
+  const venues = subset(view.pool!, view.spec).map(l => l.list.venue);
+  return { venues, recount: view.recount, filtered: isFiltered(view.spec) };
+}
+
+test('All cards reads Online from its report and counts the lists for Both and In person', () => {
+  assert.deepEqual(counted('cards', 'online'), { venues: ['online'], recount: false, filtered: false });
+  assert.deepEqual(counted('cards', 'all'), { venues: ['online', 'live'], recount: true, filtered: false });
+  assert.deepEqual(counted('cards', 'live'), { venues: ['live'], recount: true, filtered: true });
+});
+
+test('on Matchups a venue picks the lists without being a filter', () => {
+  assert.deepEqual(counted('matchups', 'all'), { venues: ['online', 'live'], recount: false, filtered: false });
+  assert.deepEqual(counted('matchups', 'online'), { venues: ['online'], recount: false, filtered: false });
+  assert.deepEqual(counted('matchups', 'live'), { venues: ['live'], recount: false, filtered: false });
+});
+
+test('History counts no lists, so a venue that failed to load says nothing there', () => {
+  assert.equal(tabView('history', undefined, { ...spec(), venue: 'live' }, true).recount, false);
+});
+
+test('a scope without majors beside it keeps its report and every venue', () => {
+  assert.equal(counted('cards', 'all', false).recount, false);
+  assert.equal(counted('cards', 'online', false).recount, true);
+  assert.deepEqual(counted('matchups', 'live', false).venues, ['online', 'live'], 'Matchups ignores the venue');
+});
+
+test("a card only the majors play keeps its art and name where the majors don't count", () => {
+  const own = list([card('Iono', 4)]);
+  const major: ArchetypeList = { ...list([card('Boss', 1)]), source: 'Major', venue: 'live', secondary: true };
+  const { pool } = tabView('cards', buildPool([own, major]), { ...spec(), venue: 'online' }, true);
+  assert.equal(pool?.lists.length, 1);
+  assert.equal(pool?.labels.get('Boss'), 'Boss');
 });

@@ -60,7 +60,7 @@ function list(
     cards,
     uids: new Set()
   };
-  return { key: `0:${seq}`, record, venue: opts.venue ?? 'online' };
+  return { key: `0:${seq}`, record, source: 'Online', venue: opts.venue ?? 'online' };
 }
 
 const stock = () => [card('Boss', 3), card('Poffin', 4), card('Psychic Energy', 3)];
@@ -461,7 +461,12 @@ const REPRINT_PAYLOAD: ListIndexPayload = {
 };
 
 function reprintLists(db: SynonymDatabase | null): ArchetypeList[] {
-  return decodeListIndex(REPRINT_PAYLOAD, db).map(record => ({ key: String(record.id), record, venue: 'online' }));
+  return decodeListIndex(REPRINT_PAYLOAD, db).map(record => ({
+    key: String(record.id),
+    record,
+    source: 'Online',
+    venue: 'online'
+  }));
 }
 
 [null, EMPTY_DATABASE].forEach(db => {

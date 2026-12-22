@@ -17,6 +17,7 @@ import {
   formatRange,
   formatShare,
   formatWinRate,
+  rateToneClass,
   sortRows,
   toneClass
 } from '../../src/components/matchupsPanel/model.ts';
@@ -148,4 +149,11 @@ test('vs all stays untoned when either side is too small to trust, however lopsi
   assert.equal(Math.round(change.delta), 48);
   assert.equal(change.interval, null);
   assert.equal(deltaToneClass(change.delta, change.interval), 'mu-flat');
+});
+
+test('a win rate takes a color only when its range stays on one side of 50%', () => {
+  assert.equal(rateToneClass(42, { low: 39, high: 45 }), 'mu-neg');
+  assert.equal(rateToneClass(63, { low: 51, high: 74 }), 'mu-pos');
+  assert.equal(rateToneClass(65, { low: 46, high: 80 }), 'mu-flat');
+  assert.equal(rateToneClass(100, null), 'mu-flat');
 });

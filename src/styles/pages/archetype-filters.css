@@ -442,7 +442,7 @@
   gap: 6px;
 }
 .arche-toolbar-controls > .select:first-child {
-  width: 108px;
+  width: 153px;
 }
 .arche-toolbar-controls > .select:last-child {
   width: 114px;
@@ -459,7 +459,7 @@
     flex-wrap: nowrap;
   }
   .arche-toolbar-controls > .select:first-child {
-    width: 120px;
+    width: 178px;
   }
   .arche-toolbar-controls > .select:last-child {
     width: 128px;
@@ -471,6 +471,10 @@
 @media (max-width: 640px) {
   .arche-toolbar-controls > .select:first-child:not(:last-child) {
     order: 1;
+  }
+  /* Both fit on one row from 336px. */
+  .arche-toolbar-controls.has-filters {
+    flex-wrap: wrap;
   }
 }
 .arche-toolbar-controls.is-inert {
