@@ -47,8 +47,6 @@ export {
   normalizeArchetypeKey,
   resolveArchetypeIcons
 } from './data/archetypes';
-export { fetchFormatArchetypes, loadTierFormats, tierFormats, tierFormat } from './data/formats';
-export type { TierFormat } from './data/formats';
 export { fetchCardUsage, findByClusterUid } from './data/cards';
 export { fetchArchetypeDecks, fetchConversionIndex, fetchDay2CardStats, fetchParticipants } from './data/events';
 export type { Day2CardStat } from './data/events';

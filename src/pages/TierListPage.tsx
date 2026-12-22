@@ -33,15 +33,9 @@ import { EmptyState } from '../components/EmptyState';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { CardImage } from '../components/CardImage';
 import SPRITE_SLUGS from '../../shared/pokemon/sprites.json';
-import {
-  fetchFormatArchetypes,
-  getArchetypeIconMap,
-  loadTierFormats,
-  resolveArchetypeIcons,
-  type TierFormat,
-  tierFormat,
-  tierFormats
-} from '../lib/data';
+import { getArchetypeIconMap, resolveArchetypeIcons } from '../lib/data';
+// Not from lib/data, which every page loads: its frozen formats are for this page alone.
+import { fetchFormatArchetypes, loadTierFormats, type TierFormat, tierFormat, tierFormats } from '../lib/data/formats';
 import { type ArtCard, browsableArtCards, fetchArtCards, findArtCard } from '../lib/data/artGroups';
 import { downloadBlob, isTouchDevice } from '../lib/download';
 import { latestValue } from '../lib/resource';
