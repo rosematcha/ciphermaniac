@@ -462,7 +462,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
           <Show when={props.tab === 'lists'}>
             {/* Its own boundaries: loading the chunk shows the tab's skeleton, not
               the app's, and a failed chunk costs the tab, not the page. */}
-            <ErrorBoundary fallback={<p class='muted'>Couldn't load the lists.</p>}>
+            <ErrorBoundary fallback={<p class='muted'>Couldn't load the lists. Reload the page.</p>}>
               <Suspense fallback={<Skeleton height='320px' />}>
                 <ListsTab
                   label={props.label}

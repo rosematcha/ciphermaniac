@@ -1,5 +1,5 @@
-import { ErrorBoundary, lazy, type ParentComponent, Suspense } from 'solid-js';
-import { useIsRouting, useLocation } from '@solidjs/router';
+import { type Component, createEffect, ErrorBoundary, lazy, type ParentComponent, Suspense } from 'solid-js';
+import { useBeforeLeave, useIsRouting, useLocation } from '@solidjs/router';
 import { LiveBanner } from './components/LiveBanner';
 import { SiteFooter } from './components/SiteFooter';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
@@ -7,11 +7,16 @@ import { TopNav } from './components/TopNav';
 import { TournamentProvider } from './lib/tournamentContext';
 import { useScrollRestoration } from './lib/scrollRestore';
 import { watchArrivals } from './lib/arrivals';
+import { claimReload, hasMissingFiles } from './lib/preloadRecovery';
+
+/** An extra beside the page: if it fails to load, the page does without it. */
+const extra = (load: () => Promise<{ default: Component }>) =>
+  lazy(() => load().catch(() => ({ default: () => null })));
 
 /** Its own chunk: the day rule and its strip are kept out of the initial bundle. */
-const DraftNotice = lazy(() => import('./components/DraftNotice').then(m => ({ default: m.DraftNotice })));
+const DraftNotice = extra(() => import('./components/DraftNotice').then(m => ({ default: m.DraftNotice })));
 /** Its own chunk too: touches need it only after boot, and the entry bundle stays inside its budget. */
-const TouchPreload = lazy(() => import('./components/TouchPreload').then(m => ({ default: m.TouchPreload })));
+const TouchPreload = extra(() => import('./components/TouchPreload').then(m => ({ default: m.TouchPreload })));
 
 /**
  * Fallback while a lazy route chunk downloads on a cold load (page data never
@@ -30,6 +35,32 @@ function ChunkFallback() {
   );
 }
 
+/** Reloads once the address is the failed page's own; a click changes the page before the address. */
+function Reload() {
+  const isRouting = useIsRouting();
+  createEffect(() => {
+    if (!isRouting()) {
+      window.location.reload();
+    }
+  });
+  return <ChunkFallback />;
+}
+
+/**
+ * Once anything has failed to load, open the next page as a full load. Vite asks for a stylesheet
+ * only once, so a page whose styles failed on hover would otherwise open without them.
+ */
+function useFullLoadAfterFailure(): void {
+  const location = useLocation();
+  useBeforeLeave(event => {
+    const to = typeof event.to === 'string' && new URL(event.to, window.location.href);
+    if (hasMissingFiles() && to && to.pathname !== location.pathname) {
+      event.preventDefault();
+      window.location.assign(to);
+    }
+  });
+}
+
 /**
  * Root layout. Every route renders inside this — TopNav always shows,
  * and the tournament context is available everywhere underneath. The
@@ -40,6 +71,7 @@ export const App: ParentComponent = props => {
   const isRouting = useIsRouting();
   const location = useLocation();
   useScrollRestoration();
+  useFullLoadAfterFailure();
   return (
     <TournamentProvider>
       {/* Slim pending bar: instant feedback the moment a nav starts, for the
@@ -52,6 +84,9 @@ export const App: ParentComponent = props => {
       <main class='page' ref={main => watchArrivals(main, () => location.pathname)}>
         <ErrorBoundary
           fallback={(err, reset) => {
+            if (claimReload(err)) {
+              return <Reload />;
+            }
             // The boundary swallows the error; this hands it to the error reporter.
             reportError(err);
             return (

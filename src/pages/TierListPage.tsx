@@ -50,7 +50,7 @@ import { shrinkCardArt } from '../lib/tierList/exportImages';
 import { installItemSortable, type ItemDrop } from '../lib/tierList/itemSortable';
 import { installRowSortable } from '../lib/tierList/rowSortable';
 import { getSynonymDatabase } from '../utils/cardSynonyms';
-import { interEmbedCss } from '../utils/fontEmbed';
+import { loadExporter } from '../utils/fontEmbed';
 import { Actions, DockStrip } from './tierList/Actions';
 import { Combo, splitMatch } from '@ciphermaniac/design/components/Combo';
 import { type CanonicalOption, Editor, type EditorTarget, type SpriteOption } from './tierList/Editor';
@@ -417,7 +417,8 @@ function useTierListPage() {
     }
   }
 
-  async function share(): Promise<void> {
+  /** Puts the whole list in the address, so a reload or a shared link opens it again. */
+  function keepInAddress(): string {
     const encoded = encodeShare({
       mode: mode(),
       subject: subjectOf(mode(), format(), activeCard()).id,
@@ -429,17 +430,15 @@ function useTierListPage() {
     });
     const url = `${window.location.origin}${window.location.pathname}${window.location.search}#l=${encoded}`;
     window.history.replaceState(null, '', url);
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      // Clipboard denied: the URL is in the address bar either way.
-    }
+    return url;
   }
+  const share = () => copyLink(keepInAddress());
 
   // -------------------------------------------------------------- export
 
   const { exportJpg } = useTierExport({
     board: () => board,
+    keepInAddress,
     mode,
     activeCard,
     format,
@@ -531,8 +530,17 @@ function measureTierTile(mode: TierMode, labels: boolean): void {
   }
 }
 
+async function copyLink(url: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    // Clipboard denied: the URL is in the address bar either way.
+  }
+}
+
 function useTierExport({
   board,
+  keepInAddress,
   mode,
   activeCard,
   format,
@@ -543,6 +551,7 @@ function useTierExport({
   setError
 }: {
   board: Accessor<HTMLDivElement | undefined>;
+  keepInAddress: () => string;
   mode: Accessor<TierMode>;
   activeCard: Accessor<ArtCard | undefined>;
   format: Accessor<TierFormat>;
@@ -596,7 +605,7 @@ function useTierExport({
               })
         )
       );
-      const [{ domToBlob }, fontCssText] = await Promise.all([import('modern-screenshot'), interEmbedCss()]);
+      const [{ domToBlob }, fontCssText] = await loadExporter();
       const dark = document.body.dataset.mode === 'dark';
       // Lets the stylesheet drop anything that is an editing affordance rather
       // than artwork — today just the masthead of an unnamed list.
@@ -619,6 +628,8 @@ function useTierExport({
     } catch (err) {
       console.error(err);
       setError(err instanceof Error ? err.message : 'Export failed.');
+      // The message suggests a reload, which would otherwise clear the list.
+      keepInAddress();
     } finally {
       setBusy(false);
     }
@@ -911,7 +922,18 @@ function renderTierList(state: ReturnType<typeof useTierListPage>) {
           </Show>
         </div>
 
-        <Show when={error()}>{message => <p class='tl-error'>{message()}</p>}</Show>
+        <Show when={error()}>
+          {message => (
+            // Export's button is in reach from anywhere on the page, and this may be scrolled away.
+            <p
+              class='tl-error'
+              role='alert'
+              ref={el => requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }))}
+            >
+              {message()}
+            </p>
+          )}
+        </Show>
 
         <Show
           when={mode() !== 'arts' || cards().length > 0}

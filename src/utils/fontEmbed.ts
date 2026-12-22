@@ -63,3 +63,15 @@ export function interEmbedCss(): Promise<string> {
   }
   return cached;
 }
+
+/**
+ * Everything an image export loads on first use: modern-screenshot and Inter, inlined. A deploy may
+ * have removed the file since the page opened, and only a reload finds the new one.
+ */
+export async function loadExporter() {
+  try {
+    return await Promise.all([import('modern-screenshot'), interEmbedCss()]);
+  } catch (cause) {
+    throw new Error('Could not export the image. Reload the page and try again.', { cause });
+  }
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { interEmbedCss } from '../../src/utils/fontEmbed.ts';
+import { interEmbedCss, loadExporter } from '../../src/utils/fontEmbed.ts';
 
 test('the export embeds the variable Inter files the page loads, and retries after a failed fetch or error status', async t => {
   const requested: string[] = [];
@@ -18,6 +18,7 @@ test('the export embeds the variable Inter files the page loads, and retries aft
   await assert.rejects(interEmbedCss());
   failure = 'unavailable';
   await assert.rejects(interEmbedCss(), /HTTP 503/);
+  await assert.rejects(loadExporter(), /^Error: Could not export the image\. Reload the page and try again\.$/);
 
   failure = null;
   const css = await interEmbedCss();
@@ -27,4 +28,5 @@ test('the export embeds the variable Inter files the page loads, and retries aft
   assert.match(css, /U\+1E00-1EFF/);
   assert.match(css, /src:url\(data:font\/woff2;base64,AQID\)/);
   assert.equal(await interEmbedCss(), css);
+  assert.equal((await loadExporter())[1], css);
 });

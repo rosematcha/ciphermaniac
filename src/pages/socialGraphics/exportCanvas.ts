@@ -5,7 +5,7 @@
  * with Inter inlined so the export never depends on a network font.
  * @module src/pages/socialGraphics/exportCanvas
  */
-import { interEmbedCss } from '../../utils/fontEmbed';
+import { loadExporter } from '../../utils/fontEmbed';
 
 /**
  * Resolves once every image on the canvas has loaded or failed, so no thumbnail
@@ -36,7 +36,7 @@ export async function exportCanvas(format: 'png' | 'jpg', fileName: string): Pro
     throw new Error('Canvas not ready.');
   }
   await imagesSettled(node);
-  const [{ domToPng, domToJpeg }, fontCssText] = await Promise.all([import('modern-screenshot'), interEmbedCss()]);
+  const [{ domToPng, domToJpeg }, fontCssText] = await loadExporter();
   const renderer = format === 'png' ? domToPng : domToJpeg;
   const dataUrl = await renderer(node, {
     scale: 1,

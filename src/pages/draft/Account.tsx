@@ -5,7 +5,7 @@
  * @module src/pages/draft/Account
  */
 
-import { createSignal, For, type JSX, lazy, Show, Suspense } from 'solid-js';
+import { createSignal, ErrorBoundary, For, type JSX, lazy, Show, Suspense } from 'solid-js';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { type Me, signOut } from './data';
 import { Sheet } from './Sheet';
@@ -98,9 +98,11 @@ function Ways(props: { me: Me; next: string }) {
     >
       {key => (
         <>
-          <Suspense fallback={<Skeleton height='160px' />}>
-            <UsernameForm publishableKey={key()} next={props.next} focus />
-          </Suspense>
+          <ErrorBoundary fallback={<p class='dr-empty'>Sign-in didn’t load. Reload the page.</p>}>
+            <Suspense fallback={<Skeleton height='160px' />}>
+              <UsernameForm publishableKey={key()} next={props.next} focus />
+            </Suspense>
+          </ErrorBoundary>
           <button
             type='button'
             class='dr-signin-swap'

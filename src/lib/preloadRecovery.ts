@@ -8,8 +8,10 @@
  * /assets/<Page>-<hash>.css") and the route never renders. `static/assets/404.html`
  * makes a missing asset a plain, uncached 404.
  *
- * Vite dispatches a cancelable `vite:preloadError` before throwing, which is
- * the hook: reload once and the tab picks up the current shell.
+ * One reload picks up the current shell, but it also throws away whatever is on
+ * the page, so a failed download never reloads by itself. It rejects like any
+ * other: a warm-up drops it, an export says so, and only a page that can't be
+ * drawn without it reaches the root ErrorBoundary (src/app.tsx), which asks here.
  * @module src/lib/preloadRecovery
  */
 
@@ -44,21 +46,30 @@ function safeSessionStorage(): Storage | null {
   }
 }
 
-/**
- * Reload once when a lazy chunk fails to preload.
- *
- * Call at startup. Without a listener Vite rethrows, which in practice means a
- * blank route for anyone whose tab predates the running deploy.
- */
+/** What Vite's preload helper has failed to load since the page opened. */
+const missing = new Set<unknown>();
+
+/** Take note of failed chunk and stylesheet downloads. Call at startup. */
 export function installPreloadRecovery(): void {
-  window.addEventListener('vite:preloadError', event => {
-    const store = safeSessionStorage();
-    const raw = store?.getItem(RELOAD_GUARD_KEY);
-    if (!shouldReloadAfterPreloadError(raw === null || raw === undefined ? null : Number(raw), Date.now())) {
-      return;
-    }
-    event.preventDefault();
-    store?.setItem(RELOAD_GUARD_KEY, String(Date.now()));
-    window.location.reload();
-  });
+  window.addEventListener('vite:preloadError', event => missing.add(event.payload));
+}
+
+/**
+ * Whether a page that failed to draw should reload, claiming the one reload if so.
+ * @param error What the page threw.
+ * @returns True when a missing chunk is to blame and the last reload is long enough ago.
+ */
+export function claimReload(error: unknown): boolean {
+  const store = safeSessionStorage();
+  const raw = store?.getItem(RELOAD_GUARD_KEY);
+  if (!missing.has(error) || !shouldReloadAfterPreloadError(raw ? Number(raw) : null, Date.now())) {
+    return false;
+  }
+  store?.setItem(RELOAD_GUARD_KEY, String(Date.now()));
+  return true;
+}
+
+/** @returns Whether any chunk or stylesheet has failed to load since the page opened. */
+export function hasMissingFiles(): boolean {
+  return missing.size > 0;
 }

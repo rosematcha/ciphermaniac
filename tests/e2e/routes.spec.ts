@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Route, test } from '@playwright/test';
+import { expect, type Page, type Route, test } from '@playwright/test';
 import { localOnly } from '../__utils__/localOnly.ts';
 import { deferred } from '../__utils__/deferred.ts';
 
@@ -1388,6 +1388,92 @@ test('a lazy route whose chunk a deploy removed recovers with one reload', async
   await expect(page.locator('.sg-controls, .tool-notice')).toBeVisible({ timeout: 15_000 });
   expect(poisoned, 'the stale-chunk response should have been served once').toBe(true);
   expect(errors, 'the preload failure should be handled, not thrown').toEqual([]);
+});
+
+/** A deploy while the tab is open: once `gone`, no built file is there until the next full page load. */
+async function deployable(page: Page) {
+  const state = { gone: false, loads: 0, failed: 0 };
+  page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      state.loads += 1;
+      state.gone = false;
+    }
+  });
+  await page.route('**/assets/**', async route => {
+    if (!state.gone) {
+      return route.fallback();
+    }
+    state.failed += 1;
+    return route.fulfill({ status: 404, contentType: 'text/html', headers: { 'cache-control': 'no-store' } });
+  });
+  return state;
+}
+
+for (const how of ['hover', 'focus'] as const) {
+  test(`${how} on a page link whose files are gone leaves a tool alone, and a click then opens the page`, async ({
+    page
+  }) => {
+    const deploy = await deployable(page);
+    await page.goto('/tools/tier-list', { waitUntil: 'load' });
+    const title = page.locator('main [contenteditable]').first();
+    await title.fill('My list');
+    deploy.gone = true;
+    const link = page.locator('.topnav-link', { hasText: 'Trends' });
+    await link[how]();
+    await expect.poll(() => deploy.failed).toBeGreaterThan(0);
+    // A reload would come at once; leave it time to.
+    await page.waitForTimeout(500);
+    expect(deploy.loads).toBe(1);
+    await expect(title).toHaveText('My list');
+
+    await link.click();
+    await expect(page).toHaveURL(/\/trends$/);
+    await expect(page.getByRole('heading', { name: 'Archetype share over time' })).toBeVisible();
+    expect(deploy.loads).toBe(2);
+  });
+}
+
+test('a page whose styles failed on hover still opens with them', async ({ page }) => {
+  let blocked = true;
+  await page.route('**/assets/*.css', route => (blocked ? route.abort() : route.fallback()));
+  await page.goto('/about', { waitUntil: 'domcontentloaded' });
+  const link = page.locator('.topnav-link', { hasText: 'Players' });
+  const dropped = page.waitForEvent('requestfailed', request => request.url().includes('/assets/players'));
+  await link.hover();
+  await dropped;
+  blocked = false;
+  await link.click();
+  await expect(page).toHaveURL(/\/players$/);
+  await expect(page.locator('.players-bar')).toHaveCSS('display', 'flex');
+});
+
+test('a click on a page whose files are gone opens that page with one reload', async ({ page }) => {
+  const deploy = await deployable(page);
+  await page.goto('/tools/tier-list', { waitUntil: 'load' });
+  deploy.gone = true;
+  await page.locator('.topnav-link', { hasText: 'Trends' }).dispatchEvent('click');
+  await expect(page.getByRole('heading', { name: 'Archetype share over time' })).toBeVisible();
+  await expect(page).toHaveURL(/\/trends$/);
+  expect(deploy.loads).toBe(2);
+});
+
+test('a tier list export whose code is gone says so, and a reload brings the list back', async ({ page }) => {
+  const deploy = await deployable(page);
+  await page.goto('/tools/tier-list', { waitUntil: 'load' });
+  const title = page.locator('main [contenteditable]').first();
+  await title.fill('My list');
+  deploy.gone = true;
+  await page.getByRole('button', { name: 'Export JPG' }).click();
+  await expect(page.locator('.tl-error')).toBeInViewport();
+  await expect(page.locator('.tl-error')).toHaveText('Could not export the image. Reload the page and try again.');
+  await expect(title).toHaveText('My list');
+  expect(deploy.loads).toBe(1);
+
+  await page.reload();
+  await expect(title).toHaveText('My list');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export JPG' }).click();
+  expect((await download).suggestedFilename()).toBe('my-list-tiers.jpg');
 });
 
 test('a blocked error-reporting download leaves the page alone', async ({ page }) => {

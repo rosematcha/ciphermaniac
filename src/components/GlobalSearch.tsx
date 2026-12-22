@@ -53,10 +53,8 @@ const loader = createSearchLoader({
 });
 
 /**
- * The index and ranking, or null when they didn't load. A second argument, not a catch: Vite keeps
- * `.then` inside its preload wrapper, so a failure never reaches preload recovery, which would reload
- * the page and lose a visitor's unfinished work. Chrome and Safari remember a failed import until a
- * reload, so the box asks for one rather than retrying.
+ * The index and ranking, or null when they didn't load. Chrome and Safari remember a failed import
+ * until a reload, so the box asks for one rather than retrying.
  */
 const loadEngine = () =>
   import('../lib/globalSearch').then(

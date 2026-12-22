@@ -9,7 +9,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { RELOAD_GUARD_MS, shouldReloadAfterPreloadError } from '../../src/lib/preloadRecovery.ts';
+import {
+  claimReload,
+  hasMissingFiles,
+  installPreloadRecovery,
+  RELOAD_GUARD_MS,
+  shouldReloadAfterPreloadError
+} from '../../src/lib/preloadRecovery.ts';
 
 const NOW = 1_800_000_000_000;
 
@@ -26,4 +32,29 @@ test('a preload failure reloads unless the last reload was within the guard wind
   for (const [name, lastReload, expected] of cases) {
     assert.equal(shouldReloadAfterPreloadError(lastReload, NOW), expected, name);
   }
+});
+
+test('a page reloads once for a missing chunk, and never for an error of its own', t => {
+  const stored = new Map<string, string>();
+  const window = Object.assign(new EventTarget(), {
+    sessionStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value)
+    }
+  });
+  Object.defineProperty(globalThis, 'window', { value: window, configurable: true });
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+  installPreloadRecovery();
+  assert.equal(hasMissingFiles(), false);
+
+  const gone = new Error('Unable to preload CSS');
+  const event = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: gone });
+  window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false, 'the import still rejects, so its caller can answer');
+  assert.equal(hasMissingFiles(), true);
+
+  assert.equal(claimReload(new Error('a bug in the page')), false);
+  assert.equal(stored.size, 0, 'noting a failure does not spend the reload');
+  assert.equal(claimReload(gone), true);
+  assert.equal(claimReload(gone), false);
 });
