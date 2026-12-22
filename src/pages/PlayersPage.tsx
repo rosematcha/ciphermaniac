@@ -54,7 +54,7 @@ export function PlayersPage() {
   const sortDir = (): PlayerSortDir => (params.dir === 'asc' ? 'asc' : 'desc');
 
   onMount(() => {
-    document.title = 'Players — Ciphermaniac';
+    document.title = 'Pokémon TCG player rankings | Ciphermaniac';
   });
 
   // Non-suspending read: keeps navigation instant and lets the skeleton /

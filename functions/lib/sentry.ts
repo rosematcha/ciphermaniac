@@ -1,7 +1,7 @@
 /**
  * Error reporting for Pages Functions (Sentry project ciphermaniac-functions).
  *
- * The `api`, `cards` and `archetype` folders mount it from their `_middleware.ts`.
+ * The `api` and page folders mount it from their `_middleware.ts`.
  * A root middleware would route every static asset through a Function, and the
  * image proxies catch their own errors, so they stay out. The export is not named
  * `onRequest`: Pages would make this file a public route. With no `SENTRY_DSN`

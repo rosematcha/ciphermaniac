@@ -76,7 +76,7 @@ export function ArchetypesIndexPage() {
   });
 
   onMount(() => {
-    document.title = 'Archetypes — Ciphermaniac';
+    document.title = 'Pokémon TCG meta: most played decks | Ciphermaniac';
   });
 
   const filtered = createMemo(() => {

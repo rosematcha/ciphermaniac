@@ -224,7 +224,7 @@ function useCardWall() {
   );
 
   onMount(() => {
-    document.title = 'Card Wall — Tools — Ciphermaniac';
+    document.title = 'Pokémon TCG card wall | Ciphermaniac';
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setPlaying(false);
     }

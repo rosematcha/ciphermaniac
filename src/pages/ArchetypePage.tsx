@@ -28,6 +28,7 @@ import { useTournament } from '../lib/tournamentContext';
 import { ONLINE_META_NAME } from '../lib/constants';
 import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../types';
 import { cardUid } from '../../shared/data/cardIdentity';
+import { archetypeTitle } from '../../shared/pageMeta';
 import { tabId, TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { EmptyState } from '../components/EmptyState';
 import { FanTranslationCredited } from '../components/FanTranslationCredit';
@@ -178,10 +179,7 @@ export function ArchetypePage() {
   });
 
   createEffect(() => {
-    const l = label();
-    if (l) {
-      document.title = `${l} — Ciphermaniac`;
-    }
+    document.title = archetypeTitle(showEmpty() ? null : label().replaceAll('_', ' '));
   });
 
   return (

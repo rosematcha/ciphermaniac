@@ -25,7 +25,8 @@
 const VERSION = 'v4'; // v4: event listings leave the JSON cache (see below)
 const JSON_CACHE = `cm-json-${VERSION}`;
 const ASSET_CACHE = `cm-assets-${VERSION}`;
-const SHELL_CACHE = `cm-shell-${VERSION}`;
+// Its own version: earlier shells carry the tags of whichever page was loaded last.
+const SHELL_CACHE = 'cm-shell-v5';
 // Its own cache and version: entries here are never revalidated, so none written before the
 // parse check below may be trusted.
 const RELEASE_CACHE = 'cm-release-v1';
@@ -230,13 +231,25 @@ async function releaseCacheFirst(request, keepAlive) {
   return (await refresh) ?? Response.error();
 }
 
+// The one stored shell answers for every address, so it carries no page's title, noindex or preview
+// tags (the region shared/pageMeta.ts fills). Pages title themselves once the app runs.
+async function neutralShell(response) {
+  const html = await response.text();
+  const headers = new Headers(response.headers);
+  // As in admitRelease: these describe the transfer, not the text.
+  headers.delete('content-encoding');
+  headers.delete('content-length');
+  return new Response(html.replace(/<!--page-->[\s\S]*?<!--\/page-->/, '<title>Ciphermaniac</title>'), { headers });
+}
+
 async function navigationNetworkFirst(request, keepAlive) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
     if (response.ok) {
       // Keep one shell copy purely as the offline fallback.
-      keepAlive(writeCache(cache, '/', response.clone()));
+      const copy = response.clone();
+      keepAlive(neutralShell(copy).then(shell => writeCache(cache, '/', shell)));
     }
     return response;
   } catch {

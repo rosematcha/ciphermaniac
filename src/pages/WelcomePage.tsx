@@ -91,7 +91,7 @@ export function WelcomePage() {
     setError(text);
   };
   onMount(() => {
-    document.title = 'Set up your account — Ciphermaniac';
+    document.title = 'Set up your account | Ciphermaniac';
   });
   // Without a sign-up waiting, the form could only end at sign-in: that is asked for first.
   const [waiting] = createResource(() =>

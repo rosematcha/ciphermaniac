@@ -16,7 +16,6 @@ import { App } from './app';
 // is code-split so e.g. SocialGraphics (modern-screenshot) and the players
 // pages never tax a visitor who only reads card stats (P1.3).
 import { HomePage } from './pages/HomePage';
-import { NotFoundPage } from './pages/NotFoundPage';
 import { installPreloadRecovery } from './lib/preloadRecovery';
 import { probeR2Ready } from './components/CardImage';
 import { initTheme } from './lib/theme';
@@ -97,6 +96,7 @@ const WelcomePage = page(() => import('./pages/WelcomePage'), 'WelcomePage');
 const LivePage = page(() => import('./pages/LivePage'), 'LivePage');
 const LiveSeatPage = page(() => import('./pages/live/LiveSeatPage'), 'LiveSeatPage');
 const AboutPage = page(() => import('./pages/AboutPage'), 'AboutPage');
+const NotFoundPage = page(() => import('./pages/NotFoundPage'), 'NotFoundPage');
 const FeedbackPage = page(() => import('./pages/FeedbackPage'), 'FeedbackPage');
 
 // The router calls this when a link is hovered and on the navigation itself, so the page's data is

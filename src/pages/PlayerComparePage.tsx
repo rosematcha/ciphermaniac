@@ -46,7 +46,8 @@ export function PlayerComparePage() {
   createEffect(() => {
     const pa = a();
     const pb = b();
-    document.title = pa && pb ? `${pa.name} vs ${pb.name} — Ciphermaniac` : 'Compare players — Ciphermaniac';
+    document.title =
+      pa && pb ? `${pa.name} vs ${pb.name} | Ciphermaniac` : 'Compare Pokémon TCG players | Ciphermaniac';
   });
 
   // Replace, don't push: choosing a slot then changing it is two writes, and

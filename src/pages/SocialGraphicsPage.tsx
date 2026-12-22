@@ -148,7 +148,7 @@ export function SocialGraphicsPage() {
   });
 
   onMount(() => {
-    document.title = 'Social Graphics — Tools — Ciphermaniac';
+    document.title = 'Social Graphics | Ciphermaniac';
   });
 
   // Rising measures against the last few event weekends before the selected

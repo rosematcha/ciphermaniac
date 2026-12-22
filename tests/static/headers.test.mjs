@@ -7,7 +7,7 @@ const headers = readFileSync(new URL('../../static/_headers', import.meta.url), 
 function parseRules(source) {
   const rules = [];
   for (const line of source.split('\n')) {
-    if (line.startsWith('/')) {
+    if (/^(\/|https:)/.test(line)) {
       rules.push({ path: line.trim(), directives: [] });
     } else if (/^\s+!? ?[\w-]+:?/.test(line)) {
       rules.at(-1).directives.push(line.trim());
@@ -67,6 +67,15 @@ test('Pages app routes and R2-only paths receive no custom cache policy', () => 
   }
 });
 
+test('data files keep the six-hour policy, and the pages beside them do not', () => {
+  for (const path of ['/players/999/profile.json', '/toys/index.json']) {
+    assert.equal(cacheControl(path), 'public, max-age=21600', path);
+  }
+  for (const path of ['/players/999', '/players/compare', '/toys/social-graphics']) {
+    assert.equal(cacheControl(path), '', path);
+  }
+});
+
 test('bundles, fonts and snapshots retain an unambiguous year-long policy', () => {
   for (const path of ['/assets/app-hash.js', '/fonts/inter.woff2', '/reports/Snapshots/2026-01-01/master.json']) {
     assert.equal(cacheControl(path), 'public, max-age=31536000, immutable', path);
@@ -96,6 +105,13 @@ test('every page is HTTPS-only and refuses to be framed by another site', () => 
     assert.equal(headerValue(path, 'Strict-Transport-Security'), 'max-age=31536000', path);
     assert.equal(headerValue(path, 'Content-Security-Policy'), "frame-ancestors 'self'", path);
     assert.equal(headerValue(path, 'X-Frame-Options'), 'SAMEORIGIN', path);
+  }
+});
+
+test('only the pages.dev copy is kept out of search results', () => {
+  for (const path of ['/', '/cards/PRE/073', '/players']) {
+    assert.equal(headerValue(path, 'X-Robots-Tag'), '', path);
+    assert.equal(headerValue(`https://ciphermaniac.pages.dev${path}`, 'X-Robots-Tag'), 'noindex', path);
   }
 });
 

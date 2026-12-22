@@ -3,7 +3,7 @@ import { A } from '@solidjs/router';
 
 export function AboutPage() {
   onMount(() => {
-    document.title = 'About — Ciphermaniac';
+    document.title = 'About | Ciphermaniac';
   });
 
   return (

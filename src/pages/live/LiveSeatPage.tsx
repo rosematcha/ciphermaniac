@@ -74,7 +74,7 @@ export function LiveSeatPage() {
   createEffect(() => {
     const event = indexData()?.name ?? 'Live';
     const who = seat()?.name;
-    document.title = who ? `${who} — ${event} — Ciphermaniac` : `${event} — Ciphermaniac`;
+    document.title = who ? `${who} — ${event} | Ciphermaniac` : `${event} | Ciphermaniac`;
   });
 
   return (

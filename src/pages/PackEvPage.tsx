@@ -40,7 +40,7 @@ export function PackEvPage() {
   const [params] = useSearchParams<{ set?: string }>();
 
   onMount(() => {
-    document.title = 'Pack Value Simulator — Ciphermaniac';
+    document.title = 'Pokémon TCG pack EV by set | Ciphermaniac';
   });
 
   const sets = () => resolved(index)?.sets ?? [];

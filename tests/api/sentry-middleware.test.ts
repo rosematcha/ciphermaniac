@@ -9,7 +9,9 @@ import { test } from 'node:test';
 
 import { onRequest as api } from '../../functions/api/_middleware.ts';
 import { onRequest as archetype } from '../../functions/archetype/_middleware.ts';
+import { onRequest as archetypes } from '../../functions/archetypes/_middleware.ts';
 import { onRequest as cards } from '../../functions/cards/_middleware.ts';
+import { onRequest as players } from '../../functions/players/_middleware.ts';
 
 const DSN = 'https://public@127.0.0.1:9/1';
 
@@ -19,7 +21,7 @@ function context(env: { SENTRY_DSN?: string; ENVIRONMENT?: string }, next: () =>
 
 test('every folder passes requests through when no DSN is set', async () => {
   const response = new Response('route');
-  for (const onRequest of [api, archetype, cards]) {
+  for (const onRequest of [api, archetype, archetypes, cards, players]) {
     assert.equal(await onRequest(context({}, () => Promise.resolve(response))), response);
   }
 });

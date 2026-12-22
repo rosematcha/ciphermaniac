@@ -160,7 +160,7 @@ export function EventLocatorPage() {
     center() && usable() ? countText(placed().length, placed().filter(e => e.kind === 'cup').length) : '';
 
   onMount(() => {
-    document.title = 'Event Locator — Ciphermaniac';
+    document.title = 'Pokémon TCG event locator: Cups, Challenges, and prereleases | Ciphermaniac';
   });
 
   function pickPlace(place: PlaceSuggestion) {

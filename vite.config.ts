@@ -2,6 +2,7 @@ import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { resolve } from 'node:path';
 import { EMBEDDED_RELEASE } from './shared/generated/release.js';
+import { ALIASES, PAGES, staticPage, withPageMeta } from './shared/pageMeta.js';
 
 /**
  * Inline the release manifest into index.html as JSON, read by src/lib/releaseClient.ts.
@@ -21,6 +22,30 @@ function embedRelease(manifest: unknown): Plugin {
 }
 
 /**
+ * Put each page's title and preview tags in the HTML itself: index.html carries the home page's, and
+ * every other page, or old address of one, gets a copy with its own (`/cards` is served from
+ * cards.html), so none of them needs a Function.
+ */
+function pageFiles(): Plugin {
+  return {
+    name: 'page-files',
+    enforce: 'post',
+    transformIndexHtml: html => withPageMeta(html, staticPage('/')),
+    generateBundle(_options, bundle) {
+      const shell = bundle['index.html'];
+      if (shell?.type !== 'asset') {
+        this.error('index.html is missing from the bundle');
+      }
+      const pages = Object.keys(PAGES).filter(page => page !== '/');
+      for (const [path, page] of [...pages.map(page => [page, page]), ...Object.entries(ALIASES)]) {
+        const source = withPageMeta(String(shell.source), staticPage(page));
+        this.emitFile({ type: 'asset', fileName: `${path.slice(1)}.html`, source });
+      }
+    }
+  };
+}
+
+/**
  * Ciphermaniac frontend — Vite + Solid.
  *
  * Output goes to `dist/` so Cloudflare Pages can serve it (see wrangler.toml).
@@ -30,7 +55,7 @@ function embedRelease(manifest: unknown): Plugin {
  */
 export function appConfig(release: unknown): UserConfig {
   return {
-    plugins: [solid(), embedRelease(release)],
+    plugins: [solid(), embedRelease(release), pageFiles()],
     publicDir: 'static',
     build: {
       outDir: 'dist',

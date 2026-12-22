@@ -28,7 +28,13 @@ import {
 import { fetchArchive, findArchivedCard } from '../lib/data/archive';
 import { fetchCardHistory } from '../lib/data/history';
 import { getSynonymDatabase } from '../utils/cardSynonyms';
-import { getCanonicalCardFromData, itemUid, type SynonymDatabase } from '../../shared/data/cardIdentity.js';
+import {
+  canonicalizeVariant,
+  getCanonicalCardFromData,
+  itemUid,
+  type SynonymDatabase
+} from '../../shared/data/cardIdentity.js';
+import { cardTitle } from '../../shared/pageMeta';
 import { useTournament } from '../lib/tournamentContext';
 import { History } from './history/History';
 import { createHistoryNavigation, type HistoryNavigation, navHeight } from './history/landing';
@@ -304,8 +310,8 @@ export function CardPage() {
   // Reacts to route changes too — a run-once title would leave card A's name
   // up after navigating to a loading/missing card B.
   createEffect(() => {
-    const c = card();
-    document.title = `${c ? c.name : setNumber()} — Ciphermaniac`;
+    const [set, number] = canonicalizeVariant(params.set, params.number);
+    document.title = cardTitle(card()?.name ?? null, set ?? '', number ?? '');
   });
 
   return (

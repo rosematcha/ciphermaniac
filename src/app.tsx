@@ -10,13 +10,17 @@ import { watchArrivals } from './lib/arrivals';
 import { claimReload, hasMissingFiles } from './lib/preloadRecovery';
 
 /** An extra beside the page: if it fails to load, the page does without it. */
-const extra = (load: () => Promise<{ default: Component }>) =>
-  lazy(() => load().catch(() => ({ default: () => null })));
+const extra = <P extends object>(load: () => Promise<{ default: Component<P> }>) =>
+  lazy(() => load().catch(() => ({ default: (() => null) as Component<P> })));
 
 /** Its own chunk: the day rule and its strip are kept out of the initial bundle. */
-const DraftNotice = extra(() => import('./components/DraftNotice').then(m => ({ default: m.DraftNotice })));
-/** Its own chunk too: touches need it only after boot, and the entry bundle stays inside its budget. */
-const TouchPreload = extra(() => import('./components/TouchPreload').then(m => ({ default: m.TouchPreload })));
+const DraftNotice = extra<object>(() => import('./components/DraftNotice').then(m => ({ default: m.DraftNotice })));
+/** Its own chunk too: it is needed only after boot, and the entry bundle stays inside its budget. */
+const AfterBoot = extra<{ landed: string }>(() =>
+  import('./components/AfterBoot').then(m => ({ default: m.AfterBoot }))
+);
+/** The path whose HTML this is, read before the app can move on. */
+const landed = location.pathname;
 
 /**
  * Fallback while a lazy route chunk downloads on a cold load (page data never
@@ -80,7 +84,7 @@ export const App: ParentComponent = props => {
       <TopNav />
       <LiveBanner />
       <DraftNotice />
-      <TouchPreload />
+      <AfterBoot landed={landed} />
       <main class='page' ref={main => watchArrivals(main, () => location.pathname)}>
         <ErrorBoundary
           fallback={(err, reset) => {

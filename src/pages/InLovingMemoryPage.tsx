@@ -124,7 +124,7 @@ export function InLovingMemoryPage() {
   });
 
   onMount(() => {
-    document.title = 'In Loving Memory — Tools — Ciphermaniac';
+    document.title = 'In Loving Memory: rotated Pokémon TCG decks | Ciphermaniac';
   });
 
   const slug = () => (typeof searchParams.a === 'string' ? searchParams.a : '');

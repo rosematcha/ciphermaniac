@@ -51,7 +51,7 @@ export function MetaBinderPage() {
   });
 
   onMount(() => {
-    document.title = 'Meta Binder — Tools — Ciphermaniac';
+    document.title = 'Pokémon TCG meta binder | Ciphermaniac';
   });
 
   const tournament = () => (typeof searchParams.t === 'string' && searchParams.t ? searchParams.t : ONLINE_META_NAME);

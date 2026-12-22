@@ -131,7 +131,6 @@ export function HomePage() {
   onMount(() => {
     void EventBand.preload();
     void CardMovers.preload();
-    document.title = 'Ciphermaniac — Pokémon TCG meta analysis';
   });
 
   const latestMajorData = () => resolved(latestMajor);

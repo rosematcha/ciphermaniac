@@ -256,7 +256,7 @@ export function FeedbackPage(): JSX.Element {
         return null;
       });
   onMount(() => {
-    document.title = 'Feedback — Ciphermaniac';
+    document.title = 'Feedback | Ciphermaniac';
     void readEnvironment();
   });
 

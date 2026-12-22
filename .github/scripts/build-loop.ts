@@ -504,7 +504,7 @@ function assertRequiredArtifacts(captures: Array<{ scope: ReleaseScope; objects:
 /**
  * Keep the card route table only beside the synonym database it was solved from. A table left in
  * staging by a newer producer, or written by a run that died before the database, would have the
- * edge redirect by a graph the SPA does not use; without one, the edge solves from the database.
+ * edge redirect by a graph the SPA does not use; without one, the edge leaves the redirect to the app.
  */
 export async function dropStaleRouteTable(
   captures: Array<{ scope: ReleaseScope; objects: ScopeObject[] }>,

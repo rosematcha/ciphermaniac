@@ -199,7 +199,7 @@ export function LabelMakerPage() {
   let canvasRef: HTMLCanvasElement | undefined;
 
   onMount(() => {
-    document.title = 'Deck Box Label Maker — Tools — Ciphermaniac';
+    document.title = 'Deck box label maker for thermal printers | Ciphermaniac';
     setQueue(loadQueue(localStorage));
   });
 

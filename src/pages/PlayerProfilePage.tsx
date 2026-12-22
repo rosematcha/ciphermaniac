@@ -7,6 +7,7 @@ import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { TableSkeleton } from '@ciphermaniac/design/components/TableSkeleton';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { resolved } from '../lib/resource';
+import { playerTitle } from '../../shared/pageMeta';
 import type { PlayerProfile } from '../types';
 import type { EventDetailSource } from './playerProfile/EventDetail';
 import { DecksSkeleton, DecksTab } from './playerProfile/DecksTab';
@@ -40,7 +41,7 @@ export function PlayerProfilePage() {
   const profileData = () => resolved(profile);
 
   createEffect(() => {
-    document.title = `${profileData()?.name ?? 'Player'} — Ciphermaniac`;
+    document.title = playerTitle(profileData()?.name ?? null);
   });
 
   return (

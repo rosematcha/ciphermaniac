@@ -218,7 +218,7 @@ export function LivePage() {
   });
 
   createEffect(() => {
-    document.title = `${indexData()?.name ?? 'Live'} — Ciphermaniac`;
+    document.title = `${indexData()?.name ?? 'Live'} | Ciphermaniac`;
   });
 
   const noun = () => (view() === 'standings' ? 'player' : 'table');

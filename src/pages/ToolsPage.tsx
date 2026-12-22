@@ -83,7 +83,7 @@ function ToolLink(props: { tool: Tool; lead?: boolean }) {
 
 export function ToolsPage() {
   onMount(() => {
-    document.title = 'Tools — Ciphermaniac';
+    document.title = 'Pokémon TCG tools | Ciphermaniac';
   });
 
   return (

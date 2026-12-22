@@ -75,7 +75,7 @@ export function SetImpactPage() {
   const selected = () => rows().find(row => row.code === picked()) ?? rows()[0];
 
   onMount(() => {
-    document.title = 'Set Impact — Ciphermaniac';
+    document.title = 'Pokémon TCG set impact | Ciphermaniac';
   });
 
   return (

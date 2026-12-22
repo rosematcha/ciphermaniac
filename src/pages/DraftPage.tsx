@@ -43,7 +43,7 @@ export function DraftPage() {
   const hasMatches = createMemo(() => store.book().parts.some(p => latestMatches(p.markets).length > 0));
 
   onMount(() => {
-    document.title = 'Draft — Ciphermaniac';
+    document.title = 'Pokémon TCG regional draft | Ciphermaniac';
   });
   // The next event drops whatever the slip was showing; the first one arriving on load leaves the tab alone.
   const eventSlug = createMemo(() => store.book().event?.slug);

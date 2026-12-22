@@ -219,7 +219,7 @@ function useTierListPage() {
 
   onMount(() => {
     void loadTierFormats().catch(() => setError('Could not load formats.'));
-    document.title = 'Tier List Maker — Tools — Ciphermaniac';
+    document.title = 'Pokémon TCG tier list maker | Ciphermaniac';
     restoreFromHash();
     onCleanup(installItemSortable({ onDrop: applyDrop, onTap: pickUp }));
     onCleanup(installRowSortable({ onReorder: ids => setTiers(list => withTierOrder(list, ids)) }));

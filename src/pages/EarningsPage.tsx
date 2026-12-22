@@ -53,7 +53,7 @@ export function EarningsPage() {
     setParams({ basis: next === 'actual' ? undefined : next, page: undefined }, { replace: true });
 
   onMount(() => {
-    document.title = 'Earnings — Ciphermaniac';
+    document.title = 'Pokémon TCG player earnings | Ciphermaniac';
   });
 
   // Non-suspending read: navigation commits immediately and the skeleton below

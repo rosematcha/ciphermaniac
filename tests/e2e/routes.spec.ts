@@ -16,6 +16,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { localOnly } from '../__utils__/localOnly.ts';
 import { deferred } from '../__utils__/deferred.ts';
+import { PAGES, staticPage, withPageMeta } from '../../shared/pageMeta.ts';
 
 /** Fail loudly if a page reaches production R2 — the fixture wiring is broken. */
 test.beforeEach(async ({ page }) => {
@@ -107,6 +108,77 @@ test("a major's winner and Top 8 link to their profiles", async ({ page }) => {
   await page.goBack();
   await band.getByRole('link', { name: 'Ash Ketchum' }).click();
   await expect(page).toHaveURL(/\/players\/1272$/);
+});
+
+/** The head tags beside the title: the canonical address, and whether search is asked to skip the page. */
+async function headOf(page: import('@playwright/test').Page) {
+  return page.evaluate(() => ({
+    canonical: [...document.querySelectorAll<HTMLLinkElement>('link[rel=canonical]')].map(link => link.href),
+    noindex: document.querySelectorAll('meta[name=robots]').length,
+    previews: document.querySelectorAll('meta[property^="og:"], meta[name=description]').length > 0
+  }));
+}
+
+for (const [path, { title }] of Object.entries(PAGES)) {
+  test(`${path} is served as its own file, and takes the same title in the app`, async ({ page }) => {
+    const file = await (await page.request.get(path)).text();
+    expect(file === withPageMeta(file, staticPage(path)), 'served with its own tags').toBe(true);
+    await gotoClean(page, path === '/about' ? '/feedback' : '/about');
+    // A link of our own, since some pages have none; the router takes any click on one.
+    await page.evaluate(href => {
+      const link = Object.assign(document.createElement('a'), { href });
+      document.body.append(link);
+      link.click();
+    }, path);
+    await expect(page).toHaveTitle(title);
+  });
+}
+
+test('an old address is served with the tags of the page it leads to, and keeps them there', async ({ page }) => {
+  await gotoClean(page, '/events?near=78205');
+  await expect(page).toHaveURL('/tools/event-locator?near=78205');
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', /\/tools\/event-locator$/);
+  expect((await headOf(page)).previews).toBe(true);
+});
+
+test('an event on home declares its own address and title', async ({ page }) => {
+  const event = '/?scope=2026-06-12-international-championship-new-orleans';
+  await gotoClean(page, event);
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', `https://ciphermaniac.com${event}`);
+  await expect(page).toHaveTitle(/^New Orleans Internationals/);
+});
+
+test('a query alone keeps the address a page declares, and a list replaces it', async ({ page }) => {
+  const canonical = page.locator('link[rel=canonical]');
+  await gotoClean(page, '/players?tab=1');
+  await page.evaluate(() => {
+    history.pushState({}, '', '/players');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL('/players');
+  await expect(canonical).toHaveAttribute('href', 'https://ciphermaniac.com/players');
+  await page.locator('.topnav').getByRole('link', { name: 'Archetypes' }).click();
+  await expect(canonical).toHaveAttribute('href', /^https:\/\/ciphermaniac\.com\/archetypes/);
+  await expect(canonical).toHaveCount(1);
+});
+
+test("no page keeps another's tags, and going back restores its own", async ({ page }) => {
+  await gotoClean(page, '/tools/social-graphics');
+  await expect(page.locator('meta[name=robots]')).toHaveCount(1);
+  await page.locator('.topnav').getByRole('link', { name: 'Players' }).click();
+  await expect(page).toHaveTitle('Pokémon TCG player rankings | Ciphermaniac');
+  expect(await headOf(page)).toEqual({ canonical: [], noindex: 0, previews: false });
+  await page.goBack();
+  await expect(page.locator('meta[name=robots]')).toHaveCount(1);
+});
+
+test('a made-up address asks to be left out of search results until it is left', async ({ page }) => {
+  await gotoClean(page, '/no-such-page');
+  const noindex = page.locator('meta[name=robots][content=noindex]');
+  await expect(noindex).toHaveCount(1);
+  await page.getByRole('link', { name: 'Back to home' }).click();
+  await expect(noindex).toHaveCount(0);
+  await expect(page).toHaveTitle('Ciphermaniac | Pokémon TCG decks, cards, and matchups');
 });
 
 test("this week's online share arrows stay off an event's tiles", async ({ page }) => {

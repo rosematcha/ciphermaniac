@@ -1,157 +1,92 @@
 /**
- * Edge redirect for non-canonical card URLs.
+ * GET /cards/:set/:number: a 301 to the card's main printing, or the app titled for the card
+ * (functions/lib/page.ts).
  *
- * Matches /cards/:set/:number. If (set, number) is a known reprint variant
- * in the synonym DB, 301-redirects to the canonical /cards/{SET}/{NUMBER}.
- * Otherwise calls `next()` so the SPA shell serves and the Solid router
- * takes over.
- *
- * The SPA also resolves canonical URLs client-side (see
- * `src/lib/data.ts:resolveCanonicalSetNumber`), so this is belt-and-suspenders:
- * direct links, crawlers, and shared URLs get a real 301 without depending on
- * client JS. Both sides route through the SAME resolver
- * (`shared/data/canonicalCardRoute`) — when they had independent index builds
- * they could disagree on a contested key and 301 at each other.
+ * The redirect comes from the route table published with the deployed release, solved by the same
+ * resolver the app uses (`shared/data/canonicalCardRoute`), so the two never send people in circles.
+ * A release without a table, or a lookup that runs out of time, serves the page as it is: the app
+ * finds the main printing itself (`resolveCanonicalSetNumber` in src/lib/data/routes.ts).
  */
 
-import {
-  buildCanonicalRouteIndex,
-  type CanonicalRouteIndex,
-  cardRouteKey,
-  resolveCanonicalRoute,
-  routeIndexFromJson
-} from '../../../shared/data/canonicalCardRoute';
-import { loadCardSynonyms } from '../../../shared/data/cardSynonyms';
-import { coalescedRead } from '../../../shared/coalesce';
-import { type ReleaseManifest, resolveScopePath } from '../../../shared/data/build/release';
+import { cardRouteKey } from '../../../shared/data/canonicalCardRoute';
+import type { ReleaseManifest } from '../../../shared/data/build/release';
 import { EMBEDDED_RELEASE } from '../../../shared/generated/release.js';
-import type { SynonymDatabase } from '../../../shared/data/cardIdentity';
+import { canonicalizeVariant, cardNumberIndexKey } from '../../../shared/data/cardIdentity';
+import { cardPage, type PageMeta, unnamedPage } from '../../../shared/pageMeta';
+import { createReleaseResolver } from '../../../shared/releaseManifest';
+import { type Bucket, decodeParam, type PageContext, readShared, servePage } from '../../lib/page';
 
-interface Env {
-  REPORTS?: R2Bucket;
-}
-
-interface Context {
-  request: Request;
-  env: Env;
-  params: { set: string; number: string };
-  next: () => Promise<Response>;
-}
-
-// Route index built once per synonym DB load instead of re-scanning
-// db.synonyms with per-entry split/uppercase/normalize on every card view.
-// Keyed by DB object identity (WeakMap) so a fresh DB from `loadCardSynonyms`
-// — which itself caches per isolate with a TTL — transparently gets a fresh
-// index. Mirrors the SPA's cache in src/lib/data.ts.
-const routeIndexCache = new WeakMap<object, CanonicalRouteIndex>();
-
-function getRouteIndex(db: SynonymDatabase): CanonicalRouteIndex {
-  const cached = routeIndexCache.get(db);
-  if (cached) {
-    return cached;
+/** A file of `SET::NUMBER` ids, left as text: parsing any of them would be most of the page's CPU. */
+function cardsText(text: string): string {
+  if (!text.includes('::') || !text.trimEnd().endsWith('}')) {
+    throw new Error('No cards in the file');
   }
-  const index = buildCanonicalRouteIndex(db);
-  routeIndexCache.set(db, index);
-  return index;
+  return text;
 }
 
-// The producer publishes the solved index (a few thousand entries) beside the synonym database.
-// Reading it skips parsing the whole database and solving the route graph, which cost a cold isolate
-// about 18 ms of CPU. Both are read from the deployed release's assets, never the staged tree, so the
-// redirect agrees with the SPA it sends people to even while a newer table is staged or after a
-// rollback. Whether a table was found is pinned per key for an hour, and concurrent cold requests
-// share one lookup, fallback included.
-const ROUTES_TTL_MS = 60 * 60 * 1000;
-const publishedRoutes = new WeakMap<R2Bucket, Map<string, { index: CanonicalRouteIndex | null; expiresAt: number }>>();
-// As long as a synonym read may be joined, since a cold lookup can fall back to one.
-const readIndex = coalescedRead<CanonicalRouteIndex | null>(5000);
-
-/** An assets file as the release serves it; the staged copy only for an unreleased local build. */
-function assetsKey(release: ReleaseManifest | null, path: string): string {
-  return release ? resolveScopePath(release, 'assets', path).replace(/^\/+/, '') : `assets/${path}`;
+/** The main printing's `SET/NUMBER` in a route table (`"TWM::130":"PRE/073"`), or null for a card that is its own. */
+export function mainPrinting(table: string, set: string, number: string): string | null {
+  const targetOf = (key: string) => {
+    const at = table.indexOf(`"${key}":`);
+    return at < 0
+      ? null
+      : (/^":"([^"/]+)\/([^"/]+)"/.exec(table.slice(at + key.length + 1, at + key.length + 60)) ?? null);
+  };
+  const [, toSet, toNumber] = targetOf(cardRouteKey(set, number)) ?? [];
+  // A target that redirects again could loop, so a table holding one is not followed there.
+  return toSet && !targetOf(cardRouteKey(toSet, toNumber)) ? `${toSet}/${toNumber}` : null;
 }
 
-/** The table, null for no usable table (missing or malformed), or undefined when R2 could not be read. */
-async function fetchPublishedRoutes(bucket: R2Bucket, key: string): Promise<CanonicalRouteIndex | null | undefined> {
-  let text: string | null;
-  try {
-    const object = await bucket.get(key);
-    text = object ? await object.text() : null;
-  } catch (error) {
-    console.error('cards edge redirect: route table unreadable', error);
-    return undefined;
-  }
-  try {
-    return text === null ? null : routeIndexFromJson(JSON.parse(text));
-  } catch {
+/** The name before an id in {@link cardsText}. The JSON string it opens is found just before it. */
+function nameIn(text: string, id: string): string | null {
+  const end = text.indexOf(`::${id}"`);
+  const [json] = end < 0 ? [] : (/"(?:[^"\\]|\\.)*$/.exec(text.slice(Math.max(0, end - 200), end)) ?? []);
+  return json ? (JSON.parse(`${json}"`) as string) : null;
+}
+
+/** The page for one release; `onRequest` is the deployed release's. */
+export function createCardPage(release: ReleaseManifest | null) {
+  const { scopePath } = createReleaseResolver(release);
+  const routes = scopePath('assets', 'card-routes.json');
+  const online = scopePath('online', 'master.json');
+  // Cards out of the online meta: every one with several printings, then every one with a price.
+  const elsewhere = [scopePath('assets', 'card-prints.json'), scopePath('prices', 'prices.json')];
+
+  async function findCard(bucket: Bucket | undefined, set: string, number: string): Promise<PageMeta | null> {
+    for (const file of [online, ...elsewhere]) {
+      const name = nameIn(await readShared(bucket, file, cardsText), `${set}::${number}`);
+      if (name) {
+        const page = cardPage(name, set, number);
+        // The plain address shows the online meta, so only a card in it has one to point at.
+        return file === online
+          ? { ...page, path: `/cards/${encodeURIComponent(set)}/${encodeURIComponent(number)}` }
+          : page;
+      }
+    }
     return null;
   }
-}
 
-function pinnedRoutes(bucket: R2Bucket, key: string): { index: CanonicalRouteIndex | null } | null {
-  const pinned = publishedRoutes.get(bucket)?.get(key);
-  return pinned && Date.now() < pinned.expiresAt ? pinned : null;
-}
-
-/** The published table, or the index solved from the same release's synonym database until it has one. */
-async function readOrSolve(env: Env, release: ReleaseManifest | null): Promise<CanonicalRouteIndex | null> {
-  const bucket = env.REPORTS!;
-  const key = assetsKey(release, 'card-routes.json');
-  let pinned = pinnedRoutes(bucket, key);
-  if (!pinned) {
-    const read = await fetchPublishedRoutes(bucket, key);
-    pinned = { index: read ?? null };
-    // A failed read is not an answer: pin only what R2 actually said, so the next request retries.
-    if (read !== undefined) {
-      const byKey = publishedRoutes.get(bucket) ?? new Map();
-      publishedRoutes.set(bucket, byKey.set(key, { ...pinned, expiresAt: Date.now() + ROUTES_TTL_MS }));
+  async function findPage(request: Request, bucket: Bucket | undefined, set: string, number: string) {
+    // A warning, since a release may have no table: an error here would report every visit to Sentry.
+    const table = await readShared(bucket, routes, cardsText).catch((error: unknown) => {
+      console.warn('card page: no route table', error);
+      return '';
+    });
+    const main = mainPrinting(table, set, number);
+    if (!main) {
+      return findCard(bucket, set, number);
     }
+    return Response.redirect(new URL(`/cards/${main}`, request.url).toString(), 301);
   }
-  if (pinned.index) {
-    return pinned.index;
-  }
-  const db = await loadCardSynonyms(env, assetsKey(release, 'card-synonyms.json'));
-  return db?.synonyms ? getRouteIndex(db) : null;
-}
 
-function loadRouteIndex(env: Env, release: ReleaseManifest | null): Promise<CanonicalRouteIndex | null> {
-  const bucket = env.REPORTS;
-  if (!bucket) {
-    return Promise.resolve(null);
-  }
-  const key = assetsKey(release, 'card-routes.json');
-  const pinned = pinnedRoutes(bucket, key)?.index;
-  return pinned ? Promise.resolve(pinned) : readIndex(bucket, key, () => readOrSolve(env, release));
-}
-
-/** The redirect for one release; `onRequest` is the deployed release's. */
-export function createCardRedirect(release: ReleaseManifest | null) {
-  return async (context: Context): Promise<Response> => {
-    const { params, env, request } = context;
-
-    if (!cardRouteKey(params.set, params.number)) {
-      return context.next();
-    }
-
-    try {
-      const index = await loadRouteIndex(env, release);
-      if (!index) {
-        return context.next();
-      }
-
-      const canonical = resolveCanonicalRoute(index, params.set, params.number);
-      if (canonical) {
-        const dest = new URL(`/cards/${canonical.set}/${canonical.number}`, request.url);
-        return Response.redirect(dest.toString(), 301);
-      }
-    } catch (err) {
-      // If synonym lookup fails for any reason, fall through to the SPA shell.
-      // The client-side resolver will still try to recover.
-      console.error('cards edge redirect: synonym lookup failed', err);
-    }
-
-    return context.next();
+  return (context: PageContext<'set' | 'number'>): Promise<Response> => {
+    const { env, params, request } = context;
+    // As ids spell them, however many zeros the address has.
+    const [set, number] = canonicalizeVariant(decodeParam(params.set), cardNumberIndexKey(decodeParam(params.number)));
+    return set && number
+      ? servePage(context, unnamedPage(`${set} ${number}`), findPage(request, env.REPORTS, set, number))
+      : context.next();
   };
 }
 
-export const onRequest = createCardRedirect(EMBEDDED_RELEASE);
+export const onRequest = createCardPage(EMBEDDED_RELEASE);

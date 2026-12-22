@@ -11,6 +11,11 @@
   Content-Security-Policy: frame-ancestors 'self'
   X-Frame-Options: SAMEORIGIN
 
+# The same site on Cloudflare's own address stays out of search results. A rule that names a host
+# applies to that host alone.
+https://ciphermaniac.pages.dev/*
+  X-Robots-Tag: noindex
+
 # The service worker script must bypass browser and edge storage.
 /sw.js
   Cache-Control: no-store, no-cache, must-revalidate
@@ -24,7 +29,7 @@
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
-# Live report JSON and player data. PREVIEW/LOCAL ONLY: production fetches
+# Live report JSON and player data (.json only: /players and /toys are pages too). PREVIEW/LOCAL ONLY: production fetches
 # these paths cross-origin from r2.ciphermaniac.com, so these rules never see
 # real traffic — the effective production policy is the Cache-Control metadata
 # set at upload time (storageWriter.ts, run-online-meta.mjs, update-prices.py).
@@ -32,10 +37,10 @@
 /reports/*
   Cache-Control: public, max-age=21600
 
-/players/*
+/players/*.json
   Cache-Control: public, max-age=21600
 
-/toys/*
+/toys/*.json
   Cache-Control: public, max-age=21600
 
 # Dated rotation snapshots never change after being written — override the

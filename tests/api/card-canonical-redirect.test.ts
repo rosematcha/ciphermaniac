@@ -1,388 +1,192 @@
 /**
- * Edge behavior for `/cards/:set/:number` (functions/cards/[set]/[number].ts).
+ * Edge redirects for `/cards/:set/:number` (functions/cards/[set]/[number].ts).
  *
  * The route-graph properties themselves live in
- * tests/data/canonical-card-route.test.ts; this file covers the edge wrapper:
- * that it 301s only when a redirect is warranted, that it never 301s to a URL
- * that would 301 again, and that a broken or absent synonym DB degrades to the
- * SPA shell rather than an error or a loop.
+ * tests/data/canonical-card-route.test.ts; this file covers the edge: that it
+ * 301s only when a redirect is warranted, that it never 301s to a URL that would
+ * 301 again, and that a missing, broken or slow route table serves the page.
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createCardRedirect, onRequest } from '../../functions/cards/[set]/[number].ts';
-import type { ReleaseManifest } from '../../shared/data/build/release.ts';
+import { createCardPage, mainPrinting } from '../../functions/cards/[set]/[number].ts';
+import { RELEASE_CONTRACT_VERSION, RELEASE_SCOPES, type ReleaseManifest } from '../../shared/data/build/release.ts';
+import {
+  buildCanonicalRouteIndex,
+  routeIndexFromJson,
+  routeIndexToJson
+} from '../../shared/data/canonicalCardRoute.ts';
+import type { SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import { never } from '../__utils__/deferred.ts';
 
-const SYNONYMS = {
-  synonyms: {
-    'Dragapult ex::TWM::130': 'Dragapult ex::PRE::073',
-    'Dragapult ex::TWM::200': 'Dragapult ex::PRE::073',
-    'Dragapult ex::ASC::160': 'Dragapult ex::PRE::073',
-    'Nest Ball::SUM::123': 'Nest Ball::SVI::181'
-  },
-  canonicals: {
-    'Dragapult ex': 'Dragapult ex::PRE::073',
-    'Nest Ball': 'Nest Ball::SVI::181'
-  }
-};
-
-const NEXT_BODY = 'spa-shell';
-// Tests below that read the synonym database have no published route table.
 const ROUTES_KEY = 'assets/card-routes.json';
+const MASTER_KEY = 'reports/Online - Last 14 Days/master.json';
+const TABLE = JSON.stringify({ source: 'x', routes: { 'SUM::123': 'SVI/181', 'TWM::130': 'PRE/073' } });
+const MASTER = JSON.stringify({ items: [{ uid: 'Dragapult ex::PRE::073' }, { uid: 'Dragapult ex::TWM::130' }] });
 
-function makeEnv(db: unknown | null) {
-  return {
-    REPORTS: {
-      get: async (key: string) =>
-        key === 'assets/card-synonyms.json' && db !== null ? { text: async () => JSON.stringify(db) } : null
-    } as unknown as R2Bucket
-  };
-}
+type Read = (key: string) => string | null | Promise<string | null>;
 
-async function request(set: string, number: string, db: unknown | null = SYNONYMS) {
-  const res = await onRequest({
-    request: new Request(`https://ciphermaniac.com/cards/${set}/${number}`),
-    env: makeEnv(db),
-    params: { set, number },
-    next: async () => new Response(NEXT_BODY, { status: 200 })
-  } as never);
-  return { status: res.status, location: res.headers.get('Location') ?? '', res };
-}
-
-test('a redirect target never redirects again (no 301 loop)', async () => {
-  for (const [set, number] of [
-    ['TWM', '130'],
-    ['TWM', '200'],
-    ['ASC', '160'],
-    ['SUM', '123']
-  ]) {
-    const first = await request(set, number);
-    assert.equal(first.status, 301, `${set}/${number} should redirect`);
-    const target = new URL(first.location).pathname.split('/');
-    const second = await request(target[2], target[3]);
-    assert.equal(second.status, 200, `${first.location} redirected again`);
-  }
-});
-
-test('a reciprocal synonym pair serves both URLs rather than looping', async () => {
-  const cyclic = {
-    synonyms: {
-      'Dragapult ex::TWM::130': 'Dragapult ex::PRE::073',
-      'Dragapult ex::PRE::073': 'Dragapult ex::TWM::130'
-    },
-    canonicals: {}
-  };
-  for (const [set, number] of [
-    ['TWM', '130'],
-    ['PRE', '073']
-  ]) {
-    const first = await request(set, number, cyclic);
-    if (first.status !== 301) {
-      continue;
+/** A bucket that answers with `read`, and the keys it was asked for. */
+function bucket(read: Read) {
+  const reads: string[] = [];
+  const REPORTS = {
+    get: async (key: string) => {
+      reads.push(key);
+      const text = await read(key);
+      return text === null ? null : { text: async () => text };
     }
-    const target = new URL(first.location).pathname.split('/');
-    const second = await request(target[2], target[3], cyclic);
-    assert.equal(second.status, 200, `${set}/${number} 301-loops via ${first.location}`);
-  }
-});
-
-test('a variant printing 301s to its canonical page, whatever its casing and zero padding', async () => {
-  for (const [set, number] of [
-    ['TWM', '130'],
-    ['twm', '130'],
-    ['TWM', '0130'],
-    ['TwM', '00130']
-  ]) {
-    const { status, location } = await request(set, number);
-    assert.equal(status, 301, `${set}/${number}`);
-    assert.equal(location, 'https://ciphermaniac.com/cards/PRE/073', `${set}/${number}`);
-  }
-});
-
-test('anything unresolvable falls through to the SPA shell rather than failing', async () => {
-  const cases: Array<[string, string, string, unknown]> = [
-    ['the canonical printing', 'PRE', '073', SYNONYMS],
-    ['an unknown card', 'ZZZ', '999', SYNONYMS],
-    ['a missing synonym DB', 'TWM', '130', null],
-    ['a malformed synonym DB', 'TWM', '130', { synonyms: { garbage: 42 }, canonicals: {} }],
-    ['an empty set', '', '130', SYNONYMS],
-    ['an empty number', 'TWM', '', SYNONYMS]
-  ];
-  for (const [label, set, number, db] of cases) {
-    const { status, res } = await request(set, number, db);
-    assert.equal(status, 200, label);
-    assert.equal(await res.text(), NEXT_BODY, label);
-  }
-});
-
-test('concurrent cold and warm card routes share one R2 fetch and parse', async () => {
-  let gets = 0;
-  let parses = 0;
-  const env = {
-    REPORTS: {
-      get: async (key: string) => {
-        if (key === ROUTES_KEY) {
-          return null;
-        }
-        gets++;
-        await new Promise<void>(resolve => {
-          setImmediate(resolve);
-        });
-        return {
-          text: async () => {
-            parses++;
-            return JSON.stringify(SYNONYMS);
-          }
-        };
-      }
-    } as unknown as R2Bucket
   };
-  const run = () =>
-    onRequest({
-      request: new Request('https://ciphermaniac.com/cards/TWM/130'),
-      env,
-      params: { set: 'TWM', number: '130' },
-      next: async () => new Response(NEXT_BODY)
-    });
-  const responses = await Promise.all(Array.from({ length: 100 }, run));
-  responses.push(await run());
-  assert.ok(responses.every(res => res.headers.get('Location') === 'https://ciphermaniac.com/cards/PRE/073'));
-  assert.equal(gets, 1);
-  assert.equal(parses, 1);
-});
-
-test('empty card routes skip R2 entirely', async () => {
-  for (const params of [
-    { set: '', number: '130' },
-    { set: 'TWM', number: '' }
-  ]) {
-    const res = await onRequest({
-      request: new Request('https://ciphermaniac.com/cards/'),
-      env: { REPORTS: { get: () => assert.fail('invalid routes must skip R2') } as unknown as R2Bucket },
-      params,
-      next: async () => new Response(NEXT_BODY)
-    });
-    assert.equal(await res.text(), NEXT_BODY);
-  }
-});
-
-test('TTL refresh replaces the route index and coalesces concurrent R2 reads', async t => {
-  let now = 0;
-  t.mock.method(Date, 'now', () => now);
-  let gets = 0;
-  const env = {
-    REPORTS: {
-      get: async (key: string) => {
-        if (key === ROUTES_KEY) {
-          return null;
-        }
-        gets++;
-        const target = gets === 1 ? 'PRE::073' : 'ASC::160';
-        return {
-          text: async () =>
-            JSON.stringify({ synonyms: { 'Dragapult ex::TWM::130': `Dragapult ex::${target}` }, canonicals: {} })
-        };
-      }
-    } as unknown as R2Bucket
-  };
-  const run = () =>
-    onRequest({
-      request: new Request('https://ciphermaniac.com/cards/TWM/130'),
-      env,
-      params: { set: 'TWM', number: '130' },
-      next: async () => new Response(NEXT_BODY)
-    });
-  assert.equal((await run()).headers.get('Location'), 'https://ciphermaniac.com/cards/PRE/073');
-  now = 60 * 60 * 1000 - 1;
-  await run();
-  assert.equal(gets, 1);
-  now++;
-  const responses = await Promise.all(Array.from({ length: 100 }, run));
-  assert.equal(gets, 2);
-  assert.ok(responses.every(res => res.headers.get('Location') === 'https://ciphermaniac.com/cards/ASC/160'));
-});
-
-for (const failure of ['missing', 'json', 'network']) {
-  test(`R2 ${failure} failure falls through and retries on the next request`, async () => {
-    let gets = 0;
-    const env = {
-      REPORTS: {
-        get: async (key: string) => {
-          if (key === ROUTES_KEY) {
-            return null;
-          }
-          gets++;
-          if (gets > 1) {
-            return { text: async () => JSON.stringify(SYNONYMS) };
-          }
-          if (failure === 'network') {
-            throw new Error('offline');
-          }
-          return failure === 'missing' ? null : { text: async () => '{broken' };
-        }
-      } as unknown as R2Bucket
-    };
-    const run = () =>
-      onRequest({
-        request: new Request('https://ciphermaniac.com/cards/TWM/130'),
-        env,
-        params: { set: 'TWM', number: '130' },
-        next: async () => new Response(NEXT_BODY)
-      });
-    const responses = await Promise.all(Array.from({ length: 100 }, run));
-    assert.ok(responses.every(res => res.status === 200));
-    assert.equal(gets, 1);
-    assert.equal((await run()).status, 301);
-    assert.equal(gets, 2);
-  });
+  return { REPORTS, reads };
 }
 
-test('a synonym read that never settles stops holding up later requests', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  let reads = 0;
-  const env = {
-    REPORTS: {
-      // The first read is a canceled request's I/O: it never settles.
-      get: (key: string) => {
-        if (key === ROUTES_KEY) {
-          return Promise.resolve(null);
-        }
-        reads += 1;
-        return reads === 1
-          ? never()
-          : Promise.resolve(
-              key === 'assets/card-synonyms.json' ? { text: async () => JSON.stringify(SYNONYMS) } : null
-            );
-      }
-    } as unknown as R2Bucket
-  };
-  const call = () =>
-    onRequest({
-      request: new Request('https://ciphermaniac.com/cards/TWM/130'),
-      env,
-      params: { set: 'TWM', number: '130' },
-      next: async () => new Response(NEXT_BODY, { status: 200 })
-    } as never);
-  void call();
-  const joiner = call();
-  // Let both requests reach their reads before the clock moves.
-  await new Promise(resolve => {
+const published = (table: string) => bucket(key => ({ [ROUTES_KEY]: table, [MASTER_KEY]: MASTER })[key] ?? null);
+
+async function visit(
+  REPORTS: { get: ReturnType<typeof bucket>['REPORTS']['get'] },
+  path: string,
+  release: ReleaseManifest | null = null
+) {
+  const [, , set, number] = path.split('?')[0].split('/');
+  const response = await createCardPage(release)({
+    request: new Request(`https://ciphermaniac.com${path}`),
+    env: { REPORTS },
+    params: { set, number },
+    waitUntil: () => undefined,
+    next: async () => new Response('<!--page--><!--/page-->')
+  });
+  const title = /<title>(.*) \| /.exec(await response.text())?.[1];
+  return { status: response.status, location: response.headers.get('Location'), title };
+}
+
+const MAIN = { status: 301, location: 'https://ciphermaniac.com/cards/PRE/073', title: undefined };
+const NAMED = 'Dragapult ex (TWM 130) play rate and decks';
+
+const tick = () =>
+  new Promise(resolve => {
     setImmediate(resolve);
   });
-  t.mock.timers.tick(5000);
-  assert.equal((await joiner).status, 301);
-  assert.equal((await call()).status, 301);
-  assert.equal(reads, 2, 'the joiner read once for itself, and its result was cached');
+
+test('a variant printing 301s to its main page, whatever its spelling, and that page stays put', async () => {
+  const { REPORTS } = published(TABLE);
+  for (const path of ['/cards/TWM/130', '/cards/twm/0130', '/cards/%54wM/00130']) {
+    assert.deepEqual(await visit(REPORTS, path), MAIN, path);
+  }
+  assert.equal((await visit(REPORTS, '/cards/PRE/073')).status, 200);
+  assert.equal((await visit(REPORTS, '/cards/ZZZ/999')).status, 200);
 });
 
-test('a published route table answers without reading the synonym database', async () => {
-  const reads: string[] = [];
-  const table = { source: 'test', routes: { 'TWM::130': 'PRE/073', 'SUM::123': 'SVI/181' } };
-  const env = {
-    REPORTS: {
-      get: async (key: string) => {
-        reads.push(key);
-        return key === ROUTES_KEY ? { text: async () => JSON.stringify(table) } : null;
-      }
-    } as unknown as R2Bucket
-  };
-  const run = (set: string, number: string) =>
-    onRequest({
-      request: new Request(`https://ciphermaniac.com/cards/${set}/${number}`),
-      env,
-      params: { set, number },
-      next: async () => new Response(NEXT_BODY)
-    });
-  assert.equal((await run('TWM', '130')).headers.get('Location'), 'https://ciphermaniac.com/cards/PRE/073');
-  assert.equal((await run('SUM', '0123')).headers.get('Location'), 'https://ciphermaniac.com/cards/SVI/181');
-  assert.equal((await run('PRE', '073')).status, 200);
-  assert.deepEqual(reads, [ROUTES_KEY]);
+test('a table whose target redirects again is not followed', async () => {
+  for (const routes of [
+    { 'TWM::130': 'PRE/073', 'PRE::73': 'TWM/130' },
+    { 'TWM::130': 'TWM/130' },
+    { 'TWM::130': 'TWM' },
+    { 'TWM::130': 'A/B/C' },
+    { 'TWM::130': 7 }
+  ]) {
+    const { REPORTS } = published(JSON.stringify({ routes }));
+    assert.equal((await visit(REPORTS, '/cards/TWM/130')).title, NAMED, JSON.stringify(routes));
+  }
 });
 
-test('a malformed route table falls back to the synonym database', async () => {
-  const env = {
-    REPORTS: {
-      get: async (key: string) => ({
-        text: async () =>
-          JSON.stringify(key === ROUTES_KEY ? { source: 'test', routes: { 'TWM::130': 'TWM/130' } } : SYNONYMS)
-      })
-    } as unknown as R2Bucket
-  };
-  const res = await onRequest({
-    request: new Request('https://ciphermaniac.com/cards/TWM/130'),
-    env,
-    params: { set: 'TWM', number: '130' },
-    next: async () => new Response(NEXT_BODY)
-  });
-  assert.equal(res.headers.get('Location'), 'https://ciphermaniac.com/cards/PRE/073');
+test('the table read as text agrees with the index it was solved from', () => {
+  const fixture = new URL('../fixtures/e2e/assets/card-synonyms.json', import.meta.url);
+  const index = buildCanonicalRouteIndex(JSON.parse(readFileSync(fixture, 'utf8')) as SynonymDatabase);
+  const table = { source: 'x', routes: routeIndexToJson(index) };
+  assert.ok(index.size > 0);
+  assert.deepEqual(routeIndexFromJson(table), index);
+  for (const [key, route] of index) {
+    const [set, number] = key.split('::');
+    assert.equal(mainPrinting(JSON.stringify(table), set, number), `${route.set}/${route.number}`, key);
+    assert.equal(mainPrinting(JSON.stringify(table), route.set, route.number), null, `${key} redirects again`);
+  }
+});
+
+test('a missing or broken table serves the named page, never solves one, and is read again', async () => {
+  for (const bad of [null, '{broken', '[]']) {
+    let table: string | null = bad;
+    const { REPORTS, reads } = bucket(key => (key === ROUTES_KEY ? table : key === MASTER_KEY ? MASTER : null));
+    assert.equal((await visit(REPORTS, '/cards/TWM/130')).title, NAMED);
+    assert.deepEqual(reads, [ROUTES_KEY, MASTER_KEY]);
+    table = TABLE;
+    assert.deepEqual(await visit(REPORTS, '/cards/TWM/130'), MAIN);
+  }
 });
 
 test('the redirect reads the deployed release, not a newer table staged beside it', async () => {
   const release = {
-    contractVersion: 1,
+    contractVersion: RELEASE_CONTRACT_VERSION,
     releaseId: 'deployed',
-    publishedAt: '',
-    roots: { assets: '/releases/v1/assets/aaaaaaaaaaaa' },
+    publishedAt: 'x',
+    roots: Object.fromEntries(RELEASE_SCOPES.map(scope => [scope, `/releases/v1/${scope}/aaaaaaaaaaaa`])),
     events: {},
     dependencies: {}
-  } as unknown as ReleaseManifest;
-  const files: Record<string, unknown> = {
-    // Staged for the next release, which makes PRE/073 the variant.
-    'assets/card-routes.json': { source: 'next', routes: { 'PRE::73': 'TWM/130' } },
-    // What the deployed SPA resolves with: TWM/130 is the variant.
-    'releases/v1/assets/aaaaaaaaaaaa/card-synonyms.json': SYNONYMS
   };
-  const redirect = createCardRedirect(release);
-  const reads: string[] = [];
-  const env = {
-    REPORTS: {
-      get: async (key: string) => {
-        reads.push(key);
-        return key in files ? { text: async () => JSON.stringify(files[key]) } : null;
-      }
-    } as unknown as R2Bucket
-  };
-  const run = (set: string, number: string) =>
-    redirect({
-      request: new Request(`https://ciphermaniac.com/cards/${set}/${number}`),
-      env,
-      params: { set, number },
-      next: async () => new Response(NEXT_BODY)
-    });
-  assert.equal((await run('PRE', '073')).status, 200);
-  assert.equal((await run('TWM', '130')).headers.get('Location'), 'https://ciphermaniac.com/cards/PRE/073');
-  assert.ok(
-    reads.every(key => key.startsWith('releases/v1/assets/aaaaaaaaaaaa/')),
-    reads.join(', ')
-  );
+  const { REPORTS, reads } = bucket(key => (key === 'releases/v1/assets/aaaaaaaaaaaa/card-routes.json' ? TABLE : null));
+  assert.deepEqual(await visit(REPORTS, '/cards/TWM/130', release as unknown as ReleaseManifest), MAIN);
+  assert.deepEqual(reads, ['releases/v1/assets/aaaaaaaaaaaa/card-routes.json']);
 });
 
-test('a route table read that fails is retried on the next request, not pinned for the hour', async () => {
-  let routeReads = 0;
-  const table = { source: 'x', routes: { 'TWM::130': 'PRE/073' } };
-  const env = {
-    REPORTS: {
-      get: async (key: string) => {
-        if (key === ROUTES_KEY) {
-          routeReads += 1;
-          if (routeReads === 1) {
-            throw new Error('R2 unavailable');
-          }
-          return { text: async () => JSON.stringify(table) };
-        }
-        return { text: async () => JSON.stringify(SYNONYMS) };
-      }
-    } as unknown as R2Bucket
+test('concurrent and later visits share one read of the table', async () => {
+  const { REPORTS, reads } = published(TABLE);
+  const visits = await Promise.all(Array.from({ length: 100 }, () => visit(REPORTS, '/cards/TWM/130')));
+  visits.push(await visit(REPORTS, '/cards/TWM/130'));
+  assert.ok(visits.every(({ location }) => location === MAIN.location));
+  assert.deepEqual(reads, [ROUTES_KEY]);
+});
+
+test('one half-second covers the redirect and the name, and a cut-off lookup is not an answer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const slow = (ms: Record<string, number>) =>
+    bucket(async key => {
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, ms[key] ?? 0);
+      });
+      return ({ [ROUTES_KEY]: TABLE, [MASTER_KEY]: MASTER } as Record<string, string>)[key] ?? null;
+    }).REPORTS;
+  const pass = async (ms: number) => {
+    await tick();
+    t.mock.timers.tick(ms);
+    await tick();
   };
-  const run = () =>
-    onRequest({
-      request: new Request('https://ciphermaniac.com/cards/TWM/130'),
-      env,
-      params: { set: 'TWM', number: '130' },
-      next: async () => new Response(NEXT_BODY)
-    });
-  await run();
-  await run();
-  assert.equal(routeReads, 2);
+
+  // The table alone takes too long: the page goes out plain at 500 ms, and redirects once it is known.
+  const late = slow({ [ROUTES_KEY]: 750 });
+  const first = visit(late, '/cards/TWM/130');
+  await pass(500);
+  assert.deepEqual(await first, { status: 200, location: null, title: 'TWM 130' });
+  await pass(250);
+  assert.deepEqual(await visit(late, '/cards/TWM/130'), MAIN);
+
+  // Each read fits, but not both.
+  const both = visit(slow({ [ROUTES_KEY]: 300, [MASTER_KEY]: 300 }), '/cards/PRE/073');
+  await pass(300);
+  await pass(200);
+  assert.equal((await both).title, 'PRE 073');
+
+  // A redirect in time is still a redirect.
+  const inTime = visit(slow({ [ROUTES_KEY]: 400 }), '/cards/TWM/130');
+  await pass(400);
+  assert.deepEqual(await inTime, MAIN);
+});
+
+test('a table read that never settles stops holding up later visits', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let tables = 0;
+  // The first read is a canceled request's I/O: it never settles.
+  const { REPORTS } = bucket(key =>
+    key === ROUTES_KEY && ++tables === 1 ? never() : key === ROUTES_KEY ? TABLE : null
+  );
+  const first = visit(REPORTS, '/cards/TWM/130');
+  await tick();
+  t.mock.timers.tick(500);
+  assert.equal((await first).title, 'TWM 130');
+  t.mock.timers.tick(4500);
+  assert.deepEqual(await visit(REPORTS, '/cards/TWM/130'), MAIN);
+});
+
+test('an address with no card in it skips R2', async () => {
+  const { REPORTS, reads } = published(TABLE);
+  assert.equal((await visit(REPORTS, '/cards/%20/130')).status, 200);
+  assert.deepEqual(reads, []);
 });

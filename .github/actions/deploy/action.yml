@@ -28,6 +28,9 @@ runs:
       shell: bash
       run: |
         npm run build:functions -- --sourcemap --outdir dist/_worker.js --output-routes-path dist/_routes.json
+        # A Function's /players/* rule also catches /players. These pages are files, so they skip it.
+        jq '.exclude += ["/cards", "/archetypes", "/players", "/players/compare"]' dist/_routes.json > routes.tmp
+        mv routes.tmp dist/_routes.json
         if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
           timeout 120 npm run upload:sourcemaps -- rosematcha/ciphermaniac-functions dist/_worker.js --no-wait ||
             echo "::warning::Sentry upload of Functions source maps failed"

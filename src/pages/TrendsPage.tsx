@@ -113,7 +113,7 @@ export function TrendsPage() {
   };
 
   onMount(() => {
-    document.title = 'Trends — Ciphermaniac';
+    document.title = 'Pokémon TCG deck and card price trends | Ciphermaniac';
   });
 
   return (

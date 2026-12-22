@@ -169,6 +169,21 @@ test('failed uncached requests return network errors and navigation falls back t
   assert.equal(await worker.dispatch(navigation).response, cached);
 });
 
+test('the stored shell carries no page tags, and the visitor gets the page as sent', async () => {
+  const html =
+    '<head><!--page--><title>A</title><meta name="robots" content="noindex"><!--/page--></head><main></main>';
+  const headers = { 'content-type': 'text/html', 'content-encoding': 'br', 'x-frame-options': 'SAMEORIGIN' };
+  const worker = harness({ fetcher: () => Promise.resolve(new Response(html, { headers })) });
+  const event = worker.dispatch(navigation);
+  assert.equal(await (await event.response).text(), html);
+  await Promise.all(event.lifetimes);
+  const [{ request, response }] = worker.writes;
+  assert.equal(request, '/');
+  assert.equal(await response.text(), '<head><title>Ciphermaniac</title></head><main></main>');
+  assert.equal(response.headers.get('content-encoding'), null);
+  assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
+});
+
 test('HTML responses cannot poison report or asset caches', async () => {
   for (const request of [report, asset]) {
     const worker = harness({

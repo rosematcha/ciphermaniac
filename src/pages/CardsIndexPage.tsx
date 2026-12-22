@@ -80,7 +80,7 @@ export function CardsIndexPage() {
   const navigate = useNavigate();
 
   onMount(() => {
-    document.title = 'Cards — Ciphermaniac';
+    document.title = 'Most played Pokémon TCG cards | Ciphermaniac';
   });
 
   // Non-suspending reads (see lib/resource.ts). `latestValue` keeps the old
