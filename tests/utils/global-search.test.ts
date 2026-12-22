@@ -351,3 +351,66 @@ test('past entries rank below current ones in the same tier', () => {
     ['/cards/TWM/130', '/cards/SSP/999']
   );
 });
+
+test('a typo in a long enough word still finds the entry, ranked below substring hits', () => {
+  assert.deepEqual(labels('gardevior'), ['Gardevoir']);
+  assert.equal(searchTiered(index, 'gardevior').hits[0].tier, 5);
+  assert.deepEqual(labels('dragaplut ex'), ['Dragapult ex']);
+  assert.deepEqual(labels('pokegaer'), ['Pokégear 3.0']);
+  // A dropped and a doubled letter.
+  assert.deepEqual(labels('gardvoir'), ['Gardevoir']);
+  assert.deepEqual(labels('arvenn'), ['Arven']);
+});
+
+test('a typo while still typing matches the start of a word', () => {
+  assert.deepEqual(
+    searchTiered(index, 'dragpu').hits.map(h => [h.entry.label, h.tier]),
+    [
+      ['Dragapult', 5],
+      ['Dragapult Dusknoir', 5],
+      ['Dragapult ex', 5]
+    ]
+  );
+});
+
+test('long words allow two edits, short words none', () => {
+  const longs = buildSearchIndex({ cards: [card('Fezandipiti ex', 'SFA', '038', 50), card('Iono', 'PAL', '185', 90)] });
+  assert.deepEqual(
+    searchTiered(longs, 'fezandipity').hits.map(h => h.entry.label),
+    ['Fezandipiti ex']
+  );
+  assert.deepEqual(
+    searchTiered(longs, 'fezandepity').hits.map(h => h.entry.label),
+    ['Fezandipiti ex']
+  );
+  assert.deepEqual(searchTiered(longs, 'iona').hits, []);
+  assert.deepEqual(searchTiered(longs, 'fezzandepity').hits, []);
+});
+
+test('typo matches never outrank a real match for another entry', () => {
+  const near = buildSearchIndex({ cards: [card('Pidgeot ex', 'OBF', '164', 10), card('Pidgeotto', 'MEW', '017', 1)] });
+  assert.deepEqual(
+    searchTiered(near, 'pidgeotto').hits.map(h => [h.entry.label, h.tier]),
+    [['Pidgeotto', 1]]
+  );
+  assert.deepEqual(
+    searchTiered(near, 'pidgeot').hits.map(h => [h.entry.label, h.tier]),
+    [
+      ['Pidgeot ex', 2],
+      ['Pidgeotto', 2]
+    ]
+  );
+});
+
+test('spacing and punctuation can be left out', () => {
+  const spaced = buildSearchIndex({
+    cards: [card('Poké Pad', 'ASC', '198', 80), card("Boss's Orders", 'MEG', '114', 93)],
+    archetypes: [archetype('N_s_Zoroark', "N's Zoroark", 3)]
+  });
+  const found = (query: string) => searchTiered(spaced, query).hits.map(h => h.entry.label);
+  assert.deepEqual(found('pokepad'), ['Poké Pad']);
+  assert.deepEqual(found('nszoroark'), ["N's Zoroark"]);
+  assert.deepEqual(found('bosss orders'), ["Boss's Orders"]);
+  assert.deepEqual(found('bosses orders'), ["Boss's Orders"]);
+  assert.deepEqual(labels('pokegear3'), ['Pokégear 3.0']);
+});

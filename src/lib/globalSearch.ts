@@ -3,7 +3,8 @@
  *
  * Entries from every searchable surface (archetypes, cards, players,
  * tournaments) are flattened into one list with pre-folded match keys, then
- * ranked in tiers: exact key, label prefix, label word-start, substring. No
+ * ranked in tiers: exact key, label prefix, label word-start, substring. When
+ * none of those match, a typo pass allows an edit or two per long word. No
  * Solid, no DOM, no fetching. The box is on every page, so it loads this module
  * only when it is first opened.
  * @module lib/globalSearch
@@ -13,6 +14,7 @@ import type { ArchivePayload } from '../../shared/data/archive';
 import { getCanonicalCardFromData, itemUid, type SynonymDatabase } from '../../shared/data/cardIdentity';
 import type { PlayerIndexSlimEntry } from '../../shared/playerTypes';
 import { tournamentDate } from '../../shared/data/tournamentKeys';
+import { prefixWithinEdits } from '../utils/editDistance';
 import { foldSearch } from '../utils/searchFold';
 import { formatPercent, nameFromTournamentKey, shortDate } from './format';
 import { reportName } from './reportName';
@@ -35,6 +37,8 @@ interface BaseEntry {
   labelFold: string;
   /** Folded label words, for the word-start tier. */
   labelWords: string[];
+  /** Folded label with spaces and punctuation removed, so "pokepad" finds "Poké Pad". */
+  compact: string;
   /** Prominence within its kind; higher ranks first. */
   weight: number;
 }
@@ -63,8 +67,8 @@ export interface SearchSources {
   archive?: SearchArchive | null;
 }
 
-/** 1 exact key, 2 label prefix, 3 label word-start, 4 substring. */
-export type SearchTier = 1 | 2 | 3 | 4;
+/** 1 exact key, 2 label prefix, 3 label word-start, 4 substring, 5 within a typo or two. */
+export type SearchTier = 1 | 2 | 3 | 4 | 5;
 
 export interface SearchHit {
   entry: SearchEntry;
@@ -103,13 +107,17 @@ interface BaseInput {
 
 function base({ label, sublabel, href, extraKeys, weight }: BaseInput): BaseEntry {
   const labelFold = foldSearch(label);
+  const labelWords = splitWords(labelFold);
+  const compact = labelWords.join('');
+  const keys = [labelFold, ...extraKeys.map(foldSearch)];
   return {
     label,
     sublabel,
     href,
-    keys: [labelFold, ...extraKeys.map(foldSearch)],
+    keys: keys.includes(compact) ? keys : [...keys, compact],
     labelFold,
-    labelWords: splitWords(labelFold),
+    labelWords,
+    compact,
     weight
   };
 }
@@ -250,14 +258,42 @@ function wordTier(entry: SearchEntry, word: string): SearchTier | null {
   return entry.keys.some(k => k.includes(word)) ? 4 : null;
 }
 
+/** Edits a query word may carry: none under five letters, one up to eight, two from nine. */
+function editBudget(word: string): number {
+  if (word.length >= 9) {
+    return 2;
+  }
+  return word.length >= 5 ? 1 : 0;
+}
+
+function typoTier(entry: SearchEntry, word: string): SearchTier | null {
+  const budget = editBudget(word);
+  if (!budget) {
+    return null;
+  }
+  // Matching the start of a word covers a reader still typing it.
+  const near = (candidate: string) => prefixWithinEdits(word, candidate, budget);
+  return entry.labelWords.some(near) || near(entry.compact) ? 5 : null;
+}
+
+type WordMatcher = (entry: SearchEntry, word: string) => SearchTier | null;
+
+const strictWord: WordMatcher = wordTier;
+const lenientWord: WordMatcher = (entry, word) => wordTier(entry, word) ?? typoTier(entry, word);
+
 /** Tier of the whole query: an exact key wins outright, else the weakest word's tier. */
-function entryTier(entry: SearchEntry, phrase: string, words: readonly string[]): SearchTier | null {
+function entryTier(
+  entry: SearchEntry,
+  phrase: string,
+  words: readonly string[],
+  matchWord: WordMatcher
+): SearchTier | null {
   if (entry.keys.includes(phrase)) {
     return 1;
   }
   let worst: SearchTier = 1;
   for (const word of words) {
-    const tier = wordTier(entry, word);
+    const tier = matchWord(entry, word);
     if (tier === null) {
       return null;
     }
@@ -308,8 +344,31 @@ function groupHits(sorted: readonly SearchHit[], total: number): SearchResults {
   return { groups: ordered, hits: ordered.flatMap(group => group.hits) };
 }
 
+interface ParsedQuery {
+  phrase: string;
+  words: readonly string[];
+}
+
+function collectHits(
+  index: readonly SearchEntry[],
+  query: ParsedQuery,
+  matchWord: WordMatcher,
+  perKind: number
+): SearchHit[] {
+  const buckets: SearchHit[][] = [[], [], [], []];
+  for (const entry of index) {
+    const tier = entryTier(entry, query.phrase, query.words, matchWord);
+    if (tier !== null) {
+      retainHit(buckets[KIND_PRIORITY[entry.kind]], { entry, tier }, perKind);
+    }
+  }
+  return buckets.flat();
+}
+
 /**
- * Rank the index against a query in tiers, then kind, then prominence.
+ * Rank the index against a query in tiers, then kind, then prominence. Typo
+ * matches are a fallback: they are looked for only when nothing matches as
+ * typed, so a real match is never crowded by near misses.
  * @param index - From {@link buildSearchIndex}
  * @param query - Raw input text
  * @param limits - Per-kind and total caps
@@ -325,14 +384,9 @@ export function searchTiered(
   if (!words.length || !(limits.perKind > 0)) {
     return { groups: [], hits: [] };
   }
-  const buckets: SearchHit[][] = [[], [], [], []];
   const perKind = Math.ceil(limits.perKind);
-  for (const entry of index) {
-    const tier = entryTier(entry, phrase, words);
-    if (tier !== null) {
-      retainHit(buckets[KIND_PRIORITY[entry.kind]], { entry, tier }, perKind);
-    }
-  }
-  const retained = buckets.flat();
+  const parsed = { phrase, words };
+  const exact = collectHits(index, parsed, strictWord, perKind);
+  const retained = exact.length ? exact : collectHits(index, parsed, lenientWord, perKind);
   return groupHits(retained.sort(compareHits), limits.total);
 }
