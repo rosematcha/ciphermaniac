@@ -59,9 +59,8 @@ test('scope-aware routes include their detail pages but exclude independent tool
   }
 });
 
-test('default and snapshot fetch targets never become URL scopes', () => {
+test('the default fetch target never becomes a URL scope', () => {
   assert.equal(scopeParam(ONLINE_META_NAME), undefined);
-  assert.equal(scopeParam('snapshot:2026-04-10'), undefined);
   assert.equal(scopeParam(EVENT), scopeSlug(EVENT));
 });
 

@@ -18,7 +18,7 @@
  * CardImage.tsx only starts preferring R2 once that marker exists, so the
  * site never 404-storms against an empty bucket.
  *
- * Env (same convention as build-rotation-snapshots.ts):
+ * Env:
  *   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME
  *
  * Usage:

@@ -164,7 +164,7 @@ function groupCount(group: PlayedInGroup, finish: string, copies: number | null,
  * Join usage rows to their lists and rank them. With list counts (from the
  * usage index, or else from the list index), archetypes rank by how many of
  * their lists sit in the finish tier, or at the picked copy count; without
- * either (a snapshot, an event built before `lists.json`), by how many decks
+ * either (an event built before `lists.json`), by how many decks
  * run the card, so a large deck's high count outweighs a tiny deck's high rate.
  * @param rows - Usage rows for the card (from cardUsage.json)
  * @param lists - Every list in the report (see listsForCard), or null when there is no index (or it has not loaded)

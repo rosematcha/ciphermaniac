@@ -1,8 +1,5 @@
 import type { fetchLimitlessJson } from '../api/limitless.js';
 
-/** Configuration for archetype thumbnail mappings */
-export type ThumbnailConfig = Record<string, string[]>;
-
 /** Card entry created from decklist parsing */
 export interface CardEntry {
   count: number;
@@ -154,11 +151,6 @@ export interface GatherDecksOptions extends BaseOptions {
   maxStandingsFailureRatio?: number;
   /** Absolute standings-fetch failures always tolerated. Default 2. */
   standingsFailureAllowance?: number;
-}
-
-/** Options for buildArchetypeReports */
-export interface BuildArchetypeReportsOptions {
-  thumbnailConfig?: ThumbnailConfig;
 }
 
 /** Options for buildTrendReport */

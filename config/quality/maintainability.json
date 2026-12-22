@@ -75,15 +75,6 @@
     "complexity:b15e1ac0762a68f9b01d8d0f06f977f1e392247a9f9741c19b341be305a03d06:Async function 'loadTournamentSlice' has a complexity of 21. Maximum allowed is 12.",
     "complexity:117f8267e71af84b569ee047d8abc40792b299ac45bd0959f89da0d95ec89fb3:Function 'toPlayerRound' has a complexity of 13. Maximum allowed is 12."
   ],
-  "shared/onlineMeta/snapshotIndexBuilder.ts": [
-    "complexity:bb8c1555cf3e31c337874aa6772752578b485b72df248969c0643512083c409f:Async function 'loadActiveSets' has a complexity of 17. Maximum allowed is 12.",
-    "max-depth:bfc40e973d94e9cb047a2282a69a7a3cc70b37d33ff508d0ee65a0874fbaf10b:Blocks are nested too deeply (4). Maximum allowed is 3.",
-    "max-depth:bfc40e973d94e9cb047a2282a69a7a3cc70b37d33ff508d0ee65a0874fbaf10b:Blocks are nested too deeply (4). Maximum allowed is 3.",
-    "max-depth:bfc40e973d94e9cb047a2282a69a7a3cc70b37d33ff508d0ee65a0874fbaf10b:Blocks are nested too deeply (4). Maximum allowed is 3.",
-    "max-depth:bfc40e973d94e9cb047a2282a69a7a3cc70b37d33ff508d0ee65a0874fbaf10b:Blocks are nested too deeply (5). Maximum allowed is 3.",
-    "max-depth:bfc40e973d94e9cb047a2282a69a7a3cc70b37d33ff508d0ee65a0874fbaf10b:Blocks are nested too deeply (4). Maximum allowed is 3.",
-    "complexity:bfc40e973d94e9cb047a2282a69a7a3cc70b37d33ff508d0ee65a0874fbaf10b:Async function 'rebuildSnapshotIndex' has a complexity of 27. Maximum allowed is 12."
-  ],
   "shared/onlineMeta/tournamentFetcher.ts": [
     "max-depth:966f0f53004d538ddeaa09b19865c2d4f3bec7b3d80bd70e83ea6eef866ff399:Blocks are nested too deeply (4). Maximum allowed is 3.",
     "max-depth:966f0f53004d538ddeaa09b19865c2d4f3bec7b3d80bd70e83ea6eef866ff399:Blocks are nested too deeply (4). Maximum allowed is 3.",

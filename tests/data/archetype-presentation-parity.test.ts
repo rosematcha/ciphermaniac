@@ -403,50 +403,6 @@ test('build: python profile emits icons, six-decimal percent, and (-deckCount, l
 });
 
 // ---------------------------------------------------------------------------
-// Functions path (reportGenerator) — approved output difference migration test
-// ---------------------------------------------------------------------------
-
-test('reportGenerator: legacy shape preserved; stale 99.9%-gated thumbnails retired (approved change)', async () => {
-  const { buildArchetypeReports: buildFunctionsReports } = await import('../../shared/onlineMeta/reportGenerator');
-
-  const decks = [
-    {
-      archetype: 'Raging Bolt',
-      cards: [
-        { name: 'Raging Bolt ex', set: 'TEF', number: '123', count: 3, category: 'pokemon' },
-        { name: "Professor Sada's Vitality", set: 'PAR', number: '170', count: 4, category: 'trainer' }
-      ]
-    },
-    {
-      archetype: 'raging_bolt',
-      cards: [{ name: 'Squawkabilly ex', set: 'PAL', number: '169', count: 1, category: 'pokemon' }]
-    }
-  ];
-
-  const { archetypeFiles, archetypeIndex, minDecks, deckMap } = buildFunctionsReports(decks, 1, null, {
-    thumbnailConfig: {}
-  });
-
-  // D3 quirk preserved: this producer lowercases, so the two case variants
-  // group together under one lowercased base.
-  assert.strictEqual(minDecks, 1);
-  assert.strictEqual(archetypeFiles.length, 1);
-  assert.strictEqual(archetypeFiles[0].base, 'raging_bolt');
-  assert.strictEqual(archetypeFiles[0].filename, 'raging_bolt.json');
-  assert.strictEqual(archetypeFiles[0].displayName, 'Raging Bolt');
-  assert.ok(deckMap.get('raging_bolt'));
-
-  // Legacy index shape preserved exactly: no icons field.
-  assert.deepStrictEqual(Object.keys(archetypeIndex[0]), ['name', 'label', 'deckCount', 'percent', 'thumbnails']);
-  assert.strictEqual(archetypeIndex[0].percent, 1);
-
-  // APPROVED CHANGE (recorded): the retired stale engine gated stage-1
-  // inference at 99.9% usage — "Raging Bolt ex" at 50% got [] before. The
-  // shared engine (online authority, 30% gate) now selects it.
-  assert.deepStrictEqual(archetypeIndex[0].thumbnails, ['TEF/123']);
-});
-
-// ---------------------------------------------------------------------------
 // Grouping profiles (D3 quirks) stay reproducible
 // ---------------------------------------------------------------------------
 
@@ -456,7 +412,7 @@ test('deriveArchetypeGrouping reproduces each producer casing profile', () => {
     key: 'Gardevoir ex',
     base: 'Gardevoir_ex'
   });
-  // Functions reportGenerator: lowercased key and base.
+  // Lowercased profile: lowercased key and base.
   assert.deepStrictEqual(deriveArchetypeGrouping('Gardevoir ex', 'lower'), {
     key: 'gardevoir ex',
     base: 'gardevoir_ex'

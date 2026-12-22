@@ -50,22 +50,6 @@ export interface DataClientOptions {
    * recovery navigation, in which case the request never resolves.
    */
   recoverFromMissingBody?: (resolvedPath: string) => boolean;
-  /**
-   * Serve this path from the local origin instead of `baseUrl`. Defaults to the
-   * dev-only snapshot rule below.
-   */
-  useLocalOrigin?: (resolvedPath: string) => boolean;
-}
-
-/**
- * Snapshot data (frozen pre-rotation reports) lives at /reports/Snapshots/{date}/.
- * In dev, the build-rotation-snapshots script writes to `static/reports/Snapshots/`
- * so vite serves them at the root; in prod they're on R2 like everything else.
- * The choice is per call rather than per helper so non-snapshot reads keep their
- * fast path.
- */
-function defaultUseLocalOrigin(path: string): boolean {
-  return Boolean(import.meta.env?.DEV) && path.startsWith('/reports/Snapshots/');
 }
 
 export interface DataClient {
@@ -101,8 +85,7 @@ export function createDataClient(options: DataClientOptions = {}): DataClient {
     ttlMs = FETCH_TTL_MS,
     resolvePath = resolveDataPath,
     isReleaseBodyPath = isReleasePath,
-    recoverFromMissingBody = recoverFromMissingReleaseBody,
-    useLocalOrigin = defaultUseLocalOrigin
+    recoverFromMissingBody = recoverFromMissingReleaseBody
   } = options;
 
   const inflight = new Map<string, { promise: Promise<unknown>; expires: number }>();
@@ -143,15 +126,14 @@ export function createDataClient(options: DataClientOptions = {}): DataClient {
   }
 
   function resolveUrl(path: string): string {
-    const resolvedPath = resolvePath(path);
-    return useLocalOrigin(resolvedPath) ? resolvedPath : `${baseUrl}${resolvedPath}`;
+    return `${baseUrl}${resolvePath(path)}`;
   }
 
   async function fetchJsonCore<T>(path: string, optional: boolean): Promise<T | null> {
     // Release-aware resolution: a no-op when no manifest is embedded (production
     // default), else rewrites scope paths to their immutable release roots.
     const resolvedPath = resolvePath(path);
-    const url = useLocalOrigin(resolvedPath) ? resolvedPath : `${baseUrl}${resolvedPath}`;
+    const url = `${baseUrl}${resolvedPath}`;
     const hit = cached(url);
     if (hit) {
       return hit as Promise<T | null>;

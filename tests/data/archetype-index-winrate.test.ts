@@ -44,7 +44,7 @@ test('legacy and partially populated online indexes never fall back to per-deck 
   assert.equal(partial.get('deck_1')?.winRate, null);
   assert.equal((await fetchAllArchetypeWinRates('empty-event', [])).size, 0);
   assert.deepEqual(
-    (await fetchAllArchetypeWinRates('snapshot:2026-04-01', [{ ...entries[0], winRateAggregate: aggregate }])).get(
+    (await fetchAllArchetypeWinRates('2026-04-01, No Profile', [{ ...entries[0], winRateAggregate: aggregate }])).get(
       'deck_0'
     ),
     aggregate
@@ -117,7 +117,7 @@ test('scopes without a profile return unavailable rates with no fan-out', async 
   });
   dataClient.clearCache();
   t.after(() => dataClient.clearCache());
-  const rates = await fetchAllArchetypeWinRates('snapshot:2026-04-01', entries);
+  const rates = await fetchAllArchetypeWinRates('2026-04-01, No Profile', entries);
   assert.equal(requests, 1);
   assert.equal(rates.size, 39);
   assert.deepEqual(rates.get('deck_0'), aggregateEventWinRate([]));

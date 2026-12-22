@@ -68,7 +68,7 @@ export function isScopeAwarePath(pathname: string): boolean {
 }
 
 export function scopeParam(key: string): string | undefined {
-  if (key === ONLINE_META_NAME || key.startsWith('snapshot:')) {
+  if (key === ONLINE_META_NAME) {
     return undefined;
   }
   return scopeSlug(key);

@@ -56,7 +56,6 @@ function client(options: DataClientOptions = {}) {
     resolvePath: p => p,
     isReleaseBodyPath: () => false,
     recoverFromMissingBody: () => false,
-    useLocalOrigin: () => false,
     ...options
   });
 }
@@ -71,13 +70,6 @@ test('a successful fetch returns the parsed body from the R2 origin', async () =
   assert.deepEqual(await c.fetchJson('/reports/x.json'), { ok: 1 });
   assert.equal(calls[0].url, `${R2_BASE}/reports/x.json`);
   assert.equal((calls[0].init as RequestInit).mode, 'cors', 'CORS mode is required for cross-origin R2 reads');
-});
-
-test('a local-origin path skips the R2 base', async () => {
-  const { impl, calls } = makeFetch({ Snapshots: () => json([]) });
-  const c = client({ fetch: impl, useLocalOrigin: p => p.startsWith('/reports/Snapshots/') });
-  await c.fetchJson('/reports/Snapshots/2026-01-01/master.json');
-  assert.equal(calls[0].url, '/reports/Snapshots/2026-01-01/master.json');
 });
 
 // ---------------------------------------------------------------------------

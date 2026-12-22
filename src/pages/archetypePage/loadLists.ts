@@ -3,7 +3,7 @@
  * scope merges the rolling window with the pipeline's in-person pool (the
  * current format's majors), falling back to the last month's majors, so the
  * tab shows in-person results beside online ones; an event scope shows that
- * event alone. Sources without a list index (snapshots, events built before
+ * event alone. Sources without a list index (events built before
  * `lists.json`) contribute nothing rather than failing the tab.
  */
 import { formatIdFromKey, isLimitlessPlayScope } from '../../../shared/formats/registry';

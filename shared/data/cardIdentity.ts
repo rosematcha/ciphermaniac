@@ -6,7 +6,6 @@ export {
   cardUid,
   cardUidOrName,
   itemUid,
-  maybeItemUid,
   normalizeCardNumber,
   parseCardUid
 } from './cardIdentity/identifiers';

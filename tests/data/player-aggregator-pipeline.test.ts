@@ -1,20 +1,15 @@
 /**
- * Regression tests for the player aggregator + snapshot pipeline fixes:
+ * Regression tests for the player aggregator pipeline fixes:
  *   P-04 — content fingerprint forces rerun even when the tournament key set
  *          is unchanged.
  *   P-05 — a transient/corrupt slice load aborts publication (throws) rather
  *          than publishing aggregates built from the surviving slices.
- *   P-16 — snapshot index build aborts when live master/index is corrupt.
- *   P-29 — pre-rotation window spans exactly `windowDays` dates, excluding the
- *          rotation day.
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildPlayerAggregates } from '../../shared/onlineMeta/playerAggregator.js';
-import { rebuildSnapshotIndex } from '../../shared/onlineMeta/snapshotIndexBuilder.js';
-import { runRotationSnapshot } from '../../shared/onlineMeta/snapshotGenerator.js';
 import { makeEnv } from '../__utils__/reportsEnv.ts';
 
 function playerRow(overrides: Record<string, unknown> = {}) {
@@ -152,101 +147,4 @@ test('P-05: a genuinely missing slice is skipped, not fatal', async () => {
   assert.equal(result.tournamentsSkipped, 1);
   assert.equal(result.tournamentsScanned, 1);
   assert.ok(store['players/_manifest.json'], 'a partial-but-valid run still publishes');
-});
-
-// ---------------------------------------------------------------------------
-// P-16 — snapshot index aborts on corrupt live input
-// ---------------------------------------------------------------------------
-
-test('P-16: corrupt live master.json aborts the snapshot index rebuild', async () => {
-  const store: Record<string, string> = {
-    'reports/Online - Last 14 Days/master.json': '{ this is not valid json',
-    'reports/Online - Last 14 Days/archetypes/index.json': JSON.stringify([])
-  };
-  const env = makeEnv(store);
-
-  await assert.rejects(() => rebuildSnapshotIndex(env, []), /unreadable\/corrupt/);
-  // The destructive index must not have been written.
-  assert.equal(store['reports/Snapshots/index.json'], undefined);
-});
-
-test('P-16: genuinely missing live data is tolerated (empty active sets)', async () => {
-  // No live master/index at all → treated as "no live data yet", not an error.
-  const store: Record<string, string> = {};
-  const env = makeEnv(store);
-
-  const index = await rebuildSnapshotIndex(env, []);
-  assert.ok(index.generatedAt);
-  assert.ok(store['reports/Snapshots/index.json'], 'index publishes for the empty bootstrap state');
-});
-
-// ---------------------------------------------------------------------------
-// P-29 — window math
-// ---------------------------------------------------------------------------
-
-test('P-29: pre-rotation window spans exactly windowDays dates and excludes the rotation day', async () => {
-  const ROTATION = '2026-04-10';
-  const deck = JSON.stringify([
-    { archetype: 'Gardevoir', cards: [{ name: 'Gardevoir ex', set: 'SVI', number: '86', count: 3 }] }
-  ]);
-  const ON_ROTATION = '2026-04-10, Rotation Day Event'; // new format → excluded
-  const IN_WINDOW = '2026-04-09, Day Before'; // included
-  const EARLIEST = '2026-03-11, Window Start'; // rotation - 30 days → included (inclusive start)
-  const TOO_OLD = '2026-03-10, Too Old'; // < since → excluded
-
-  const keys = [ON_ROTATION, IN_WINDOW, EARLIEST, TOO_OLD];
-  const store: Record<string, string> = {
-    'reports/tournaments.json': JSON.stringify(keys)
-  };
-  for (const k of keys) {
-    store[`reports/${k}/decks.json`] = deck;
-  }
-  const env = makeEnv(store);
-
-  const result = await runRotationSnapshot(env, { rotationDate: ROTATION, windowDays: 30 });
-  assert.equal(result.success, true);
-  const included = result.tournamentKeys ?? [];
-  assert.ok(!included.includes(ON_ROTATION), 'rotation-day events (new format) are excluded');
-  assert.ok(included.includes(IN_WINDOW), 'the day before rotation is included');
-  assert.ok(included.includes(EARLIEST), 'the inclusive window start is included');
-  assert.ok(!included.includes(TOO_OLD), 'events before the window start are excluded');
-
-  // windowEnd is exclusive at the rotation day itself.
-  assert.equal(result.windowEnd, '2026-04-10T00:00:00.000Z');
-  assert.equal(result.windowStart, '2026-03-11T00:00:00.000Z');
-  assert.ok(store[`reports/Snapshots/${ROTATION}/decks.json`], 'snapshot writes one canonical deck corpus');
-  assert.equal(
-    Object.keys(store).some(key => /\/archetypes\/[^/]+\/decks\.json$/.test(key)),
-    false,
-    'snapshot does not duplicate decks per archetype'
-  );
-});
-
-test('a rotation snapshot writes each archetype in deck order, evolution lines together', async () => {
-  const ROTATION = '2026-04-10';
-  const KEY = '2026-04-01, Regional Bar';
-  const gloom = { name: "Erika's Gloom", set: 'ASC', number: '002', count: 2 };
-  const store: Record<string, string> = {
-    'reports/tournaments.json': JSON.stringify([KEY]),
-    [`reports/${KEY}/decks.json`]: JSON.stringify([
-      { archetype: 'Vileplume', cards: [gloom, { name: "Erika's Oddish", set: 'ASC', number: '001', count: 2 }] },
-      { archetype: 'Vileplume', cards: [gloom] }
-    ]),
-    'assets/data/card-types.json': JSON.stringify({
-      'ASC::001': { cardType: 'pokemon', stage: 'basic', evolutionInfo: 'Basic' },
-      'ASC::002': { cardType: 'pokemon', stage: 'stage1', evolutionInfo: 'Stage 1 - Evolves from Erika&#039;s Oddish' }
-    })
-  };
-
-  await runRotationSnapshot(makeEnv(store), { rotationDate: ROTATION, windowDays: 30 });
-
-  const cards = JSON.parse(store[`reports/Snapshots/${ROTATION}/archetypes/vileplume/cards.json`]) as {
-    items: { name: string }[];
-    itemOrder?: string;
-  };
-  assert.deepEqual(
-    cards.items.map(item => item.name),
-    ["Erika's Oddish", "Erika's Gloom"]
-  );
-  assert.equal(cards.itemOrder, 'deck');
 });

@@ -332,7 +332,7 @@ async function putObjectIfChanged(client, bucket, key, { body, ...options }) {
  * Cloudflare-style `{ get, put, delete }` binding backed by the S3 client. Get
  * returns an R2ObjectBody-like `{ text, json }` (or null on a verified 404);
  * every other error throws. This consolidates the shim that run-trends,
- * run-player-aggregator, and build-rotation-snapshots each re-implemented.
+ * run-player-aggregator, and others each re-implemented.
  *
  * @param {S3Client} client
  * @param {string} bucket
