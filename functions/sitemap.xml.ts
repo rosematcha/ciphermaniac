@@ -1,52 +1,16 @@
-import { loadCardSynonyms } from '../shared/data/cardSynonyms.js';
-import { loadCardTypesDatabase } from '../shared/data/cardTypesDatabase.js';
-import { parseCardUid } from '../shared/data/cardIdentity.js';
+import { isNonEmptyString, isRecord } from '../shared/data/validate.js';
+import { PAGES, SITE_ORIGIN } from '../shared/pageMeta.js';
+import { createReleaseResolver } from '../shared/releaseManifest.js';
+import { EMBEDDED_RELEASE } from '../shared/generated/release.js';
 import { ARCHETYPE_INDEX_KEY } from './lib/api/archetypeIndexKey.js';
-
-interface Env {
-  REPORTS?: { get: (key: string) => Promise<{ text(): Promise<string> } | null> };
-}
+import { type Bucket, readText } from './lib/page.js';
 
 interface RequestContext {
   request: Request;
-  env: Env;
+  env: { REPORTS?: Bucket };
 }
 
-interface ArchetypeIndexEntry {
-  name: string;
-}
-
-type ChangeFreq = 'daily' | 'weekly' | 'monthly' | 'yearly';
-
-interface UrlEntry {
-  loc: string;
-  changefreq?: ChangeFreq;
-  priority?: number;
-}
-
-const STATIC_ROUTES: Array<{ path: string; changefreq: ChangeFreq; priority: number }> = [
-  { path: '/', changefreq: 'daily', priority: 1.0 },
-  { path: '/cards', changefreq: 'daily', priority: 0.9 },
-  { path: '/archetypes', changefreq: 'daily', priority: 0.9 },
-  { path: '/trends', changefreq: 'daily', priority: 0.9 },
-  { path: '/players', changefreq: 'daily', priority: 0.8 },
-  { path: '/tools/event-locator', changefreq: 'daily', priority: 0.7 },
-  { path: '/tools/draft', changefreq: 'daily', priority: 0.6 },
-  { path: '/tools', changefreq: 'monthly', priority: 0.6 },
-  { path: '/tools/deck-box-labels', changefreq: 'monthly', priority: 0.5 },
-  { path: '/tools/meta-binder', changefreq: 'weekly', priority: 0.6 },
-  { path: '/tools/card-wall', changefreq: 'monthly', priority: 0.4 },
-  { path: '/tools/earnings', changefreq: 'weekly', priority: 0.5 },
-  { path: '/tools/set-impact', changefreq: 'monthly', priority: 0.4 },
-  // /tools/social-graphics is intentionally absent: the route works for anyone
-  // with the link, but it's an internal export tool and shouldn't be indexed.
-  { path: '/tools/in-loving-memory', changefreq: 'monthly', priority: 0.4 },
-  { path: '/about', changefreq: 'monthly', priority: 0.5 }
-];
-// Every path above must resolve to a real route in src/main.tsx — the list
-// previously advertised four routes that had never existed (/suggested,
-// /feedback, /toys/meta-binder, /toys/player-connections), so Google was
-// crawling 404s. tests/api/sitemap-endpoint.test.ts now enforces the pairing.
+const ONLINE_MASTER = createReleaseResolver(EMBEDDED_RELEASE).scopePath('online', 'master.json');
 
 function escapeXml(value: string): string {
   return value
@@ -57,144 +21,64 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function buildUrl(origin: string, path: string): string {
-  return new URL(path, origin).toString();
-}
-
-function renderUrl({ loc, changefreq, priority }: UrlEntry): string {
-  const lines = ['  <url>', `    <loc>${escapeXml(loc)}</loc>`];
-  if (changefreq) {
-    lines.push(`    <changefreq>${changefreq}</changefreq>`);
-  }
-  if (typeof priority === 'number') {
-    lines.push(`    <priority>${priority.toFixed(1)}</priority>`);
-  }
-  lines.push('  </url>');
-  return lines.join('\n');
-}
-
-async function loadArchetypeIndex(env: Env): Promise<ArchetypeIndexEntry[]> {
-  if (!env.REPORTS) {
-    return [];
-  }
-
+/** Each row's address; null for a row without one, or for a file that can't be read. */
+async function readPaths(
+  bucket: Bucket | undefined,
+  file: string,
+  addressOf: (row: Record<string, unknown>) => string | null
+): Promise<(string | null)[]> {
   try {
-    const object = await env.REPORTS.get(ARCHETYPE_INDEX_KEY);
-    if (!object) {
-      return [];
+    const data: unknown = JSON.parse(await readText(bucket, file));
+    const rows = isRecord(data) ? data.items : data;
+    if (Array.isArray(rows) && rows.length > 0) {
+      return rows.map(row => (isRecord(row) ? addressOf(row) : null));
     }
-    const text = await object.text();
-    const parsed = JSON.parse(text);
-    return Array.isArray(parsed) ? parsed : [];
+    console.error('sitemap: no rows in', file);
   } catch (error) {
-    console.error('Failed to load archetype index for sitemap:', error);
-    return [];
+    console.error('sitemap: data unreadable', error);
   }
+  return [null];
 }
 
-function parseUidToKey(uid: string): string | null {
-  const parsed = parseCardUid(uid);
-  if (!parsed) {
-    return null;
-  }
-  return `${parsed.set}::${parsed.number}`;
-}
+const deckAddress = ({ name }: Record<string, unknown>) =>
+  isNonEmptyString(name) ? `/archetypes/${encodeURIComponent(name)}` : null;
 
-function buildSynonymExclusions(synonyms: Record<string, string> | undefined): Set<string> {
-  const exclusions = new Set<string>();
-  if (!synonyms) {
-    return exclusions;
-  }
+const cardAddress = ({ set, number }: Record<string, unknown>) =>
+  isNonEmptyString(set) && isNonEmptyString(number)
+    ? `/cards/${encodeURIComponent(set)}/${encodeURIComponent(number)}`
+    : null;
 
-  for (const [uid, canonicalUid] of Object.entries(synonyms)) {
-    const synonymKey = parseUidToKey(uid);
-    const canonicalKey = parseUidToKey(canonicalUid);
-    if (!synonymKey || !canonicalKey) {
-      continue;
-    }
-    if (synonymKey !== canonicalKey) {
-      exclusions.add(synonymKey);
-    }
-  }
-
-  return exclusions;
+/** One address per deck and card the default view can open: those in the online meta. */
+async function dataPaths(bucket: Bucket | undefined): Promise<{ paths: string[]; complete: boolean }> {
+  const found = await Promise.all([
+    readPaths(bucket, ARCHETYPE_INDEX_KEY, deckAddress),
+    readPaths(bucket, ONLINE_MASTER, cardAddress)
+  ]);
+  const paths = found.flat().filter(path => path !== null);
+  return { paths, complete: paths.length === found.flat().length };
 }
 
 export async function onRequest({ request, env }: RequestContext): Promise<Response> {
   // Serve from Cloudflare Cache API to avoid re-generating on every request.
   // Normalize the cache key to origin + '/sitemap.xml' so query strings
   // (e.g. ?nonce=unique) can't bypass the cache and force a full R2 read +
-  // regeneration on every request.
-  const cacheKey = new URL('/sitemap.xml', new URL(request.url).origin).toString();
+  // regeneration on every request. The release is in it: a deploy or a rollback changes the list.
+  const release = EMBEDDED_RELEASE?.releaseId ?? 'local';
+  const cacheKey = new URL(`/sitemap.xml?release=${release}`, request.url).toString();
   const cache = caches.default;
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {
     return cachedResponse;
   }
 
-  const { origin } = new URL(request.url);
-  const urls: UrlEntry[] = [];
-  const seen = new Set<string>();
-
-  for (const route of STATIC_ROUTES) {
-    const loc = buildUrl(origin, route.path);
-    urls.push({ loc, changefreq: route.changefreq, priority: route.priority });
-    seen.add(loc);
-  }
-
-  const [archetypeIndex, cardTypesDb, synonymDb] = await Promise.all([
-    loadArchetypeIndex(env),
-    loadCardTypesDatabase(env as any),
-    loadCardSynonyms(env as any)
-  ]);
-
-  const synonymExclusions = buildSynonymExclusions((synonymDb as any)?.synonyms);
-
-  archetypeIndex
-    .filter(entry => entry && typeof entry.name === 'string' && entry.name.trim())
-    .forEach(entry => {
-      const slug = encodeURIComponent(entry.name);
-      const base = buildUrl(origin, `/${slug}`);
-      const analysis = buildUrl(origin, `/${slug}/analysis`);
-      const trends = buildUrl(origin, `/${slug}/trends`);
-
-      [base, analysis, trends].forEach((loc, index) => {
-        if (seen.has(loc)) {
-          return;
-        }
-        const priority = index === 0 ? 0.7 : 0.6;
-        urls.push({ loc, changefreq: 'weekly', priority });
-        seen.add(loc);
-      });
-    });
-
-  if (cardTypesDb && typeof cardTypesDb === 'object') {
-    const cardKeys = Object.keys(cardTypesDb as Record<string, unknown>).sort();
-    for (const key of cardKeys) {
-      const parts = key.split('::');
-      if (parts.length < 2) {
-        continue;
-      }
-      const set = String(parts[0]).toUpperCase();
-      const number = String(parts[1]).toUpperCase();
-      const normalizedKey = `${set}::${number}`;
-      if (!set || !number || synonymExclusions.has(normalizedKey)) {
-        continue;
-      }
-
-      const loc = buildUrl(origin, `/cards/${encodeURIComponent(set)}/${encodeURIComponent(number)}`);
-      if (seen.has(loc)) {
-        continue;
-      }
-      urls.push({ loc, changefreq: 'weekly', priority: 0.4 });
-      seen.add(loc);
-    }
-  }
+  const pages = Object.keys(PAGES).filter(path => !PAGES[path].noindex);
+  const data = await dataPaths(env.REPORTS);
+  const paths = new Set([...pages, ...data.paths]);
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...urls.map(renderUrl),
+    ...[...paths].map(path => `  <url><loc>${escapeXml(SITE_ORIGIN + path)}</loc></url>`),
     '</urlset>'
   ].join('\n');
 
@@ -202,15 +86,17 @@ export async function onRequest({ request, env }: RequestContext): Promise<Respo
     status: 200,
     headers: {
       'Content-Type': 'application/xml; charset=UTF-8',
-      'Cache-Control': 'public, max-age=3600'
+      'Cache-Control': data.complete ? 'public, max-age=3600' : 'no-store'
     }
   });
 
   // Store in Cache API for subsequent requests within the same PoP
-  try {
-    await cache.put(cacheKey, response.clone());
-  } catch {
-    // Cache store failure is non-fatal
+  if (data.complete) {
+    try {
+      await cache.put(cacheKey, response.clone());
+    } catch {
+      // Cache store failure is non-fatal
+    }
   }
 
   return response;

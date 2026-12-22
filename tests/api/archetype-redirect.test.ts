@@ -12,9 +12,9 @@ async function redirectLocation(url: string): Promise<{ status: number; location
 // P-22: the legacy /archetype/* redirect must preserve the query (and origin).
 test('legacy /archetype paths 301 to their current path, query intact', async () => {
   const cases: Array<[string, string]> = [
-    ['/archetype/Dragapult', '/Dragapult'],
-    ['/archetype/Dragapult?tour=X&tab=analysis', '/Dragapult?tour=X&tab=analysis'],
-    ['/archetype/Dragapult/trends?range=30', '/Dragapult/trends?range=30'],
+    ['/archetype/Dragapult', '/archetypes/Dragapult'],
+    ['/archetype/Dragapult?tour=X&tab=analysis', '/archetypes/Dragapult?tour=X&tab=analysis'],
+    ['/archetype/Dragapult/trends?range=30', '/archetypes/Dragapult?range=30'],
     ['/archetype', '/archetypes'],
     ['/archetype/', '/archetypes']
   ];

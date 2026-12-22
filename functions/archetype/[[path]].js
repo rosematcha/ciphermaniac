@@ -1,21 +1,12 @@
 /**
- * Redirects /archetype/* to root /*
+ * Redirects the old /archetype/* addresses to /archetypes/*. A deck was once several pages
+ * (/archetype/Foo/trends); it is one now, so anything after the name is dropped.
  * @param {{ request: Request }} context
  */
 export async function onRequest(context) {
   const url = new URL(context.request.url);
-  // Replace /archetype/Foo with /Foo, /archetype/Foo/trends with /Foo/trends
-  const newPath = url.pathname.replace(/^\/archetype/, '');
-
-  // If it was just /archetype or /archetype/, redirect to /archetypes listing.
-  // Otherwise strip the /archetype prefix.
-  //
-  // Mutate url.pathname in place (rather than `new URL(finalPath, url)`): an
-  // absolute-path first argument to the URL constructor discards the base URL's
-  // search and hash, silently dropping query params like ?tour=X&tab=analysis
-  // and fragments like #cards.
-  const finalPath = newPath || '/';
-  url.pathname = finalPath === '/' ? '/archetypes' : finalPath;
-
+  const [, , name] = url.pathname.split('/');
+  // Changing the path in place keeps the query.
+  url.pathname = name ? `/archetypes/${name}` : '/archetypes';
   return Response.redirect(url.toString(), 301);
 }

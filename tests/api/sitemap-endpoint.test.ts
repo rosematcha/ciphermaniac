@@ -31,12 +31,23 @@ function installMockCaches(): { keys: string[]; restore: () => void } {
   };
 }
 
+const ONLINE = 'reports/Online - Last 14 Days';
+const FILES: Record<string, unknown> = {
+  [`${ONLINE}/archetypes/index.json`]: [{ name: 'Dragapult' }, { name: "N's_Zoroark" }],
+  [`${ONLINE}/master.json`]: { items: [{ set: 'BLK', number: '083' }] },
+  // Every card the site knows: the old card here opens on an error, so it must not be listed.
+  'assets/data/card-types.json': { 'BLK::083': {}, 'SVI::166': {} }
+};
+const REPORTS = {
+  get: async (key: string) => (key in FILES ? { text: async () => JSON.stringify(FILES[key]) } : null)
+};
+
 // --- P-39: cache key must be normalized to origin + '/sitemap.xml' ---
 
 test('sitemap cache key ignores query string (nonce cannot bypass cache)', async () => {
   const { keys, restore } = installMockCaches();
   try {
-    const env = {} as never;
+    const env = { REPORTS };
     const first = await onRequest({
       request: new Request('https://ciphermaniac.com/sitemap.xml?nonce=abc123'),
       env
@@ -50,7 +61,7 @@ test('sitemap cache key ignores query string (nonce cannot bypass cache)', async
     assert.strictEqual(second.status, 200);
 
     // Every cache key used must be the normalized URL, regardless of the query.
-    const normalized = 'https://ciphermaniac.com/sitemap.xml';
+    const normalized = 'https://ciphermaniac.com/sitemap.xml?release=local';
     for (const k of keys) {
       const url = k.split(':').slice(1).join(':');
       assert.strictEqual(url, normalized, `cache key should be normalized, got ${url}`);
@@ -62,6 +73,34 @@ test('sitemap cache key ignores query string (nonce cannot bypass cache)', async
     assert.ok(keys.includes(`put:${normalized}`));
   } finally {
     restore();
+  }
+});
+
+test('a sitemap missing a file, or a row of one, lists the rest but is not cached', async () => {
+  const card = { set: 'BLK', number: '083' };
+  for (const [items, listed] of [
+    [null, []],
+    [[], []],
+    [[card, { set: 'BLK', number: {} }], ['/cards/BLK/083']],
+    [[{ number: '1' }, null, card], ['/cards/BLK/083']]
+  ] as const) {
+    const { keys, restore } = installMockCaches();
+    try {
+      const master = items && { text: async () => JSON.stringify({ items }) };
+      const response = await onRequest({
+        request: new Request('https://ciphermaniac.com/sitemap.xml'),
+        env: { REPORTS: { get: async (key: string) => (key.endsWith('master.json') ? master : REPORTS.get(key)) } }
+      });
+      assert.strictEqual(response.status, 200);
+      const xml = await response.text();
+      assert.match(xml, /archetypes\/Dragapult/);
+      const cards = [...xml.matchAll(/ciphermaniac\.com(\/cards\/[^<]+)/g)].map(match => match[1]);
+      assert.deepStrictEqual(cards, listed);
+      assert.strictEqual(response.headers.get('Cache-Control'), 'no-store');
+      assert.ok(!keys.some(key => key.startsWith('put:')));
+    } finally {
+      restore();
+    }
   }
 });
 
@@ -92,24 +131,32 @@ function routeMatches(pattern: string, path: string): boolean {
   return patternParts.every((part, i) => part.startsWith(':') || part === pathParts[i]);
 }
 
-test('every sitemap URL resolves to a declared route', async () => {
+test('the sitemap lists real routes on the live host, with only the decks and cards that open', async () => {
   const { restore } = installMockCaches();
   try {
     const response = await onRequest({
-      request: new Request('https://ciphermaniac.com/sitemap.xml'),
-      env: {} as never
+      request: new Request('https://ciphermaniac.pages.dev/sitemap.xml'),
+      env: { REPORTS }
     });
     assert.strictEqual(response.status, 200);
 
     const xml = await response.text();
-    const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => new URL(m[1]).pathname);
-    assert.ok(locs.length > 0, 'sitemap produced no URLs');
+    const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => new URL(m[1].replaceAll('&apos;', "'")));
+    assert.ok(urls.every(url => url.origin === 'https://ciphermaniac.com'));
+    const locs = urls.map(url => url.pathname);
 
     const routes = declaredRoutes();
     assert.ok(routes.length > 0, 'failed to parse routes out of src/main.tsx');
 
     const orphans = locs.filter(path => !routes.some(pattern => routeMatches(pattern, path)));
     assert.deepStrictEqual(orphans, [], `sitemap advertises paths with no matching route: ${orphans.join(', ')}`);
+
+    const fromData = locs.filter(path => /^\/(cards|archetypes)\/./.test(path));
+    assert.deepStrictEqual(fromData, ['/archetypes/Dragapult', "/archetypes/N's_Zoroark", '/cards/BLK/083']);
+    for (const path of ['/tools/tier-list', '/tools/pack-ev']) {
+      assert.ok(locs.includes(path), path);
+    }
+    assert.ok(!locs.includes('/tools/social-graphics'));
   } finally {
     restore();
   }
