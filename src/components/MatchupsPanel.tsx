@@ -321,7 +321,7 @@ function MatchupRow(props: { row: FieldRow; change: boolean }) {
       <th scope='row' class='col-name'>
         <Show when={row().opponentSlug} fallback={<OpponentCell label={label()} iconSlugs={row().iconSlugs} />}>
           {slug => (
-            <A href={`/archetypes/${slug()}`} class='mx-opp'>
+            <A href={`/archetypes/${slug()}?tab=matchups`} class='mx-opp'>
               <OpponentCell label={label()} iconSlugs={row().iconSlugs} />
             </A>
           )}

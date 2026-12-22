@@ -42,8 +42,6 @@ export interface HistoryNavigation {
   go: (key: string, href: string) => void;
   /** The row the reader left from, once Back has returned to it. */
   left: Accessor<string | null>;
-  /** Whether Forward has returned to a report a row opened. */
-  landed: Accessor<boolean>;
   /** The report a row has chosen, until the page lands on it. */
   chosen: Accessor<string | null>;
 }
@@ -118,5 +116,5 @@ export function createHistoryNavigation(page: {
     setChosen(key);
     navigate(href, { scroll: false });
   };
-  return { go, left, landed, chosen };
+  return { go, left, chosen };
 }

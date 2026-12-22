@@ -607,6 +607,41 @@ test('a finish picked from its menu narrows the lists, with no venue menu for on
   await expect(page.locator('.lists-head h2')).toContainText('3 of 4');
 });
 
+test('Back from a card returns to the Lists tab at the same place', async ({ page }) => {
+  await routeOnlineLists(page);
+  await gotoClean(page, '/archetypes/Dragapult');
+  await openArchetypeTab(page, 'Lists');
+  await expect(page).toHaveURL(/\?tab=lists$/);
+
+  await page.locator('.lists-row').first().click();
+  const card = page.locator('.lists-detail a[href^="/cards/"]').first();
+  await expect(card).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120);
+  await card.dispatchEvent('click');
+  await expect(page).toHaveURL(/\/cards\//);
+  await page.goBack();
+  await expect(page.getByRole('tab', { name: 'Lists', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.lists-row').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120);
+
+  // All cards is the default and stays out of the address.
+  await page.getByRole('tab', { name: 'All cards', exact: true }).click();
+  await expect(page).toHaveURL(/\/archetypes\/Dragapult$/);
+});
+
+test("an opponent opens on Matchups, and Back returns to the first deck's", async ({ page }) => {
+  await gotoClean(page, '/archetypes/Dragapult?tab=matchups');
+  const matchups = page.getByRole('tab', { name: 'Matchups', exact: true });
+  await page.locator('.mx-opp').first().click();
+  await expect(page).not.toHaveURL(/\/Dragapult\?/);
+  await expect(matchups).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'All cards', exact: true }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/Dragapult\?tab=matchups$/);
+  await expect(matchups).toHaveAttribute('aria-selected', 'true');
+});
+
 test('the Matchups tab loads under its own skeleton, keeping the page and scroll', async ({ page }) => {
   const releaseProfiles = await holdRequests(page, '**/matchupProfiles.json');
   const releaseTrends = await holdRequests(page, '**/archetypes/Dragapult/trends.json');

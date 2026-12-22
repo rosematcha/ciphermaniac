@@ -1,4 +1,4 @@
-import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
+import { A, useLocation, useNavigate, useParams, useSearchParams } from '@solidjs/router';
 import {
   createEffect,
   createMemo,
@@ -7,7 +7,7 @@ import {
   ErrorBoundary,
   type JSX,
   lazy,
-  onMount,
+  on,
   Show,
   Suspense
 } from 'solid-js';
@@ -63,6 +63,13 @@ const TAB_OPTIONS: { value: ArchTab; label: string }[] = [
 /** Offered only to a deck with something in it. */
 const HISTORY_TAB: (typeof TAB_OPTIONS)[number] = { value: 'history', label: 'History' };
 
+/**
+ * The tab an address asks for. The tabs it no longer has ('core', 'tech' and 'advanced' became All
+ * cards) land on All cards, as does no tab at all.
+ */
+const tabIn = (param: unknown): ArchTab =>
+  [...TAB_OPTIONS, HISTORY_TAB].find(option => option.value === param)?.value ?? 'cards';
+
 /** Cards under this inclusion % wait behind each section's end cell. */
 const CUT_PCT = 10;
 
@@ -72,14 +79,9 @@ const ListsTab = lazy(() => import('./archetypePage/ListsTab'));
 export function ArchetypePage() {
   const params = useParams<{ slug: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { tournament } = useTournament();
   const [searchParams, setSearchParams] = useSearchParams();
-
-  onMount(() => {
-    if (searchParams.tab) {
-      setSearchParams({ tab: undefined }, { replace: true });
-    }
-  });
 
   const [report] = createResource(
     () => ({ t: tournament(), slug: params.slug }),
@@ -105,7 +107,7 @@ export function ArchetypePage() {
     const lower = params.slug.toLowerCase();
     const match = entries.find(a => a.name.toLowerCase() === lower);
     if (match && match.name !== params.slug) {
-      navigate(`/archetypes/${match.name}`, { replace: true });
+      navigate(`/archetypes/${match.name}${location.search}`, { replace: true });
     }
   });
   // Deferred: the archive is only needed for the fallback, so don't fetch it
@@ -118,14 +120,14 @@ export function ArchetypePage() {
     return entries !== undefined && !entries.some(a => a.name.toLowerCase() === lower);
   };
   const [archive] = createResource(() => (report.error && absentFromScope() ? 'fallback' : undefined), fetchArchive);
-  // Land a matrix deep-link straight on the Matchups tab.
-  const TAB_VALUES: readonly ArchTab[] = ['cards', 'lists', 'matchups', 'history'];
-  // 'core' and 'tech' were separate tabs before the card tiers were merged into
-  // one page, and 'advanced' was the Filters tab before its filters joined All
-  // cards and Lists; old links land on the card list rather than nothing.
-  const rawTab = typeof searchParams.tab === 'string' ? searchParams.tab : '';
-  const sharedTab = (TAB_VALUES as readonly string[]).includes(rawTab) ? (rawTab as ArchTab) : null;
-  const [tab, setTab] = createSignal<ArchTab>(sharedTab ?? 'cards');
+  // The open tab stays in the address, so Back and a shared link return to it; All cards is the
+  // default and stays out. The signal opens a tab before the router has caught up with the address.
+  const [tab, setTab] = createSignal(tabIn(searchParams.tab));
+  createEffect(on(() => tabIn(searchParams.tab), setTab, { defer: true }));
+  const openTab = (next: ArchTab) => {
+    setTab(next);
+    setSearchParams({ tab: next === 'cards' ? undefined : next }, { replace: true });
+  };
 
   // Archive fallback. Fires when the live archetype lookup has settled with an
   // error (404 from R2) and the archive recorded this slug. The same page
@@ -160,18 +162,11 @@ export function ArchetypePage() {
     loading: () => report.loading || archiveReport.loading || history.loading,
     spot: () => document.getElementById(tabId('archetype', 'cards'))
   });
-  // A row opens the deck's cards in that report, as Forward does again, and Back the row it left.
+  // A row opens the deck's cards in that report; the tab in each address brings Back to History.
   const openPlace = (key: string, href: string) => {
     navigation.go(key, href);
     setTab('cards');
   };
-  createEffect(() => {
-    if (navigation.left()) {
-      setTab('history');
-    } else if (navigation.landed()) {
-      setTab('cards');
-    }
-  });
 
   const showEmpty = createMemo(() => {
     // The fallback waits on the scope's index to know the slug is absent.
@@ -193,7 +188,7 @@ export function ArchetypePage() {
       {/* Keyed, so a body going away with its report never reads the next one's absence. */}
       <Show
         keyed
-        when={effectiveReport()}
+        when={tab() === 'history' && history.loading ? undefined : effectiveReport()}
         fallback={
           <Show when={showEmpty()} fallback={<ArchetypeSkeleton />}>
             <EmptyState
@@ -219,7 +214,7 @@ export function ArchetypePage() {
             indexPending={archived() ? archiveIndex.loading : index.loading}
             archivedFrom={archiveEvent()}
             tab={tab() === 'history' && !historyRows() ? 'cards' : tab()}
-            onTabChange={setTab}
+            onTabChange={openTab}
             history={historyRows()}
             historyHref={place =>
               historyHref(`/archetypes/${encodeURIComponent(place.slug ?? params.slug.toLowerCase())}`, place.key)

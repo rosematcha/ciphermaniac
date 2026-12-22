@@ -159,18 +159,23 @@ test('a deck’s History row opens its cards there, and Back returns to the row 
   await page.goBack();
   await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   await expect(row).toBeFocused();
-  await expect(page).toHaveURL(/\/archetypes\/Dragapult\?scope=rspk$/);
+  await expect(page).toHaveURL(/\/archetypes\/Dragapult\?scope=rspk&tab=history$/);
   await page.goForward();
   await expect(cards).toBeFocused();
   await expect(cards).toHaveAttribute('aria-selected', 'true');
   expect(errors).toEqual([]);
+
+  // The address opens History by itself.
+  await page.goto('/archetypes/Dragapult?tab=history', { waitUntil: 'load' });
+  await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.hx-panel')).toBeVisible();
 });
 
 test('without the files there is no History', async ({ page }) => {
   await page.goto('/cards/MEG/114', { waitUntil: 'load' });
   await expect(page.getByRole('heading', { name: 'Played in' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'History' })).toHaveCount(0);
-  await page.goto('/archetypes/Dragapult', { waitUntil: 'load' });
-  await expect(page.getByRole('tab', { name: 'Matchups' })).toBeVisible();
+  await page.goto('/archetypes/Dragapult?tab=history', { waitUntil: 'load' });
+  await expect(page.getByRole('tab', { name: 'All cards' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab', { name: 'History' })).toHaveCount(0);
 });
