@@ -1,6 +1,7 @@
 /** GET /archetypes/:slug: the app, titled for the deck (functions/lib/page.ts). */
 
 import { archetypePage, type PageMeta, unnamedPage } from '../../shared/pageMeta.js';
+import { deckPictureId } from '../../shared/sharePictures.js';
 import { isNonEmptyString, isRecord } from '../../shared/data/validate.js';
 import { ARCHETYPE_INDEX_KEY } from '../lib/api/archetypeIndexKey.js';
 import { decodeParam, type PageContext, readShared, servePage } from '../lib/page.js';
@@ -27,6 +28,7 @@ export function onRequest(context: PageContext<'slug'>): Promise<Response> {
   return servePage(
     context,
     unnamedPage(slug.replaceAll('_', ' ')),
-    online.then(decks => decks.get(slug.toLowerCase()) ?? null)
+    online.then(decks => decks.get(slug.toLowerCase()) ?? null),
+    deckPictureId(slug)
   );
 }

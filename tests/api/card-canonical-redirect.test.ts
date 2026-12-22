@@ -18,6 +18,7 @@ import {
   routeIndexToJson
 } from '../../shared/data/canonicalCardRoute.ts';
 import type { SynonymDatabase } from '../../shared/data/cardIdentity.ts';
+import { SHARE_INDEX_KEY } from '../../shared/sharePictures.ts';
 import { never } from '../__utils__/deferred.ts';
 
 const ROUTES_KEY = 'assets/card-routes.json';
@@ -27,12 +28,14 @@ const MASTER = JSON.stringify({ items: [{ uid: 'Dragapult ex::PRE::073' }, { uid
 
 type Read = (key: string) => string | null | Promise<string | null>;
 
-/** A bucket that answers with `read`, and the keys it was asked for. */
+/** A bucket that answers with `read`, and the keys it was asked for besides the share pictures'. */
 function bucket(read: Read) {
   const reads: string[] = [];
   const REPORTS = {
     get: async (key: string) => {
-      reads.push(key);
+      if (key !== SHARE_INDEX_KEY) {
+        reads.push(key);
+      }
       const text = await read(key);
       return text === null ? null : { text: async () => text };
     }

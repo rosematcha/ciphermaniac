@@ -21,6 +21,8 @@ export interface PageMeta {
   description?: string;
   /** The page's one address, when the server knows it. */
   path?: string;
+  /** The page's own 1200x630 JPEG for link previews; the site's when it has none. */
+  image?: string | null;
   /** Leave the page out of search engines. */
   noindex?: boolean;
 }
@@ -185,12 +187,8 @@ export function playerPage(id: string, name: string): PageMeta {
   };
 }
 
-/**
- * The preview image for a page. Every page shows the brand image; a card's or deck's own image
- * plugs in here, by its address (`/cards/PRE/073`, `/archetypes/Dragapult`).
- */
-function previewImage(_path: string | undefined): string {
-  return `${SITE_ORIGIN}/img/preview.jpg`;
+function previewImage(image: PageMeta['image']): string {
+  return image ?? `${SITE_ORIGIN}/img/preview.jpg`;
 }
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -207,7 +205,7 @@ const WEBSITE = JSON.stringify({
   url: `${SITE_ORIGIN}/`
 });
 
-function headTags({ title, description, path, noindex }: PageMeta): string {
+function headTags({ title, description, path, image, noindex }: PageMeta): string {
   const meta = (key: 'name' | 'property', name: string, content: string) =>
     `<meta ${key}="${name}" content="${escapeHtml(content)}">`;
   return [
@@ -218,7 +216,7 @@ function headTags({ title, description, path, noindex }: PageMeta): string {
     meta('property', 'og:site_name', 'Ciphermaniac'),
     meta('property', 'og:type', 'website'),
     meta('property', 'og:title', title.replace(SUFFIX, '')),
-    meta('property', 'og:image', previewImage(path)),
+    meta('property', 'og:image', previewImage(image)),
     meta('property', 'og:image:type', 'image/jpeg'),
     meta('property', 'og:image:width', '1200'),
     meta('property', 'og:image:height', '630'),

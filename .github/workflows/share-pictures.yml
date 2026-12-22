@@ -1,0 +1,39 @@
+name: Share Pictures
+# Draws the pictures card and deck links show, for the release Card Assets just published. After a
+# failed Card Assets run it waits for the next good one, and links keep the pictures they have.
+#
+# Deliberately outside the r2-bucket-writers group: it writes only under share-pictures/, where
+# nothing else does, and a full draw in that group would hold up every deploy and data job.
+on:
+  workflow_run:
+    workflows: [Card Assets]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  checks: read
+concurrency:
+  group: share-pictures
+  cancel-in-progress: false
+jobs:
+  draw:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME || 'ciphermaniac-reports' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup
+      - name: Require verified main commit
+        run: npx tsx .github/scripts/require-verified-code.ts
+      - name: Draw share pictures
+        run: npx tsx .github/scripts/run-share-pictures.ts

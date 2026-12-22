@@ -27,12 +27,16 @@ const FILES: Record<string, unknown> = {
   [DECKS]: [{ name: "N's_Zoroark", label: "N's Zoroark" }],
   [shardOf('999')]: { '999/profile.json': '/players/999/profile.json' },
   [shardOf('1')]: {},
+  'share-pictures/index.json': { 'cards/BLK_083': 'aaaaaaaaaa', 'decks/lost_box': 'bbbbbbbbbb' },
   'players/999/profile.json': { name: 'Zoë $& Player' }
 };
 
+/** A file's text: a string as it is, anything else as JSON. */
+const body = (file: unknown) => (typeof file === 'string' ? file : JSON.stringify(file));
+
 function bucket(files: Record<string, unknown> = FILES) {
   return {
-    get: async (key: string) => (key in files ? { text: async () => JSON.stringify(files[key]) } : null)
+    get: async (key: string) => (key in files ? { text: async () => body(files[key]) } : null)
   } as unknown as R2Bucket;
 }
 
@@ -68,6 +72,7 @@ async function visit(
     title: $('title').text(),
     preview: $('meta[property="og:title"]').attr('content'),
     description: $('meta[name=description]').attr('content'),
+    image: $('meta[property="og:image"]').attr('content'),
     canonical: $('link[rel=canonical]').attr('href'),
     noindex: $('meta[name=robots]').attr('content') === 'noindex'
   };
@@ -155,12 +160,79 @@ test('a body that is no use names nothing, and is read again', async () => {
   }
 });
 
+test('a card or deck shares its own picture, named or not, and the site’s until it has one', async () => {
+  const site = 'https://ciphermaniac.com/img/preview.jpg';
+  const pictures = 'https://r2.ciphermaniac.com/share-pictures';
+  assert.equal((await visitCard('blk', '83')).image, `${pictures}/cards/BLK_083-aaaaaaaaaa.jpg`);
+  assert.equal((await visitDeck('Lost_Box')).image, `${pictures}/decks/lost_box-bbbbbbbbbb.jpg`);
+  assert.equal((await visitCard('SVP', '124')).image, site, 'no entry');
+  const { 'share-pictures/index.json': _, ...before } = FILES;
+  assert.equal((await visitCard('BLK', '083', '', { REPORTS: bucket(before) })).image, site, 'no index yet');
+});
+
+test('a redrawn picture reaches the page within the hour', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const files = { ...FILES };
+  const REPORTS = bucket(files);
+  const image = async () => (await visitCard('BLK', '083', '', { REPORTS })).image;
+  const first = await image();
+  files['share-pictures/index.json'] = { 'cards/BLK_083': 'cccccccccc' };
+  t.mock.timers.tick(59 * 60 * 1000);
+  assert.equal(await image(), first);
+  t.mock.timers.tick(60 * 1000);
+  assert.match((await image()) ?? '', /BLK_083-cccccccccc\.jpg$/);
+});
+
+test('a missing picture index is looked for once a minute, and a failed read keeps the last one', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const { 'share-pictures/index.json': index, ...files } = FILES;
+  const stored = bucket(files);
+  let looked = 0;
+  const get = (key: string) => {
+    looked += Number(key === 'share-pictures/index.json');
+    return stored.get(key);
+  };
+  const REPORTS = { get } as unknown as R2Bucket;
+  const image = async () => (await visitCard('BLK', '083', '', { REPORTS })).image;
+  const site = await image();
+  assert.deepEqual([await image(), looked], [site, 1]);
+  files['share-pictures/index.json'] = index;
+  t.mock.timers.tick(60 * 1000);
+  const own = await image();
+  assert.match(own ?? '', /BLK_083-aaaaaaaaaa\.jpg$/);
+  delete files['share-pictures/index.json'];
+  t.mock.timers.tick(60 * 60 * 1000);
+  assert.deepEqual([await image(), await image(), looked], [own, own, 3]);
+  files['share-pictures/index.json'] = '{"cards/BLK_083":"aaaa';
+  t.mock.timers.tick(60 * 1000);
+  assert.deepEqual([await image(), looked], [own, 4], 'a file cut short is a failed read');
+});
+
 test('a slow lookup does not hold up the page', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const REPORTS = { get: () => never() } as unknown as R2Bucket;
   const page = visitDeck("N's_Zoroark", '', { REPORTS });
   t.mock.timers.tick(500);
   assertUnnamed(await page, "N's Zoroark");
+});
+
+test('a slow picture costs a page only its picture, and holds up no redirect', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stored = bucket();
+  const REPORTS = {
+    get: (key: string) => (key.startsWith('share-pictures/') ? never() : stored.get(key))
+  } as unknown as R2Bucket;
+  assert.equal((await visitCard('TWM', '130', '', { REPORTS })).status, 301);
+  const page = visitCard('BLK', '083', '', { REPORTS });
+  await new Promise(resolve => {
+    setImmediate(resolve);
+  });
+  t.mock.timers.tick(500);
+  const { title, image } = await page;
+  assert.deepEqual(
+    [title, image],
+    ["N's Plan (BLK 083) play rate and decks | Ciphermaniac", 'https://ciphermaniac.com/img/preview.jpg']
+  );
 });
 
 test("a named page does not carry the shell file's cache policy, length or ETag", async () => {

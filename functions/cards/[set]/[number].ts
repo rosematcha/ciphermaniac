@@ -13,6 +13,7 @@ import type { ReleaseManifest } from '../../../shared/data/build/release';
 import { EMBEDDED_RELEASE } from '../../../shared/generated/release.js';
 import { canonicalizeVariant, cardNumberIndexKey } from '../../../shared/data/cardIdentity';
 import { cardPage, type PageMeta, unnamedPage } from '../../../shared/pageMeta';
+import { cardPictureId } from '../../../shared/sharePictures';
 import { createReleaseResolver } from '../../../shared/releaseManifest';
 import { type Bucket, decodeParam, type PageContext, readShared, servePage } from '../../lib/page';
 
@@ -86,7 +87,12 @@ export function createCardPage(release: ReleaseManifest | null) {
     // As ids spell them, however many zeros the address has.
     const [set, number] = canonicalizeVariant(decodeParam(params.set), cardNumberIndexKey(decodeParam(params.number)));
     return set && number
-      ? servePage(context, unnamedPage(`${set} ${number}`), findPage(request, env.REPORTS, set, number))
+      ? servePage(
+          context,
+          unnamedPage(`${set} ${number}`),
+          findPage(request, env.REPORTS, set, number),
+          cardPictureId(set, number)
+        )
       : context.next();
   };
 }
