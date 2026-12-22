@@ -56,6 +56,7 @@ interface FilterStripProps {
   pool: FilterPool | undefined;
   state: ListsState;
   label: string;
+  onMenu: () => void;
 }
 
 /**
@@ -101,6 +102,7 @@ export function FilterStrip(props: FilterStripProps) {
     }
     setQuery('');
     setMenu({ kind: 'card', key, trail: [], fromSearch: false, ...placeUnder(el, CARD_MENU_WIDTH) });
+    props.onMenu();
   };
   const openSearch = (el: Element) => {
     if (menu()?.kind === 'search') {
@@ -109,6 +111,7 @@ export function FilterStrip(props: FilterStripProps) {
     }
     close();
     setMenu({ kind: 'search', ...placeUnder(el, SEARCH_MENU_WIDTH) });
+    props.onMenu();
   };
   /** Move within an open menu, keeping its place on the page. */
   const nav = {

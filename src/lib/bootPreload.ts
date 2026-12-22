@@ -9,6 +9,8 @@
 
 import { ONLINE_META_NAME } from './constants';
 import { fetchCardUsage } from './data/cards';
+import { dataClient } from './data/client';
+import { tournamentPath } from './data/paths';
 import { fetchArchetype, fetchArchetypes } from './data/archetypes';
 import { fetchPriceMovers, fetchPrices, fetchPricesFor, fetchPrintPrices } from './data/prices';
 import { adoptedScope, readStored, startsOnline } from './scopeUrl';
@@ -36,19 +38,27 @@ function cardPage(scope: string | null): Fetches {
   return scope ? [...shared, fetchMaster(scope), fetchArchetypes(scope), fetchCardUsage(scope)] : shared;
 }
 
-function archetypePage(slug: string, scope: string | null, hover: boolean): Fetches {
+function archetypePage(slug: string, { scope, hover, search }: Visit): Fetches {
   // A hovered link (an old deck in a player's history) can name an archetype this scope doesn't
   // have; only a followed link is worth the miss.
   if (!scope || hover) {
     return [getSynonymDatabase()];
   }
+  // Matchups asks for its table and the code that reads it first, ahead of the far larger card
+  // names. The figures above the table wait for the page to draw.
+  const table: Fetches =
+    scope === ONLINE_META_NAME && new URLSearchParams(search).get('tab') === 'matchups'
+      ? [
+          dataClient.fetchJsonOptional(`${tournamentPath(scope)}/archetypes/${encodeURIComponent(slug)}/matchups.json`),
+          import('../pages/archetypePage/loadLists')
+        ]
+      : [];
+  const fetches = [...table, fetchArchetypes(scope), fetchArchetype(scope, slug), getSynonymDatabase()];
+  if (table.length > 0) {
+    return fetches;
+  }
   // The page asks the price cut for its own cards; the file is the same whatever it asks for.
-  const fetches = [
-    getSynonymDatabase(),
-    fetchArchetype(scope, slug),
-    fetchArchetypes(scope),
-    fetchPricesFor(scope, [])
-  ];
+  fetches.push(fetchPricesFor(scope, []));
   // Only the online meta shows the trend chart.
   return scope === ONLINE_META_NAME ? [...fetches, fetchOnlineTrendReport()] : fetches;
 }
@@ -60,11 +70,12 @@ function cards({ rest: [set, number, extra], scope }: Visit): Fetches {
   return number && extra === undefined ? cardPage(scope) : [];
 }
 
-function archetypes({ rest: [slug, extra], scope, hover }: Visit): Fetches {
+function archetypes(visit: Visit): Fetches {
+  const [slug, extra] = visit.rest;
   if (slug === undefined) {
-    return scope ? [fetchArchetypes(scope)] : [];
+    return visit.scope ? [fetchArchetypes(visit.scope)] : [];
   }
-  return extra === undefined ? archetypePage(slug, scope, hover) : [];
+  return extra === undefined ? archetypePage(slug, visit) : [];
 }
 
 function players({ rest: [id, extra], search, boot }: Visit): Fetches {

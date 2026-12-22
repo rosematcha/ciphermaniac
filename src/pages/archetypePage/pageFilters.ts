@@ -2,7 +2,7 @@
  * The archetype page's filters: the lists behind them, which venue each tab
  * shows, and what each tab counts.
  */
-import { createMemo, createResource } from 'solid-js';
+import { createMemo, createResource, createSignal } from 'solid-js';
 import { ONLINE_META_NAME } from '../../lib/constants';
 import type { SourceFilter } from '../../lib/matchups';
 import { latestValue } from '../../lib/resource';
@@ -12,6 +12,7 @@ import type { ArchetypeLists } from './loadLists';
 import type { Venue } from './listsModel';
 import type { MatchupTotals } from './deckFiles';
 import { fetchMajorsMatchups, fetchMajorsRounds } from './majorMatchups';
+import { fetchArchetypeRounds } from '../../lib/data/matchups';
 
 interface PageFiltersProps {
   slug: string;
@@ -60,13 +61,17 @@ export function createPageFilters(props: PageFiltersProps) {
   // The online scope counts its majors beside its own lists, under one venue
   // menu shared by every tab. Until a venue is picked All cards opens on Online,
   // which is what its report counts, and the other tabs on Both.
-  const pooled = createMemo(() => lost().length > 0 || new Set(lists()?.map(list => Boolean(list.secondary))).size > 1);
+  // Matchups can know of its majors before the lists do, so its menu comes with its table.
+  const [summed, setSummed] = createSignal<readonly string[]>([]);
+  const pooled = createMemo(
+    () => lost().length > 0 || summed().length > 0 || new Set(lists()?.map(list => Boolean(list.secondary))).size > 1
+  );
   const bothVenues = createMemo(() => new Set(lists()?.map(list => list.venue)).size > 1);
   const home = (): FilterSpec['venue'] => (pooled() && props.tab === 'cards' ? 'online' : 'all');
   const venue = () => state.venue() ?? home();
   const menu = (): VenueMenu | null =>
     pooled() || (props.tab !== 'matchups' && bothVenues())
-      ? { value: venue(), home: home(), majors: pooled() ? (data()?.majors ?? []) : null }
+      ? { value: venue(), home: home(), majors: pooled() ? (data()?.majors ?? summed()) : null }
       : null;
   const view = createMemo(() => tabView(props.tab, pool(), { ...state.spec(), venue: venue() }, pooled()));
 
@@ -80,6 +85,17 @@ export function createPageFilters(props: PageFiltersProps) {
     const { pool: counted, spec } = view();
     return props.tab === 'matchups' && matchupFiltered() && counted ? sourceFilter(counted, spec) : null;
   });
+  /** Start the rounds a filter on Matchups recounts, while its menu is open. */
+  const warmRounds = async () => {
+    const { tournament, slug, tab } = props;
+    if (tab === 'matchups') {
+      const totals = await matchups.loadTotals(tournament, slug);
+      if (totals) {
+        await Promise.all([fetchArchetypeRounds(tournament, slug), fetchMajorsRounds(totals.majors)]);
+      }
+    }
+  };
+  const onMenu = () => void warmRounds().catch(() => {});
   /** The Matchups panel's share of the filters. */
   const matchups = {
     get lists() {
@@ -98,8 +114,15 @@ export function createPageFilters(props: PageFiltersProps) {
     get listed() {
       return data()?.listed ?? null;
     },
-    loadTotals: async (tournament: string, slug: string): Promise<MatchupTotals | null> =>
-      tournament === ONLINE_META_NAME ? (await loader()).fetchMatchupTotals(slug) : null,
+    loadTotals: async (tournament: string, slug: string): Promise<MatchupTotals | null> => {
+      const totals = tournament === ONLINE_META_NAME ? await (await loader()).fetchMatchupTotals(slug) : null;
+      const majors = totals?.majors ?? [];
+      // A deck left behind can answer after the one now showing.
+      if (slug === props.slug) {
+        setSummed(majors.some(([, , folder]) => folder) ? majors.map(([key]) => key) : []);
+      }
+      return totals;
+    },
     loadMajors: (slug: string, totals: MatchupTotals | null) =>
       totals
         ? fetchMajorsRounds(totals.majors)
@@ -110,5 +133,5 @@ export function createPageFilters(props: PageFiltersProps) {
     onRetry: retry
   };
 
-  return { state, lists, pool, filterable, menu, view, missing, retry, matchups };
+  return { state, lists, pool, filterable, menu, onMenu, view, missing, retry, matchups };
 }

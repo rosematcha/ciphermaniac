@@ -58,7 +58,7 @@ export interface VenueMenu {
 const cityOf = (key: string): string => key.slice(12).replace(/^.*(Championships?|Event) /, '');
 
 /** Finish tier, and venue when there are two, for the page toolbar. */
-export function ListsControls(props: { state: ListsState; venue: VenueMenu | null }) {
+export function ListsControls(props: { state: ListsState; venue: VenueMenu | null; onFinishMenu: () => void }) {
   return (
     <>
       <Show when={props.venue}>
@@ -79,6 +79,7 @@ export function ListsControls(props: { state: ListsState; venue: VenueMenu | nul
         value={props.state.finish()}
         home='all'
         onSelect={props.state.setFinish}
+        onOpen={props.onFinishMenu}
       />
     </>
   );
@@ -92,6 +93,7 @@ function FilterSelect<T extends string>(props: {
   home: T;
   title?: string;
   onSelect: (value: T) => void;
+  onOpen?: () => void;
 }) {
   const pick = (index: number) => {
     const option = props.options[index];
@@ -106,6 +108,7 @@ function FilterSelect<T extends string>(props: {
       aria-label={props.label}
       title={props.title}
       value={props.value}
+      onFocus={() => props.onOpen?.()}
       onChange={e => pick(e.currentTarget.selectedIndex)}
     >
       <For each={props.options}>{o => <option value={o.value}>{o.label}</option>}</For>

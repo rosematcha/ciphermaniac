@@ -48,6 +48,18 @@ test('a cold archetype page starts its report, index, trends and prices at boot'
   assert.ok(requested.some(path => path.endsWith('/prices-meta.json')));
 });
 
+test('a cold Matchups link starts its table, and leaves the figures above it for later', async t => {
+  const requested = requests(t);
+  preloadRoute('/archetypes/Dragapult%20ex', '?tab=matchups');
+  await settle();
+  const starts = (file: string) => requested.some(path => path.endsWith(file));
+  assert.ok(starts('/archetypes/Dragapult ex/matchups.json') && starts('/archetypes/index.json'), requested.join(', '));
+  assert.ok(!starts('/prices-meta.json') && !starts('/trends.json'), requested.join(', '));
+  preloadRoute('/archetypes/Gardevoir', '');
+  await settle();
+  assert.ok(!starts('/archetypes/Gardevoir/matchups.json'), 'only Matchups asks for it');
+});
+
 test('a hovered archetype link never reads a report its scope may lack', async t => {
   // A missing release body reloads the page; an old deck in a player's history can be missing.
   adoptScope(ONLINE_META_NAME);

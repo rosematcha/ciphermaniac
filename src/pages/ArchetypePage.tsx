@@ -156,6 +156,14 @@ export function ArchetypePage() {
   const slug = () => archived()?.slug ?? params.slug;
   const indexEntry = createMemo(() => effectiveIndex()?.find(a => a.name === slug()));
   const label = createMemo(() => indexEntry()?.label || slug());
+  // Matchups reads nothing from the report, whose card names take a far larger
+  // download than the table: it draws from the index entry until the report lands.
+  const shownReport = createMemo<ArchetypeReport | null | undefined>(() => {
+    const entry = tab() === 'matchups' && report.loading ? indexEntry() : undefined;
+    return effectiveReport() ?? (entry && { deckTotal: entry.deckCount ?? 0, items: [] });
+  });
+  // The last one shown, so a body going away with its report never reads the next one's absence.
+  const drawnReport = createMemo<ArchetypeReport | undefined>(last => shownReport() ?? last);
 
   const [history] = createResource(() => slug().toLowerCase(), fetchDeckHistory);
   const historyRows = createMemo(() => historyView(resolved(history), effectiveTournament()));
@@ -184,10 +192,8 @@ export function ArchetypePage() {
 
   return (
     <>
-      {/* Keyed, so a body going away with its report never reads the next one's absence. */}
       <Show
-        keyed
-        when={tab() === 'history' && history.loading ? undefined : effectiveReport()}
+        when={tab() === 'history' && history.loading ? undefined : shownReport()}
         fallback={
           <Show when={showEmpty()} fallback={<ArchetypeSkeleton />}>
             <EmptyState
@@ -202,12 +208,13 @@ export function ArchetypePage() {
           </Show>
         }
       >
-        {current => (
+        {/* Another deck or report starts afresh, with none of the last one's filters or lists. */}
+        <Show when={`${effectiveTournament()}\n${slug()}`} keyed>
           <ArchetypeBody
             slug={slug()}
             label={label()}
             tournament={effectiveTournament()}
-            report={current}
+            report={drawnReport()!}
             indexEntry={indexEntry()}
             indexEntries={effectiveIndex()}
             indexPending={archived() ? archiveIndex.loading : index.loading}
@@ -221,7 +228,7 @@ export function ArchetypePage() {
             onGo={openPlace}
             left={navigation.left()}
           />
-        )}
+        </Show>
       </Show>
     </>
   );
@@ -350,7 +357,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
             }
           />
           <WinRateStat loading={!wr() && (props.indexPending || winRate.loading)} agg={wr()} />
-          <CostStat loading={prices.loading} cost={deckCost()?.cost ?? null} />
+          <CostStat loading={prices.loading || props.report.items.length === 0} cost={deckCost()?.cost ?? null} />
         </dl>
       </section>
 
@@ -367,11 +374,16 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
             classList={{ 'is-inert': !filters.filterable() }}
             inert={!filters.filterable()}
           >
-            <ListsControls state={listsState} venue={filters.menu()} />
+            <ListsControls state={listsState} venue={filters.menu()} onFinishMenu={filters.onMenu} />
           </div>
         </div>
         <Show when={props.tab !== 'history'}>
-          <FilterStrip pool={view().pool} state={{ ...listsState, spec: () => view().spec }} label={props.label} />
+          <FilterStrip
+            pool={view().pool}
+            state={{ ...listsState, spec: () => view().spec }}
+            label={props.label}
+            onMenu={filters.onMenu}
+          />
         </Show>
 
         <TabPanel tabs='archetype' selected={props.tab}>

@@ -135,6 +135,46 @@ test('All cards opens on Online, one pick carries across the tabs, and Both coun
   await expect(boss).toContainText('3 / 6 decks');
 });
 
+/** Give every report the same two decks, spelled as the addresses are. */
+const routeNames = (page: Page) =>
+  page.route('**/archetypes/index.json', route =>
+    route.fulfill({
+      json: ['Dragapult', 'Crustle'].map(name => ({ name, label: name, deckCount: 9, percent: 0.1, thumbnails: [] }))
+    })
+  );
+
+test("an opponent's page opens without the filters of the deck before it", async ({ page }) => {
+  await routeMajors(page);
+  await routeNames(page);
+  await page.route('**/Crustle/cards.json', route => route.fulfill({ json: { deckTotal: 9, items: [] } }));
+  await page.goto('/archetypes/Dragapult?tab=matchups');
+  const finish = page.getByRole('combobox', { name: 'Finish', exact: true });
+  await venueMenu(page).waitFor();
+  await finish.selectOption({ label: 'Winners' });
+  await expect(record(page)).toHaveText(counts('2-1-1'));
+  await page
+    .getByRole('row', { name: /^Crustle/ })
+    .getByRole('link')
+    .click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Crustle');
+  await expect(finish.locator('option:checked')).toHaveText('All finishes');
+});
+
+test('another format opens without the venue picked in the last', async ({ page }) => {
+  await routeMajors(page);
+  await routeNames(page);
+  await page.goto('/archetypes/Dragapult?tab=matchups');
+  await venueMenu(page).selectOption({ label: 'Online only' });
+  await expect(record(page)).toHaveText(counts('1-1-0'));
+  await page.locator('.t-selector-trigger').click();
+  await page.getByRole('button', { name: /New Orleans Internationals/ }).click();
+  await expect(record(page)).toHaveText(counts('2-0-1'));
+  await tab(page, 'Lists').click();
+  await expect(page.locator('.lists-head h2')).toContainText('Lists 2');
+  await tab(page, 'All cards').click();
+  await expect(page.locator('.card-tile-name').first()).toBeVisible();
+});
+
 test('a venue that fails to load is named, never counted as part of Both', async ({ page }) => {
   let down: RegExp | null = /Milwaukee.*\/rounds\.json$/;
   await routeMajors(page, () => down);
