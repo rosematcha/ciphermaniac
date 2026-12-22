@@ -1001,27 +1001,21 @@ test('the tools index links to the card wall', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Card Wall/i })).toHaveAttribute('href', '/tools/card-wall');
 });
 
-test('the tools index features the event locator, tier list, label maker and pack EV as tiles @mobile', async ({
-  page
-}) => {
+test('the tools index leads each group with one large tool and lists the rest @mobile', async ({ page }) => {
   await gotoClean(page, '/tools');
-  const featured = page.locator('.tools-featured .arche');
-  await expect(featured).toHaveCount(4);
-  await expect(featured.nth(0)).toHaveAttribute('href', '/tools/event-locator');
-  await expect(featured.nth(1)).toHaveAttribute('href', '/tools/tier-list');
-  await expect(featured.nth(2)).toHaveAttribute('href', '/tools/deck-box-labels');
-  await expect(featured.nth(3)).toHaveAttribute('href', '/tools/pack-ev');
-  // Everything else is a plain row, not a tile.
-  await expect(page.locator('.tools-more-item')).toHaveCount(7);
-  await expect(page.locator('.tools-more-item', { hasText: 'Draft' })).toHaveAttribute('href', '/tools/draft');
-  await expect(page.locator('.tools-more-item', { hasText: 'Run an Event' })).toHaveAttribute(
-    'href',
-    'https://events.ciphermaniac.com'
-  );
-  await expect(page.locator('.tools-more-item', { hasText: 'Set Impact' })).toHaveAttribute(
-    'href',
-    '/tools/set-impact'
-  );
+  await expect(page.locator('.tools-groups h2')).toHaveText(['Make', 'Events', 'Data']);
+  await expect(page.locator('.tool-lead .tool-name')).toHaveText(['Tier List Maker', 'Event Locator', 'Pack EV']);
+  await expect(page.locator('.tool-lead svg')).toHaveCount(3);
+  await expect(page.locator('.tools-rest .tool-name')).toHaveText([
+    'Deck Box Label Maker',
+    'Card Wall',
+    'Run an Event',
+    'Draft',
+    'Meta Binder',
+    'Set Impact',
+    'Earnings',
+    'In Loving Memory'
+  ]);
 });
 
 test('set impact ranks sets by lifetime and keeps its toggles in the URL', async ({ page }) => {
