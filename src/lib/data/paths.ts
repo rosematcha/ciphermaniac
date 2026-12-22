@@ -32,10 +32,6 @@ export function isSnapshotSource(source: string): boolean {
   return source.startsWith(SNAPSHOT_SOURCE_PREFIX);
 }
 
-export function snapshotSourceKey(rotationDate: string): string {
-  return `${SNAPSHOT_SOURCE_PREFIX}${rotationDate}`;
-}
-
 /** Root path for a tournament's reports, snapshot sentinels included. */
 export function tournamentPath(name: string): string {
   const format = formatIdFromKey(name);

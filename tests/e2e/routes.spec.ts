@@ -108,6 +108,38 @@ test('a card page renders usage for its card', async ({ page }) => {
   await expect(page.locator('body')).toContainText("Boss's Orders");
 });
 
+test('a card missing from the report renders from the report the archive names', async ({ page }) => {
+  await gotoClean(page, '/cards/SVI/086');
+  await expect(page.locator('.archive-banner')).toContainText(/^Not in this report\. Showing .*New Orleans.*\d{4}\.$/);
+  await expect(page.locator('h1')).toContainText('Gardevoir ex');
+});
+
+test('an archetype missing from the report renders from the archived one without a reload', async ({ page }) => {
+  let documents = 0;
+  page.on('request', request => (documents += request.resourceType() === 'document' ? 1 : 0));
+  await page.route('**/archetypes/gholdengo/cards.json', async route => {
+    const url = route.request().url().replace('gholdengo', 'Dragapult');
+    await route.fulfill({ response: await route.fetch({ url }) });
+  });
+  await gotoClean(page, '/archetypes/Gholdengo');
+  await expect(page.locator('.archive-banner')).toContainText('New Orleans');
+  await expect(page.locator('h1')).toContainText('gholdengo');
+  expect(documents).toBe(1);
+});
+
+test('a deck only an old format plays opens there', async ({ page }) => {
+  await gotoClean(page, '/archetypes/Bombtar');
+  await expect(page.locator('.archive-banner')).toHaveText('Not in this report. Showing RS-PK.');
+  await expect(page.locator('h1')).toContainText('Bombtar');
+});
+
+test('an archetype the scope has that fails to load shows the error, not an archived event', async ({ page }) => {
+  await page.route('**/archetypes/Dragapult/cards.json', route => route.fulfill({ status: 500, body: 'boom' }));
+  await gotoClean(page, '/archetypes/Dragapult');
+  await expect(page.locator('body')).toContainText("Couldn't load this archetype.");
+  await expect(page.locator('.archive-banner')).toHaveCount(0);
+});
+
 test('played-in ranks from the usage counts and loads lists only once a row opens', async ({ page }) => {
   await page.route('**/cardUsage.json', async route => {
     const payload = (await (await route.fetch()).json()) as { usage: Record<string, { slug: string; t?: number[] }[]> };

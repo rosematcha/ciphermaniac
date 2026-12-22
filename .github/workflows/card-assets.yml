@@ -86,6 +86,10 @@ jobs:
         id: standard_lists
         continue-on-error: true
         run: npx tsx .github/scripts/run-standard-lists.ts
+      - name: Build card archive
+        id: archive
+        continue-on-error: true
+        run: npx tsx .github/scripts/run-archive.ts
       - name: Publish changed data
         uses: ./.github/actions/publish
       - name: Upload publication plan
@@ -100,4 +104,9 @@ jobs:
         if: steps.standard_lists.outcome == 'failure'
         run: |
           echo "::error::Build standard lists failed; reports/standard-lists.json is stale."
+          exit 1
+      - name: Fail on a stale card archive
+        if: steps.archive.outcome == 'failure'
+        run: |
+          echo "::error::Build card archive failed; reports/archive.json is stale."
           exit 1

@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buildSearchIndex,
-  createSearchLoader,
   type SearchEntry,
   type SearchHit,
   type SearchKind,
   type SearchSources,
   searchTiered
 } from '../../src/lib/globalSearch';
+import { createSearchLoader } from '../../src/lib/searchLoader';
+import type { ArchivePayload } from '../../shared/data/archive';
+import { EMPTY_DATABASE } from '../../shared/data/cardIdentity';
 import type { PlayerIndexSlimEntry } from '../../shared/playerTypes';
 import type { ArchetypeIndexEntry, CardItem } from '../../src/types';
 
@@ -260,13 +262,18 @@ test('the loader requests nothing until asked, and the players index only once',
     tournaments: async () => {
       calls.push('tournaments');
       return [];
+    },
+    archive: async () => {
+      calls.push('archive');
+      return null;
     }
   });
   assert.deepEqual(calls, []);
   await Promise.all([loader.players(), loader.players(), loader.cards('A'), loader.cards('A'), loader.cards('B')]);
   await loader.tournaments();
   await loader.archetypes('A');
-  assert.deepEqual(calls, ['players', 'cards:A', 'cards:B', 'tournaments', 'archetypes:A']);
+  await Promise.all([loader.archive(), loader.archive()]);
+  assert.deepEqual(calls, ['players', 'cards:A', 'cards:B', 'tournaments', 'archetypes:A', 'archive']);
 });
 
 test('a failed load is retried on the next call', async () => {
@@ -275,6 +282,7 @@ test('a failed load is retried on the next call', async () => {
     cards: async () => [],
     archetypes: async () => [],
     tournaments: async () => [],
+    archive: async () => null,
     players: async () => {
       calls++;
       if (calls === 1) {
@@ -287,4 +295,59 @@ test('a failed load is retried on the next call', async () => {
   await Promise.resolve();
   assert.deepEqual(await loader.players(), []);
   assert.equal(calls, 2);
+});
+
+const payload: ArchivePayload = {
+  schemaVersion: 1,
+  events: ['2025-11-01, Regional Championship Brisbane', '2026-04-04, Regional Championship Querétaro'],
+  cards: [
+    { name: 'Gardevoir ex', set: 'SVI', number: '086', open: 0, pct: 17.07, last: 1 },
+    { name: 'Dragapult ex', set: 'TWM', number: '130', open: 0, pct: 40, last: 1 }
+  ],
+  archetypes: [
+    { name: 'gardevoir_jellicent', label: 'Gardevoir Jellicent', open: 0, pct: 8.63, last: 1 },
+    // Event reports write slugs in lower case, the online report capitalized.
+    { name: 'dragapult', label: 'Dragapult', open: 0, pct: 30, last: 1 }
+  ]
+};
+const archive = { payload, synonyms: EMPTY_DATABASE };
+
+test('only the past cards and archetypes the scope lacks join the results', () => {
+  const past = buildSearchIndex({ ...sources, archive }).filter(entry => entry.sublabel.includes('last major'));
+  assert.deepEqual(
+    past.map(entry => entry.href),
+    ['/archetypes/gardevoir_jellicent', '/cards/SVI/086']
+  );
+  assert.match(past[0].sublabel, /^last major .*2026$/);
+  assert.match(past[1].sublabel, /^SVI 086 · last major .*2026$/);
+});
+
+test('a past card no major had names the format that plays it', () => {
+  const cards = [{ name: 'Luxury Ball', set: 'SF', number: '086', open: 0, pct: 89 }];
+  const [entry] = buildSearchIndex({
+    archive: { ...archive, payload: { ...payload, events: ['format:eternal'], cards, archetypes: [] } }
+  });
+  assert.equal(entry.sublabel, 'SF 086 · Eternal');
+});
+
+test("a card the scope holds under an older print isn't listed as past", () => {
+  const boss = { name: "Boss's Orders", set: 'MEG', number: '114', open: 0, pct: 90, last: 1 };
+  const synonyms = { synonyms: { "Boss's Orders::PAL::172": "Boss's Orders::MEG::114" }, canonicals: {} };
+  const entries = buildSearchIndex({
+    cards: [card("Boss's Orders", 'PAL', '172', 80)],
+    archive: { payload: { ...payload, cards: [boss], archetypes: [] }, synonyms }
+  });
+  assert.deepEqual(
+    entries.map(entry => entry.href),
+    ['/cards/PAL/172']
+  );
+});
+
+test('past entries rank below current ones in the same tier', () => {
+  const cards = [{ name: 'Dragapult ex', set: 'SSP', number: '999', open: 0, pct: 99, last: 1 }];
+  const entries = buildSearchIndex({ ...sources, archive: { ...archive, payload: { ...payload, cards } } });
+  assert.deepEqual(
+    searchTiered(entries, 'dragapult ex').hits.map(hit => hit.entry.href),
+    ['/cards/TWM/130', '/cards/SSP/999']
+  );
 });

@@ -355,7 +355,7 @@ function collectFindings(): Finding[] {
  *
  * Only an *identical selector* in two sheets is flagged. A page sheet adding
  * `.data td.mb-cell` to the shared table is extension and fine; two sheets both
- * writing `.snapshot-banner { ... }` is a conflict decided by load order, where
+ * writing `.archive-banner { ... }` is a conflict decided by load order, where
  * the loser is invisible and editing it appears to do nothing.
  */
 function collectCollisions(): Finding[] {

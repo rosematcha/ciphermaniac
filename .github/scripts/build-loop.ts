@@ -333,7 +333,7 @@ async function discoverCapturedScopes(
       )
     ),
     Promise.all(
-      ['majors-trends.json', 'standard-lists.json'].map(relativeKey =>
+      ['majors-trends.json', 'standard-lists.json', 'archive.json'].map(relativeKey =>
         describeObject(client, bucket, `reports/${relativeKey}`, relativeKey)
       )
     ),

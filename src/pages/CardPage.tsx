@@ -6,10 +6,8 @@ import {
   emptyDescription as emptyStateDescription,
   findCardInArchetypeReport,
   findConversionStat,
-  snapshotDateLabel as formatSnapshotDate,
   isBannedCard,
   resolvePriceEntry,
-  effectiveTournament as scopeTournament,
   supportsConversion
 } from './cardPage/model';
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
@@ -24,12 +22,10 @@ import {
   fetchMaster,
   fetchPrices,
   fetchPrintPrices,
-  fetchRotationIndex,
   findCardBySetNumberCanonical,
-  resolveCanonicalSetNumber,
-  snapshotDateForCard,
-  snapshotSourceKey
+  resolveCanonicalSetNumber
 } from '../lib/data';
+import { fetchArchive, findArchivedCard } from '../lib/data/archive';
 import { getSynonymDatabase } from '../utils/cardSynonyms';
 import { getCanonicalCardFromData, itemUid, type SynonymDatabase } from '../../shared/data/cardIdentity.js';
 import { useTournament } from '../lib/tournamentContext';
@@ -50,6 +46,7 @@ import { isJokeMode, JOKE_PARAM } from '../lib/jokeMode';
 import { tcgplayerAffiliateUrl } from '../utils/tcgplayer';
 import { decodeListIndex, fetchListIndex } from '../lib/data/lists';
 import { PlayedIn } from './cardPage/PlayedIn';
+import { ArchiveBanner } from '../components/ArchiveBanner';
 import { pinReachable } from '../lib/stickyRail';
 import { barRows, type CardList, copyRows, listsForCard, singleEvent } from './cardPage/playedInModel';
 import { CopyStrip } from './cardPage/CopyStrip';
@@ -88,14 +85,10 @@ export function CardPage() {
     return findCardBySetNumberCanonical(items, params.set, params.number, db());
   });
 
-  // Deferred: the 49KB Snapshots index only matters for the historical
-  // fallback, so fetch it only once the live report has loaded without this
-  // card (P3.2). A falsy source keeps createResource idle.
-  const [rotationIndex] = createResource(
-    () => (masterData() && !liveCard() ? 'fallback' : undefined),
-    () => fetchRotationIndex()
-  );
-  const rotationIndexData = () => resolved(rotationIndex);
+  // Deferred: the archive only matters when the selected report lacks this
+  // card, so fetch it only once the live report has loaded without it. A falsy
+  // source keeps createResource idle; a missing file reads as "not archived".
+  const [archive] = createResource(() => (masterData() && !liveCard() ? 'fallback' : undefined), fetchArchive);
 
   // If the URL points at a non-canonical printing (reprint) and the master
   // lookup misses, resolve via the synonym DB and redirect to the canonical
@@ -135,64 +128,45 @@ export function CardPage() {
       });
   });
 
-  // Pre-rotation snapshot fallback. Fires only when live + canonical paths
-  // have both come up empty — at that point check the rotation index and, if
-  // the card belongs to a snapshot, refetch from the snapshot's master.json.
-  const snapshotDate = createMemo<string | null>(() => {
-    if (liveCard()) {
+  // Archive fallback. Fires only when live + canonical paths have both come up
+  // empty: a card the archive recorded renders from the report it names. Null for a
+  // live card.
+  const archiveEvent = createMemo<string | null>(() => {
+    if (liveCard() || canonicalPending()) {
       return null;
     }
-    if (canonicalPending()) {
-      return null;
-    }
-    const idx = rotationIndexData();
-    if (idx === undefined) {
-      return null;
-    } // still loading
-    return snapshotDateForCard(idx ?? null, params.set, params.number);
+    const payload = resolved(archive);
+    return payload ? findArchivedCard(payload, params, tournament()) : null;
   });
-  const [snapshotMaster] = createResource(
-    () => snapshotDate(),
-    date => fetchMaster(snapshotSourceKey(date))
-  );
-  const snapshotMasterData = () => resolved(snapshotMaster);
-  const snapshotCard = createMemo<CardItem | undefined>(() => {
-    const items = snapshotMasterData()?.items;
-    if (!items) {
-      return undefined;
-    }
-    return findCardBySetNumberCanonical(items, params.set, params.number, db());
+  const [archiveMaster] = createResource(archiveEvent, fetchMaster);
+  const archiveMasterData = () => resolved(archiveMaster);
+  const archiveCard = createMemo<CardItem | undefined>(() => {
+    // An idle resource keeps its last value, so without the event gate a
+    // navigation would look the next card up in the previous card's event.
+    const items = archiveEvent() ? archiveMasterData()?.items : undefined;
+    return items && findCardBySetNumberCanonical(items, params.set, params.number, db());
   });
 
-  // The card actually rendered: live wins; snapshot fills in when there is no
-  // live entry for this canonical set/number.
-  const card = createMemo<CardItem | undefined>(() => liveCard() ?? snapshotCard());
-
-  // True when the rendered card came from a frozen pre-rotation snapshot rather
-  // than the live report — drives the banner and the "current price" annotation.
-  const isSnapshot = createMemo<boolean>(() => !liveCard() && Boolean(snapshotCard()));
+  // The card actually rendered: live wins; the archive's report fills in
+  // when there is no live entry for this canonical set/number.
+  const card = createMemo<CardItem | undefined>(() => liveCard() ?? archiveCard());
 
   // Population behind the card's rank, taken from the same report the card came
   // from so "#30 of 944" stays internally consistent. Null in either report's
   // loading gap, which falls the rank display back to a bare "#30".
   const rankTotal = createMemo<number | null>(() => {
-    const items = liveCard() ? masterData()?.items : snapshotMasterData()?.items;
+    const items = liveCard() ? masterData()?.items : archiveMasterData()?.items;
     return items ? items.length : null;
   });
-
-  // Human-readable snapshot date for the banner (snapshotDate() is YYYY-MM-DD).
-  const snapshotDateLabel = createMemo<string>(() => formatSnapshotDate(snapshotDate()));
 
   // Empty-state copy reflects the active scope: the online meta has its rolling
   // 14-day caveat, but a specific event should name that event instead.
   const emptyDescription = createMemo<string>(() => emptyStateDescription(tournament()));
 
   // Tournament key threaded into the archetype fan-out below. When the page is
-  // rendering snapshot data, point downstream fetches at the same snapshot so
-  // "Where it's played" shows historical archetypes, not the current ones.
-  const effectiveTournament = createMemo<string>(() =>
-    scopeTournament(Boolean(liveCard()), tournament(), snapshotDate())
-  );
+  // rendering an archived card, point downstream fetches at its report so
+  // "Where it's played" shows that report's archetypes, not the current ones.
+  const effectiveTournament = createMemo<string>(() => archiveEvent() ?? tournament());
 
   // `prices.json` keys are the CURRENT global canonical UID (the producer
   // resolves through synonyms), but `card` may now be a rolling-canonical print.
@@ -229,7 +203,7 @@ export function CardPage() {
 
   // Per-archetype usage: list every archetype that plays this card, with its
   // inclusion rate + average copy count. Fast path loads the precomputed
-  // `cardUsage.json` inverted index in a single request; tournaments/snapshots
+  // `cardUsage.json` inverted index in a single request; tournaments
   // built before that file existed (404) fall back to the per-archetype fan-out
   // (small JSON files R2 serves cached; `fetchJson` dedupes within a session).
   const [archetypeIndex] = createResource(effectiveTournament, fetchArchetypes);
@@ -272,8 +246,8 @@ export function CardPage() {
   const archetypeUsageData = () => resolved(archetypeUsage);
 
   // The lists behind those rows. `lists.json` is one object per report, so it
-  // is fetched once per tournament and decoded once per synonym DB; snapshots
-  // and events built before it existed have none (null), and the block falls
+  // is fetched once per tournament and decoded once per synonym DB; events
+  // built before it existed have none (null), and the block falls
   // back to the copy split's deep links. It is the page's largest download, so
   // when the usage index already counts the lists per finish tier, it waits
   // until a row is opened.
@@ -297,10 +271,9 @@ export function CardPage() {
   const oneEvent = createMemo(() => singleEvent(listRecords() ?? []));
 
   // Day 1 → Day 2 conversion for the card, scoped to the active tournament.
-  // Skipped for sources with no single Day 2 cut: Online Meta (rolling 14-day
-  // window) and pre-rotation snapshots (frozen meta reports, no decks.json with
-  // a `madePhase2` flag). For those `fetchDay2CardStats` has nothing to read, so
-  // we don't even fire the request — the row is simply hidden.
+  // Skipped for the Online Meta, which has no single Day 2 cut (rolling 14-day
+  // window). There `fetchDay2CardStats` has nothing to read, so we don't even
+  // fire the request — the row is simply hidden.
   const [day2Stats] = createResource(
     () => {
       const t = effectiveTournament();
@@ -330,8 +303,8 @@ export function CardPage() {
               masterData() &&
               !liveCard() &&
               !canonicalPending() &&
-              !rotationIndex.loading &&
-              (snapshotDate() === null || (!snapshotMaster.loading && !snapshotCard()))
+              !archive.loading &&
+              (archiveEvent() === null || (!archiveMaster.loading && !archiveCard()))
             }
             fallback={<CardPageSkeleton />}
           >
@@ -365,8 +338,7 @@ export function CardPage() {
           oneEvent={oneEvent()}
           cardUid={globalCardUid()}
           tournament={effectiveTournament()}
-          isSnapshot={isSnapshot()}
-          snapshotDateLabel={snapshotDateLabel()}
+          archivedFrom={archiveEvent()}
           rankTotal={rankTotal()}
         />
       </Show>
@@ -393,8 +365,8 @@ function CardPageBody(props: {
   oneEvent: boolean;
   cardUid: string | null;
   tournament: string;
-  isSnapshot: boolean;
-  snapshotDateLabel: string;
+  /** Key of the report the archive opened the card from, when it is not in the selected report. */
+  archivedFrom: string | null;
   rankTotal: number | null;
 }) {
   // Caveats that make the conversion rate less trustworthy. A card played by
@@ -460,15 +432,7 @@ function CardPageBody(props: {
         </div>
       </div>
 
-      <Show when={props.isSnapshot}>
-        <div class='snapshot-banner' role='status'>
-          <span class='snapshot-banner-label'>Rotated out</span>
-          <span>
-            This card rotated out of Standard. You're looking at the final pre-rotation report from{' '}
-            {props.snapshotDateLabel}.
-          </span>
-        </div>
-      </Show>
+      <Show when={props.archivedFrom}>{event => <ArchiveBanner event={event()} />}</Show>
 
       <div class='card-page-grid'>
         <div class='card-page-left' ref={rail}>
@@ -517,7 +481,7 @@ function CardPageBody(props: {
               <div class='stat-row'>
                 <span class='stat-label'>
                   Market price
-                  <Show when={props.isSnapshot}>
+                  <Show when={props.archivedFrom}>
                     <span class='stat-note'>current</span>
                   </Show>
                 </span>

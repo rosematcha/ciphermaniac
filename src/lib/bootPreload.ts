@@ -25,7 +25,7 @@ interface Visit {
   search: string;
   /** The scope the page will open on, or null while it can't be known before the catalog loads. */
   scope: string | null;
-  /** A hover, not a navigation: skip anything whose 404 would reload the page. */
+  /** A hover, not a navigation: skip any report the scope may lack. */
   hover: boolean;
   /** A cold load, where the page's chunk is slow enough that even heavy files pay off. */
   boot: boolean;
@@ -37,8 +37,8 @@ function cardPage(scope: string | null): Fetches {
 }
 
 function archetypePage(slug: string, scope: string | null, hover: boolean): Fetches {
-  // A missing release body reloads the page, and a hovered link (an old deck in a player's history)
-  // can name an archetype this scope doesn't have; only a followed link may risk that.
+  // A hovered link (an old deck in a player's history) can name an archetype this scope doesn't
+  // have; only a followed link is worth the miss.
   if (!scope || hover) {
     return [getSynonymDatabase()];
   }

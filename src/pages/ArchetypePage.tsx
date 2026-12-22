@@ -17,14 +17,12 @@ import {
   fetchArchetypes,
   fetchOnlineTrendReport,
   fetchPricesFor,
-  fetchRotationIndex,
   getArchetypeIconMap,
   normalizeArchetypeKey,
   resolveArchetypeIcons,
-  snapshotDateForArchetype,
-  snapshotSourceKey,
   type TrendTimelinePoint
 } from '../lib/data';
+import { fetchArchive, findArchivedArchetype } from '../lib/data/archive';
 import { useTournament } from '../lib/tournamentContext';
 import { ONLINE_META_NAME } from '../lib/constants';
 import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../types';
@@ -33,6 +31,7 @@ import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { EmptyState } from '../components/EmptyState';
 import { FanTranslationCredited } from '../components/FanTranslationCredit';
 import { hasJapanOnlyCard } from '../../shared/data/japanOnlyCards';
+import { ArchiveBanner } from '../components/ArchiveBanner';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { ArchetypeIcons } from '../components/ArchetypeIcon';
 import { CardList } from '../components/CardList';
@@ -103,13 +102,16 @@ export function ArchetypePage() {
       navigate(`/archetypes/${match.name}`, { replace: true });
     }
   });
-  // Deferred: the 49KB Snapshots index is only needed for the historical
-  // fallback, so don't fetch it until the live lookup has actually failed
-  // (P3.2). A falsy source keeps createResource idle.
-  const [rotationIndex] = createResource(
-    () => (report.error ? 'fallback' : undefined),
-    () => fetchRotationIndex()
-  );
+  // Deferred: the archive is only needed for the fallback, so don't fetch it
+  // until the live lookup has failed for a slug the scope's index lacks; a
+  // failure on a slug the scope does have stays a load error. A falsy source
+  // keeps createResource idle; a missing file reads as "not archived".
+  const absentFromScope = () => {
+    const entries = resolved(index);
+    const lower = params.slug.toLowerCase();
+    return entries !== undefined && !entries.some(a => a.name.toLowerCase() === lower);
+  };
+  const [archive] = createResource(() => (report.error && absentFromScope() ? 'fallback' : undefined), fetchArchive);
   // Land a matrix deep-link straight on the Matchups tab.
   const TAB_VALUES: readonly ArchTab[] = ['cards', 'lists', 'matchups'];
   // 'core' and 'tech' were separate tabs before the card tiers were merged into
@@ -119,66 +121,38 @@ export function ArchetypePage() {
   const sharedTab = (TAB_VALUES as readonly string[]).includes(rawTab) ? (rawTab as ArchTab) : null;
   const [tab, setTab] = createSignal<ArchTab>(sharedTab ?? 'cards');
 
-  // Pre-rotation snapshot fallback. Fires when the live archetype lookup has
-  // settled with an error (404 from R2) and the rotation index knows where
-  // this slug last appeared. The same archetype page renders, just sourced
-  // from `/reports/Snapshots/{date}/` instead of the live folder.
+  // Archive fallback. Fires when the live archetype lookup has settled with an
+  // error (404 from R2) and the archive recorded this slug. The same page
+  // renders, sourced from the report the archive names.
   const liveReport = () => resolved(report) ?? null;
-  const rotationIndexData = () => resolved(rotationIndex);
-  const snapshotDate = createMemo<string | null>(() => {
-    if (liveReport()) {
-      return null;
-    }
-    if (report.loading) {
-      return null;
-    }
-    const idx = rotationIndexData();
-    if (idx === undefined) {
-      return null;
-    }
-    return snapshotDateForArchetype(idx ?? null, params.slug);
+  const archived = createMemo(() => {
+    const payload = liveReport() || report.loading ? null : resolved(archive);
+    return payload ? findArchivedArchetype(payload, params.slug, tournament()) : null;
   });
-  const [snapshotReport] = createResource(
-    () => snapshotDate(),
-    date => fetchArchetype(snapshotSourceKey(date), params.slug)
-  );
-  const [snapshotIndex] = createResource(
-    () => snapshotDate(),
-    date => fetchArchetypes(snapshotSourceKey(date))
-  );
+  const archiveEvent = () => archived()?.event ?? null;
+  const [archiveReport] = createResource(archived, ({ event, slug }) => fetchArchetype(event, slug));
+  const [archiveIndex] = createResource(archiveEvent, fetchArchetypes);
 
-  const snapshotReportData = () => resolved(snapshotReport);
-  const snapshotIndexData = () => resolved(snapshotIndex);
-  const effectiveReport = createMemo<ArchetypeReport | null | undefined>(() => liveReport() ?? snapshotReportData());
+  // An idle resource keeps its last value; reading the archived report only
+  // while one applies keeps a navigation from showing the previous archetype's.
+  const effectiveReport = createMemo<ArchetypeReport | null | undefined>(() =>
+    archived() ? resolved(archiveReport) : liveReport()
+  );
   const effectiveIndex = createMemo<ArchetypeIndexEntry[] | undefined>(() =>
-    liveReport() ? indexData() : snapshotIndexData()
+    archived() ? resolved(archiveIndex) : indexData()
   );
-  const effectiveTournament = createMemo<string>(() => {
-    if (liveReport()) {
-      return tournament();
-    }
-    const date = snapshotDate();
-    return date ? snapshotSourceKey(date) : tournament();
-  });
+  const effectiveTournament = () => archiveEvent() ?? tournament();
 
-  const indexEntry = createMemo(() => effectiveIndex()?.find(a => a.name === params.slug));
-  const label = createMemo(() => indexEntry()?.label || params.slug);
+  const slug = () => archived()?.slug ?? params.slug;
+  const indexEntry = createMemo(() => effectiveIndex()?.find(a => a.name === slug()));
+  const label = createMemo(() => indexEntry()?.label || slug());
 
   const showEmpty = createMemo(() => {
-    if (effectiveReport()) {
+    // The fallback waits on the scope's index to know the slug is absent.
+    if (effectiveReport() || report.loading || index.loading) {
       return false;
     }
-    if (report.loading) {
-      return false;
-    }
-    if (rotationIndex.loading) {
-      return false;
-    }
-    const date = snapshotDate();
-    if (date && snapshotReport.loading) {
-      return false;
-    }
-    return true;
+    return !archive.loading && !(archived() && archiveReport.loading);
   });
 
   createEffect(() => {
@@ -207,14 +181,14 @@ export function ArchetypePage() {
         }
       >
         <ArchetypeBody
-          slug={params.slug}
+          slug={slug()}
           label={label()}
           tournament={effectiveTournament()}
           report={effectiveReport()!}
           indexEntry={indexEntry()}
           indexEntries={effectiveIndex()}
-          indexPending={liveReport() ? index.loading : snapshotIndex.loading}
-          snapshotDate={snapshotDate()}
+          indexPending={archived() ? archiveIndex.loading : index.loading}
+          archivedFrom={archiveEvent()}
           tab={tab()}
           onTabChange={setTab}
         />
@@ -232,8 +206,8 @@ interface ArchetypeBodyProps {
   indexEntries: ArchetypeIndexEntry[] | undefined;
   /** The scope's archetype index is still loading. */
   indexPending: boolean;
-  /** When set (YYYY-MM-DD), the report is a frozen pre-rotation snapshot. */
-  snapshotDate: string | null;
+  /** Key of the report the archive opened the deck from, when the selected scope lacks it. */
+  archivedFrom: string | null;
   tab: ArchTab;
   onTabChange: (t: ArchTab) => void;
 }
@@ -292,14 +266,11 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     return p ? estimateDeckCost(props.report.items as CardItem[], p) : null;
   });
 
-  // Human-readable snapshot date for the banner (props.snapshotDate is YYYY-MM-DD).
-  const snapshotDateLabel = createMemo<string>(() => formatSnapshotDate(props.snapshotDate));
-
   // 30-day usage sparkline. The online trend file carries a daily share timeline
   // per archetype; match this archetype's slug and hand its points to the
   // sparkline. Only fetched on the online scope (the only one with a trend
-  // file) and never on a snapshot — a frozen report has no live trajectory.
-  const trendEligible = () => props.tournament === ONLINE_META_NAME && !props.snapshotDate;
+  // file); an archived report is never on it.
+  const trendEligible = () => props.tournament === ONLINE_META_NAME;
   const [trendReport] = createResource(trendEligible, fetchOnlineTrendReport);
   const trendTimeline = createMemo<TrendTimelinePoint[] | null>(() => {
     const payload = resolved(trendReport);
@@ -326,7 +297,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
     const lists = listsData();
     return lists ? buildPool(lists) : undefined;
   });
-  // A scope without a list index (a snapshot, an event built before lists.json)
+  // A scope without a list index (an event built before lists.json)
   // has nothing to filter: it keeps the report, and the controls stay in place
   // but inert, so the page doesn't shift when that becomes known.
   const filterable = () => (pool()?.lists.length ?? 1) > 0;
@@ -370,15 +341,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
 
   return (
     <FanTranslationCredited when={hasJapanOnlyCard(props.report.items as CardItem[])}>
-      <Show when={props.snapshotDate}>
-        <div class='snapshot-banner' role='status'>
-          <span class='snapshot-banner-label'>Historical</span>
-          <span>
-            This archetype rotated out of the tracked format. You're looking at the final pre-rotation report from{' '}
-            {snapshotDateLabel()}.
-          </span>
-        </div>
-      </Show>
+      <Show when={props.archivedFrom}>{event => <ArchiveBanner event={event()} />}</Show>
       <section class='hero arche-hero'>
         <h1 class='arche-title'>
           <ArchetypeIcons slugs={iconSlugs()} size={30} />
@@ -483,21 +446,6 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
       </section>
     </FanTranslationCredited>
   );
-}
-
-/** Format a YYYY-MM-DD snapshot date as "Month D, YYYY"; empty string when absent. */
-function formatSnapshotDate(raw: string | null): string {
-  if (!raw) {
-    return '';
-  }
-  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) {
-    return raw;
-  }
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime())
-    ? raw
-    : d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 /** One figure in the hero: a skeleton until its data lands. */

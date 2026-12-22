@@ -851,15 +851,11 @@
   }
 }
 
-/* ---------- Snapshot banner ----------
-   "You are looking at frozen data" — on the archetype page for a historical
-   event, on the card page for a rotated card. Shared because both render it
+/* ---------- Archive banner ----------
+   On a card or archetype page showing a past event. Shared because both render it
    identically; it lived duplicated verbatim in archetype.css and cards.css,
    where editing one silently did nothing to the other page. */
-.snapshot-banner {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+.archive-banner {
   margin-bottom: 20px;
   padding: 12px 16px;
   border: var(--border-width) solid var(--border);
@@ -868,11 +864,6 @@
   color: var(--fg);
   font-size: 13px;
   line-height: 1.45;
-}
-.snapshot-banner-label {
-  color: var(--accent-ink);
-  font-weight: 700;
-  flex-shrink: 0;
 }
 
 /* ---------- Section heading ---------- */

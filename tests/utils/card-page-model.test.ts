@@ -16,14 +16,12 @@ import {
   averageCopies,
   buildUsageRowsFromIndex,
   conversionCaveats,
-  effectiveTournament,
   emptyDescription,
   findCardInArchetypeReport,
   findConversionStat,
   formatWholePct,
   isBannedCard,
   resolvePriceEntry,
-  snapshotDateLabel,
   supportsConversion
 } from '../../src/pages/cardPage/model.ts';
 import type { SynonymDatabase } from '../../shared/data/cardIdentity.ts';
@@ -42,32 +40,10 @@ const ROLLING_CARD = { name: 'Dragapult ex', set: 'TWM', number: '130', pct: 40 
 // Scope
 // ---------------------------------------------------------------------------
 
-test('a snapshot card redirects downstream fetches at the snapshot; anything else keeps the selection', () => {
-  const selected = '2026-05-08, Regional X';
-  const cases = [
-    ['a live card keeps the selected tournament', true, '2026-01-01', selected],
-    // Otherwise "Where it's played" would show today's archetypes next to a
-    // pre-rotation card.
-    ['a snapshot card reads the snapshot', false, '2026-01-01', 'snapshot:2026-01-01'],
-    ['no snapshot date falls back to the selection', false, null, selected]
-  ] as const;
-  for (const [name, live, snapshot, expected] of cases) {
-    assert.equal(effectiveTournament(live, selected, snapshot), expected, name);
-  }
-});
-
 test('conversion is computed only where a day-2 cut exists', () => {
   assert.equal(supportsConversion('2026-05-08, Regional X'), true);
   assert.equal(supportsConversion('Online - Last 14 Days'), false, 'rolling window has no single cut');
-  assert.equal(supportsConversion('snapshot:2026-01-01'), false, 'frozen reports carry no madePhase2 flag');
   assert.equal(supportsConversion(''), false);
-});
-
-test('snapshot dates render long-form, and survive being unparseable', () => {
-  assert.match(snapshotDateLabel('2026-01-15'), /2026/);
-  assert.match(snapshotDateLabel('2026-01-15'), /January|Jan/);
-  assert.equal(snapshotDateLabel(null), '');
-  assert.equal(snapshotDateLabel('not-a-date'), 'not-a-date');
 });
 
 test('the empty state names the scope that was searched', () => {

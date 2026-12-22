@@ -4,15 +4,18 @@
  * Entries from every searchable surface (archetypes, cards, players,
  * tournaments) are flattened into one list with pre-folded match keys, then
  * ranked in tiers: exact key, label prefix, label word-start, substring. No
- * Solid, no DOM, no fetching; the loader takes its fetchers as arguments so
- * its laziness can be tested in isolation.
+ * Solid, no DOM, no fetching. The box is on every page, so it loads this module
+ * only when it is first opened.
  * @module lib/globalSearch
  */
 
+import type { ArchivePayload } from '../../shared/data/archive';
+import { getCanonicalCardFromData, itemUid, type SynonymDatabase } from '../../shared/data/cardIdentity';
 import type { PlayerIndexSlimEntry } from '../../shared/playerTypes';
 import { tournamentDate } from '../../shared/data/tournamentKeys';
 import { foldSearch } from '../utils/searchFold';
 import { formatPercent, nameFromTournamentKey, shortDate } from './format';
+import { reportName } from './reportName';
 import { scopeHref } from './scopeUrl';
 import { dateFormatter } from '../../shared/data/dateFormat';
 import type { ArchetypeIndexEntry, CardItem } from '../types';
@@ -44,12 +47,20 @@ export type SearchEntry = BaseEntry &
     | { kind: 'tournament'; tournament: string; date: string }
   );
 
+/** The archive, with the synonyms that match its cards to a scope's own prints. */
+export interface SearchArchive {
+  payload: ArchivePayload;
+  synonyms: SynonymDatabase;
+}
+
 export interface SearchSources {
   cards?: readonly CardItem[] | null;
   archetypes?: readonly ArchetypeIndexEntry[] | null;
   players?: readonly PlayerIndexSlimEntry[] | null;
   /** Tournament keys, most recent first. */
   tournaments?: readonly string[] | null;
+  /** Past cards and archetypes; the ones missing from `cards` and `archetypes` join the results. */
+  archive?: SearchArchive | null;
 }
 
 /** 1 exact key, 2 label prefix, 3 label word-start, 4 substring. */
@@ -103,7 +114,9 @@ function base({ label, sublabel, href, extraKeys, weight }: BaseInput): BaseEntr
   };
 }
 
-function archetypeEntries(list: readonly ArchetypeIndexEntry[]): SearchEntry[] {
+function archetypeEntries(
+  list: readonly Pick<ArchetypeIndexEntry, 'name' | 'label' | 'percent' | 'icons'>[]
+): SearchEntry[] {
   return list.map(a => ({
     ...base({
       label: a.label || a.name,
@@ -117,7 +130,7 @@ function archetypeEntries(list: readonly ArchetypeIndexEntry[]): SearchEntry[] {
   }));
 }
 
-function cardEntry(item: CardItem): SearchEntry | null {
+function cardEntry(item: Pick<CardItem, 'name' | 'set' | 'number' | 'pct'>): SearchEntry | null {
   if (!item.set || item.number === undefined || item.number === null) {
     return null;
   }
@@ -168,6 +181,41 @@ function tournamentEntries(keys: readonly string[]): SearchEntry[] {
   });
 }
 
+/** Ranks a past entry below every current one in its tier: current weights are never negative. */
+const PAST_WEIGHT = -1000;
+
+/** When a major last had it, or the format that does. */
+function whereSeen(events: readonly string[], row: { open: number; last?: number }): string {
+  if (row.last === undefined) {
+    return reportName(events[row.open]);
+  }
+  const date = tournamentDate(events[row.last]);
+  return date ? `last major ${dateFormatter({ month: 'short', year: 'numeric' }).format(date)}` : '';
+}
+
+/** Entries for the archived cards and archetypes the scope's own lists lack. */
+function pastEntries({ payload, synonyms }: SearchArchive, scope: SearchSources): SearchEntry[] {
+  const asPast = (entry: SearchEntry, row: { open: number; pct: number; last?: number }): SearchEntry => ({
+    ...entry,
+    sublabel: [entry.sublabel, whereSeen(payload.events, row)].filter(Boolean).join(' · '),
+    weight: PAST_WEIGHT + row.pct
+  });
+  // The archive names a card by today's print and a deck by its event slug; a scope may use an
+  // older print, and other letter case.
+  const prints = new Set((scope.cards ?? []).map(card => getCanonicalCardFromData(synonyms, itemUid(card))));
+  const slugs = new Set((scope.archetypes ?? []).map(archetype => archetype.name.toLowerCase()));
+  const archetypes = payload.archetypes
+    .filter(row => !slugs.has(row.name.toLowerCase()))
+    .flatMap(row => archetypeEntries([{ ...row, percent: null }]).map(entry => asPast(entry, row)));
+  const cards = payload.cards
+    .filter(row => !prints.has(itemUid(row)))
+    .flatMap(row => {
+      const entry = cardEntry(row);
+      return entry ? [asPast(entry, row)] : [];
+    });
+  return [...archetypes, ...cards];
+}
+
 /**
  * Flatten every loaded source into one searchable list. Missing sources are
  * skipped, so a partially loaded index still searches what it has.
@@ -182,7 +230,11 @@ export function buildSearchIndex(sources: SearchSources): SearchEntry[] {
       entries.push(entry);
     }
   }
-  return entries.concat(playerEntries(sources.players ?? []), tournamentEntries(sources.tournaments ?? []));
+  return entries.concat(
+    sources.archive ? pastEntries(sources.archive, sources) : [],
+    playerEntries(sources.players ?? []),
+    tournamentEntries(sources.tournaments ?? [])
+  );
 }
 
 function wordTier(entry: SearchEntry, word: string): SearchTier | null {
@@ -283,44 +335,4 @@ export function searchTiered(
   }
   const retained = buckets.flat();
   return groupHits(retained.sort(compareHits), limits.total);
-}
-
-export interface SearchFetchers {
-  cards: (scope: string) => Promise<readonly CardItem[]>;
-  archetypes: (scope: string) => Promise<readonly ArchetypeIndexEntry[]>;
-  players: () => Promise<readonly PlayerIndexSlimEntry[] | null>;
-  tournaments: () => Promise<readonly string[]>;
-}
-
-function memoize<T>(fetch: (key: string) => Promise<T>): (key: string) => Promise<T> {
-  const cache = new Map<string, Promise<T>>();
-  return key => {
-    let pending = cache.get(key);
-    if (!pending) {
-      pending = fetch(key);
-      cache.set(key, pending);
-      // A failure is evicted so the next open retries instead of caching it.
-      pending.catch(() => cache.delete(key));
-    }
-    return pending;
-  };
-}
-
-/**
- * Session-cached source loaders. Nothing is fetched until a method is called,
- * which the box does only once it is opened; the players index is the
- * heaviest and must never load with the page. Cards and archetypes cache per
- * scope, players and tournaments once.
- * @param fetchers - The underlying data fetchers
- * @returns Memoized loaders with the same shape
- */
-export function createSearchLoader(fetchers: SearchFetchers): SearchFetchers {
-  const players = memoize(() => fetchers.players());
-  const tournaments = memoize(() => fetchers.tournaments());
-  return {
-    cards: memoize(scope => fetchers.cards(scope)),
-    archetypes: memoize(scope => fetchers.archetypes(scope)),
-    players: () => players(''),
-    tournaments: () => tournaments('')
-  };
 }

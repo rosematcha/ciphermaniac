@@ -56,6 +56,19 @@ test('Enter right after typing opens the match for the full query', async ({ pag
   await expect(page).toHaveURL(/\/archetypes\/Dragapult(\?|$)/);
 });
 
+test('a rotated card is found through the archive and opens its page', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+  await gotoHome(page);
+  const box = page.getByRole('combobox', { name: /Search cards/ });
+  await box.click();
+  await box.fill('Gardevoir ex');
+  const option = page.getByRole('option').first();
+  await expect(option).toContainText('Gardevoir ex');
+  await expect(option).toContainText(/SVI 086 · last major/);
+  await box.press('Enter');
+  await expect(page).toHaveURL(/\/cards\/SVI\/086(\?|$)/);
+});
+
 test('Escape clears and closes the results', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', 'desktop field only');
   await gotoHome(page);

@@ -18,7 +18,7 @@ import { getSynonymDatabase } from '../../utils/cardSynonyms';
 import { createSignal } from 'solid-js';
 import type { ArchetypeIndexEntry, ArchetypeReport } from '../../types';
 
-const { fetchJson } = dataClient;
+const { fetchJson, fetchJsonOptional } = dataClient;
 
 export async function fetchArchetypes(tournament: string = ONLINE): Promise<ArchetypeIndexEntry[]> {
   const list = await fetchJson<ArchetypeIndexEntry[]>(`${tournamentPath(tournament)}/archetypes/index.json`);
@@ -78,12 +78,18 @@ export function resolveArchetypeIcons(
 }
 
 export async function fetchArchetype(tournament: string, archetypeBase: string): Promise<ArchetypeReport> {
+  // A link can name an archetype this scope never had, so a miss is an error to
+  // the page, not the damaged release `fetchJson` would reload the page over.
+  // The index every archetype page reads beside it still catches one.
   const [raw, db] = await Promise.all([
-    fetchJson<ArchetypeReport>(
+    fetchJsonOptional<ArchetypeReport>(
       `${tournamentPath(tournament)}/archetypes/${encodeURIComponent(archetypeBase)}/cards.json`
     ),
     getSynonymDatabase()
   ]);
+  if (!raw) {
+    throw new Error(`No ${archetypeBase} report in ${tournament}`);
+  }
   return canonicalizeReportCached(raw, db);
 }
 

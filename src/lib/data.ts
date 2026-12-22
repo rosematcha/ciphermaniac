@@ -18,8 +18,6 @@ export type { UpcomingPayload };
 
 export { fetchEvolutionMap } from './data/evolution';
 
-export { snapshotSourceKey } from './data/paths';
-export { fetchRotationIndex, snapshotDateForArchetype, snapshotDateForCard } from './data/snapshots';
 export { fetchPlayerDecks, fetchPlayerIndexSlim, fetchPlayerProfile, fetchPlayerTop } from './data/players';
 export { fetchEarnings, fetchEarningsEvents } from './data/earnings';
 export { fetchMajorsTrendReport, fetchOnlineTrendReport, fetchOnlineWeeklyReport } from './data/trends';

@@ -13,17 +13,13 @@ import {
   resolveArchetypeIcons
 } from '../lib/data';
 import { debounced } from '../lib/debounce';
-import {
-  buildSearchIndex,
-  createSearchLoader,
-  type SearchEntry,
-  type SearchHit,
-  type SearchKind,
-  searchTiered
-} from '../lib/globalSearch';
+import type { SearchEntry, SearchHit, SearchKind, SearchResults, SearchSources } from '../lib/globalSearch';
+import { createSearchLoader } from '../lib/searchLoader';
 import { prefetchRoute } from '../lib/prefetch';
-import { latestValue } from '../lib/resource';
+import { fetchArchive } from '../lib/data/archive';
+import { latestValue, resolved } from '../lib/resource';
 import { useTournament } from '../lib/tournamentContext';
+import { getSynonymDatabase } from '../utils/cardSynonyms';
 
 const KIND_LABEL: Record<SearchKind, string> = {
   archetype: 'Archetypes',
@@ -47,8 +43,14 @@ const loader = createSearchLoader({
   cards: scope => fetchMaster(scope).then(m => m.items),
   archetypes: fetchArchetypes,
   players: fetchPlayerIndexSlim,
-  tournaments: fetchTournamentsList
+  tournaments: fetchTournamentsList,
+  archive: async () => {
+    const [payload, synonyms] = await Promise.all([fetchArchive(), getSynonymDatabase()]);
+    return payload && { payload, synonyms };
+  }
 });
+
+const NO_RESULTS: SearchResults = { groups: [], hits: [] };
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -81,16 +83,25 @@ function createSearchState(onChosen: () => void) {
   const [archetypes] = createResource(scoped, ({ scope }) => loader.archetypes(scope));
   const [players] = createResource(global, () => loader.players());
   const [tournaments] = createResource(global, () => loader.tournaments());
-  const sources = [cards, archetypes, players, tournaments];
+  const [archive] = createResource(global, () => loader.archive());
+  const [engine] = createResource(global, () => import('../lib/globalSearch'));
+  const sources = [cards, archetypes, players, tournaments, archive, engine];
+  const entriesOf = (from: SearchSources) => latestValue(engine)?.buildSearchIndex(from) ?? [];
+  const search = (text: string) => latestValue(engine)?.searchTiered(index(), text) ?? NO_RESULTS;
 
   // Keep the large player index intact when the tournament changes.
-  const people = createMemo(() => buildSearchIndex({ players: latestValue(players) }));
-  const events = createMemo(() => buildSearchIndex({ tournaments: latestValue(tournaments) }));
+  const people = createMemo(() => entriesOf({ players: latestValue(players) }));
+  const events = createMemo(() => entriesOf({ tournaments: latestValue(tournaments) }));
   const scopedEntries = createMemo(() =>
-    buildSearchIndex({ cards: latestValue(cards), archetypes: latestValue(archetypes) })
+    entriesOf({
+      cards: latestValue(cards),
+      archetypes: latestValue(archetypes),
+      // Held until the scope's own lists are in, so nothing current shows as past.
+      archive: resolved(cards) && resolved(archetypes) ? latestValue(archive) : null
+    })
   );
   const index = createMemo(() => scopedEntries().concat(people(), events()));
-  const results = createMemo(() => searchTiered(index(), settled()));
+  const results = createMemo(() => search(settled()));
   const loading = () => sources.some(r => r.loading);
   const hasQuery = () => query().trim().length > 0;
 
@@ -132,7 +143,7 @@ function createSearchState(onChosen: () => void) {
     Enter: () => {
       // Typed faster than the debounce: rank what is in the box right now.
       const current = settled() === query();
-      const hit = current ? results().hits[active()] : searchTiered(index(), query()).hits[0];
+      const hit = current ? results().hits[active()] : search(query()).hits[0];
       if (hit) {
         choose(hit.entry);
       }

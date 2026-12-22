@@ -2,7 +2,7 @@
  * The card page's calculations, as pure functions.
  *
  * CardPage is an orchestrator over half a dozen independent fetches — master
- * report, rotation snapshot, prices, archetype index, card
+ * report, archive fallback, prices, archetype index, card
  * usage, day-2 conversion — and the logic that joins them was spread through
  * its reactive memos, where it could only be exercised by driving a browser.
  *
@@ -27,9 +27,7 @@ import type { BannedPrint } from '../../../shared/formats/banlist';
 import { findByClusterUid } from '../../lib/data';
 import { type CardUsageEntry, cardUsageForCard, type CardUsagePayload } from '../../lib/data/cards';
 import type { Day2CardStat } from '../../lib/data/events';
-import { dateFormatter } from '../../../shared/data/dateFormat';
 import type { PricingEntry } from '../../lib/data/prices';
-import { snapshotSourceKey } from '../../lib/data/paths';
 import { ONLINE_META_NAME } from '../../lib/constants';
 import { averageCopiesValue } from '../../lib/cardStats';
 import { nameFromTournamentKey } from '../../lib/format';
@@ -76,57 +74,16 @@ export interface PriceLookup {
 // ---------------------------------------------------------------------------
 
 /**
- * The tournament downstream fetches should target.
- *
- * When the page is rendering snapshot data, point the archetype fan-out at the
- * same snapshot so "Where it's played" shows historical archetypes rather than
- * today's.
- * @param hasLiveCard - Whether the live report had this card
- * @param tournament - The selected tournament key
- * @param snapshotDate - Rotation snapshot date, when one applies
- * @returns The tournament key to fetch with
- */
-export function effectiveTournament(hasLiveCard: boolean, tournament: string, snapshotDate: string | null): string {
-  if (hasLiveCard) {
-    return tournament;
-  }
-  return snapshotDate ? snapshotSourceKey(snapshotDate) : tournament;
-}
-
-/**
  * Whether day-2 conversion can be computed for a scope.
  *
  * Skipped where there is no single day-2 cut: the online meta and the other
- * formats are rolling windows of online events, and pre-rotation snapshots are
- * frozen reports with no decks carrying a `madePhase2` flag. For those the
- * request has nothing to read, so the page does not fire it at all.
+ * formats are rolling windows of online events. For those the request has nothing
+ * to read, so the page does not fire it at all.
  * @param tournament - The effective tournament key
  * @returns Whether to fetch conversion stats
  */
 export function supportsConversion(tournament: string): boolean {
-  return (
-    Boolean(tournament) &&
-    tournament !== ONLINE_META_NAME &&
-    !tournament.startsWith('snapshot:') &&
-    !formatIdFromKey(tournament)
-  );
-}
-
-/**
- * Human-readable label for a `YYYY-MM-DD` snapshot date.
- * @param raw - The snapshot date, or null
- * @returns A long-form date, the raw value if unparseable, or empty string
- */
-export function snapshotDateLabel(raw: string | null): string {
-  if (!raw) {
-    return '';
-  }
-  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) {
-    return raw;
-  }
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime()) ? raw : dateFormatter({ month: 'long', day: 'numeric', year: 'numeric' }).format(d);
+  return Boolean(tournament) && tournament !== ONLINE_META_NAME && !formatIdFromKey(tournament);
 }
 
 /**
