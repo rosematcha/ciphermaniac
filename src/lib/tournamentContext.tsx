@@ -14,8 +14,10 @@ import { fetchScopeKeys } from './data/reports';
 import {
   adoptScope,
   isScopeAwarePath,
+  pickOpensHome,
   readStored,
   resolveInitialScope,
+  scopeHref,
   scopeParam,
   SEEN_KEY,
   startsOnline,
@@ -26,7 +28,10 @@ import {
 interface TournamentContextValue {
   /** Currently-selected tournament key (e.g. `"Online - Last 14 Days"`). */
   tournament: Accessor<string>;
-  /** Switch the active tournament. Persists to localStorage. */
+  /**
+   * Switch the active tournament. Persists to localStorage. A pick from the menu
+   * (`push`) opens home from the pages that show no scope.
+   */
   setTournament: (key: string, options?: { history?: 'push' | 'replace' }) => void;
 }
 
@@ -150,6 +155,10 @@ export const TournamentProvider: ParentComponent = props => {
     const keys = tournaments();
     allowedFreshKey = keys?.includes(key) ? undefined : key;
     adopt(key);
+    if (options?.history === 'push' && pickOpensHome(location.pathname)) {
+      navigate(scopeHref(key));
+      return;
+    }
     if (!isScopeAwarePath(location.pathname)) {
       return;
     }

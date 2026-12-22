@@ -2078,6 +2078,24 @@ test('picking a format from Other scopes the archetypes to that format', async (
   await expect(page.locator('body')).toContainText('Bombtar');
 });
 
+test('picking a format on Trends opens home in it, and Back returns', async ({ page }) => {
+  const pick = async () => {
+    await page.locator('.t-selector-trigger').click();
+    await page.getByRole('group', { name: 'Other' }).getByRole('button', { name: /RS-PK/ }).click();
+  };
+  await gotoClean(page, '/trends');
+  await pick();
+  await expect(page).toHaveURL(/\/\?scope=rspk$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/trends$/);
+
+  // A tool keeps its page, and with it any unfinished work.
+  await gotoClean(page, '/tools/tier-list');
+  await pick();
+  await expect(page.locator('.t-selector-label')).toHaveText('RS-PK');
+  await expect(page).toHaveURL(/\/tools\/tier-list$/);
+});
+
 test('a format deep link loads that format', async ({ page }) => {
   await gotoClean(page, '/archetypes?scope=rspk');
   await expect(page.locator('.t-selector-label')).toHaveText('RS-PK');

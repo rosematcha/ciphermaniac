@@ -4,6 +4,7 @@ import test from 'node:test';
 import { ONLINE_META_NAME, scopeSlug } from '../../shared/data/tournamentKeys.ts';
 import {
   isScopeAwarePath,
+  pickOpensHome,
   rememberedScope,
   resolveInitialScope,
   scopeParam,
@@ -72,4 +73,31 @@ test('writing a scope preserves other params and removes the default', () => {
   writeScopeParam(params, ONLINE_META_NAME);
   assert.equal(params.has('scope'), false);
   assert.equal(params.get('tab'), 'advanced');
+});
+
+test('a menu pick opens home from pages without a scope, but never leaves a tool or a form', () => {
+  const open = [
+    '/trends',
+    '/trends/',
+    '/players',
+    '/players/',
+    '/players/1272',
+    '/players/compare',
+    '/tools',
+    '/tools/'
+  ];
+  for (const path of open) {
+    assert.equal(pickOpensHome(path), true, path);
+  }
+  for (const path of [
+    '/',
+    '/cards',
+    '/archetypes/Dragapult',
+    '/tools/tier-list',
+    '/tools/tier-list/',
+    '/feedback',
+    '/about'
+  ]) {
+    assert.equal(pickOpensHome(path), false, path);
+  }
 });

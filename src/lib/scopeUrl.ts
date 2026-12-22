@@ -67,6 +67,14 @@ export function isScopeAwarePath(pathname: string): boolean {
   );
 }
 
+/**
+ * Pages that show no scope of their own, where a scope picked in the menu opens home. A tool or a
+ * form isn't one: leaving it could lose unfinished work.
+ */
+export function pickOpensHome(pathname: string): boolean {
+  return /^\/(trends|players(\/.+)?|tools)\/?$/.test(pathname);
+}
+
 export function scopeParam(key: string): string | undefined {
   if (key === ONLINE_META_NAME) {
     return undefined;
