@@ -126,7 +126,7 @@ export function TournamentSelector() {
             value={query()}
             onInput={e => setQuery(e.currentTarget.value)}
           />
-          <div class='t-selector-list'>
+          <div class='t-selector-list' ref={showCurrent}>
             <Show when={groups().online}>
               <SelectorItem active={tournament() === ONLINE_META_NAME} onPick={() => pick(ONLINE_META_NAME)}>
                 <span class='primary'>{ONLINE_META_LABEL}</span>
@@ -134,10 +134,7 @@ export function TournamentSelector() {
               </SelectorItem>
             </Show>
             <Show when={groups().standard.length > 0}>
-              <div class='t-selector-group' role='group' aria-labelledby='t-selector-standard'>
-                <div class='menu-group' id='t-selector-standard'>
-                  Standard
-                </div>
+              <SelectorGroup heading='Standard'>
                 <For each={groups().standard}>
                   {t => (
                     <SelectorItem active={t === tournament()} onPick={() => pick(t)}>
@@ -151,34 +148,50 @@ export function TournamentSelector() {
                     More...
                   </button>
                 </Show>
-              </div>
+              </SelectorGroup>
             </Show>
-            <Show when={groups().other.length > 0}>
-              <div class='t-selector-group' role='group' aria-labelledby='t-selector-other'>
-                <div class='menu-group' id='t-selector-other'>
-                  Other
-                </div>
-                <For each={groups().other}>
-                  {format => (
-                    <SelectorItem
-                      active={formatScopeKey(format.id) === tournament()}
-                      onPick={() => pick(formatScopeKey(format.id))}
-                    >
-                      <span class='primary'>{format.label}</span>
-                      <Show when={format.window}>
-                        <span class='secondary'>{format.window}</span>
-                      </Show>
-                    </SelectorItem>
-                  )}
-                </For>
-              </div>
-            </Show>
-            <Show when={!groups().online && groups().standard.length === 0 && groups().other.length === 0}>
+            <For each={groups().formats}>
+              {group => (
+                <SelectorGroup heading={group.heading}>
+                  <For each={group.entries}>
+                    {format => (
+                      <SelectorItem
+                        active={formatScopeKey(format.id) === tournament()}
+                        onPick={() => pick(formatScopeKey(format.id))}
+                      >
+                        <span class='primary'>{format.label}</span>
+                        <Show when={format.window}>
+                          <span class='secondary'>{format.window}</span>
+                        </Show>
+                      </SelectorItem>
+                    )}
+                  </For>
+                </SelectorGroup>
+              )}
+            </For>
+            <Show when={!groups().online && groups().standard.length === 0 && groups().formats.length === 0}>
               <div class='t-selector-empty'>No tournaments match.</div>
             </Show>
           </div>
         </div>
       </Show>
+    </div>
+  );
+}
+
+/** Open with the current row in view, however far down the list it is. */
+function showCurrent(list: HTMLElement) {
+  queueMicrotask(() => list.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }));
+}
+
+function SelectorGroup(props: { heading: string; children: JSX.Element }) {
+  const id = () => `t-selector-${props.heading}`;
+  return (
+    <div class='t-selector-group' role='group' aria-labelledby={id()}>
+      <div class='menu-group' id={id()}>
+        {props.heading}
+      </div>
+      {props.children}
     </div>
   );
 }

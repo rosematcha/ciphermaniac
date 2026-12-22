@@ -87,7 +87,7 @@ export const TOP_ARCHETYPE_PAGES: ArchetypePages = { minDecks: 5, max: 100 };
 const EX_ERA_BASIC_TYPES = ['Grass', 'Fire', 'Water', 'Lightning', 'Psychic', 'Fighting'] as const;
 const BASIC_TYPES = [...EX_ERA_BASIC_TYPES, 'Darkness', 'Metal'] as const;
 
-/** In the order the site lists them. */
+/** In the order the site lists them, retro formats last and newest first. */
 export const FORMAT_SCOPES: readonly FormatScope[] = [
   {
     id: 'city-leagues',
@@ -204,6 +204,12 @@ export const FORMAT_SCOPES: readonly FormatScope[] = [
     }
   }
 ];
+
+/**
+ * Formats of the past, which the format menu lists under Retro. Kept out of
+ * the scopes because a closed era is rebuilt when its scope changes.
+ */
+export const RETRO_FORMATS: ReadonlySet<string> = new Set(['svi-asc', 'efg', 'sum-lot', 'worlds-2010', 'rspk']);
 
 /** R2 root every format folder sits under. */
 export const FORMATS_ROOT = 'reports/Formats';

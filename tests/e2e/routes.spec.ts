@@ -2146,22 +2146,27 @@ test('Run an Event opens the extracted events site @mobile', async ({ page }) =>
   await expect(page).toHaveURL('https://events.ciphermaniac.com/');
 });
 
-test('picking a format from Other scopes the archetypes to that format', async ({ page }) => {
+test('picking a format from Retro scopes the archetypes to that format', async ({ page }) => {
   await gotoClean(page, '/archetypes');
   await page.locator('.t-selector-trigger').click();
-  const other = page.getByRole('group', { name: 'Other' });
+  const retro = page.getByRole('group', { name: 'Retro' });
   // Only City Leagues shows its window; RS-PK is its name alone.
-  await expect(other.getByRole('button', { name: /RS-PK/ })).toHaveText('RS-PK');
-  await other.getByRole('button', { name: /RS-PK/ }).click();
+  await expect(retro.getByRole('button', { name: /RS-PK/ })).toHaveText('RS-PK');
+  await retro.getByRole('button', { name: /RS-PK/ }).click();
   await expect(page).toHaveURL(/scope=rspk/);
   await expect(page.locator('.t-selector-label')).toHaveText('RS-PK');
   await expect(page.locator('body')).toContainText('Bombtar');
+
+  // The last row of a list longer than the screen is in view when the menu opens again.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.locator('.t-selector-trigger').click();
+  await expect(retro.getByRole('button', { name: /RS-PK/ })).toBeInViewport();
 });
 
 test('picking a format on Trends opens home in it, and Back returns', async ({ page }) => {
   const pick = async () => {
     await page.locator('.t-selector-trigger').click();
-    await page.getByRole('group', { name: 'Other' }).getByRole('button', { name: /RS-PK/ }).click();
+    await page.getByRole('group', { name: 'Retro' }).getByRole('button', { name: /RS-PK/ }).click();
   };
   await gotoClean(page, '/trends');
   await pick();

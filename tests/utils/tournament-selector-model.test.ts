@@ -79,24 +79,27 @@ test('search matches display labels and folds accents and case', () => {
 
 test('no match leaves every group empty', () => {
   const groups = selectorGroups({ keys: KEYS, formats: FORMATS, query: 'zzz', expanded: false, label });
-  assert.deepEqual(groups, { online: false, standard: [], hasMore: false, other: [] });
+  assert.deepEqual(groups, { online: false, standard: [], hasMore: false, formats: [] });
 });
 
-test('every published format sits in the Other group, in registry order', () => {
+test('retro formats sit under Retro, after the rest under Other', () => {
   const groups = selectorGroups({ keys: KEYS, formats: FORMATS, query: '', expanded: false, label });
   assert.deepEqual(
-    groups.other.map(entry => entry.id),
-    ['expanded', 'rspk', 'eternal']
+    groups.formats.map(({ heading, entries }) => [heading, entries.map(entry => entry.id)]),
+    [
+      ['Other', ['expanded', 'eternal']],
+      ['Retro', ['rspk']]
+    ]
   );
 });
 
-test('search finds a format by label or id, and no format when nothing published', () => {
+test('search finds a format by label or id and drops the empty heading, as does publishing none', () => {
   const byLabel = selectorGroups({ keys: KEYS, formats: FORMATS, query: 'rs-pk', expanded: false, label });
   assert.deepEqual(
-    byLabel.other.map(entry => entry.id),
-    ['rspk']
+    byLabel.formats.map(({ heading, entries }) => [heading, entries.map(entry => entry.id)]),
+    [['Retro', ['rspk']]]
   );
   assert.deepEqual(byLabel.standard, []);
   const none = selectorGroups({ keys: KEYS, formats: [], query: '', expanded: false, label });
-  assert.deepEqual(none.other, []);
+  assert.deepEqual(none.formats, []);
 });

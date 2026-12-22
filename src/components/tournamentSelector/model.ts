@@ -1,5 +1,5 @@
 import { ONLINE_META_LABEL, ONLINE_META_NAME } from '../../lib/constants';
-import type { FormatsIndexEntry } from '../../../shared/formats/registry';
+import { type FormatsIndexEntry, RETRO_FORMATS } from '../../../shared/formats/registry';
 import { foldSearch } from '../../utils/searchFold';
 
 /** Standard events shown before "More..." expands the list. */
@@ -13,8 +13,8 @@ export interface SelectorGroups {
   standard: string[];
   /** Whether a "More..." button would reveal further Standard events. */
   hasMore: boolean;
-  /** Published non-Standard formats, in registry order. */
-  other: FormatsIndexEntry[];
+  /** Published non-Standard formats under their headings, in registry order. */
+  formats: Array<{ heading: string; entries: FormatsIndexEntry[] }>;
 }
 
 export interface SelectorInput {
@@ -40,11 +40,15 @@ export function selectorGroups({ keys, formats, query, expanded, label }: Select
     // Labels are built only to search them; with no query every key matches.
     .filter(key => key !== ONLINE_META_NAME && (!q || matches(key, label(key))))
     .sort((a, b) => b.localeCompare(a));
+  const published = formats.filter(format => matches(format.label, format.id));
   const capped = !q && !expanded && standard.length > RECENT_STANDARD_COUNT;
   return {
     online: keys.includes(ONLINE_META_NAME) && matches(ONLINE_META_NAME, ONLINE_META_LABEL),
     standard: capped ? standard.slice(0, RECENT_STANDARD_COUNT) : standard,
     hasMore: capped,
-    other: formats.filter(format => matches(format.label, format.id))
+    formats: [
+      { heading: 'Other', entries: published.filter(format => !RETRO_FORMATS.has(format.id)) },
+      { heading: 'Retro', entries: published.filter(format => RETRO_FORMATS.has(format.id)) }
+    ].filter(group => group.entries.length > 0)
   };
 }
