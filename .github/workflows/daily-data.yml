@@ -74,6 +74,12 @@ jobs:
         run: npx tsx .github/scripts/require-verified-code.ts
       - name: Online reports, trends, prices and pack EV
         run: npx tsx .github/scripts/run-data-pipeline.ts daily
+      # Before publishing, so the archive and histories quote the reports they ship with.
+      - name: Build card archive
+        id: archive
+        continue-on-error: true
+        timeout-minutes: 5
+        run: npx tsx .github/scripts/run-archive.ts
       - name: Publish changed data
         uses: ./.github/actions/publish
       - name: Upload publication plan
@@ -83,3 +89,8 @@ jobs:
           name: release-plan
           path: release-plan.json
           if-no-files-found: ignore
+      - name: Fail on stale optional files
+        if: steps.archive.outcome == 'failure' || env.EXTRAS_STALE == 'true'
+        run: |
+          echo "::error::Optional files could not be built or published; the release has older ones or none. The errors above say which."
+          exit 1

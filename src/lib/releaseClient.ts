@@ -37,11 +37,12 @@ const resolver = createReleaseResolver(embeddedRelease);
 /** True when an immutable release drives resolution. */
 export const { isReleaseAware } = resolver;
 
-/** Folder prefixes whose whole subtree is one scope, relative paths kept. */
-const SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: ReleaseScope]> = [
+/** Folder prefixes whose whole subtree is one scope, relative paths kept; `within` is the folder it has there. */
+const SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: ReleaseScope, within?: string]> = [
   ['assets/', 'assets'],
   ['reports/Online - Last 14 Days/', 'online'],
   ['reports/Trends - Last 30 Days/', 'trends'],
+  ['reports/history/', 'trends', 'history/'],
   ['reports/Snapshots/', 'snapshots'],
   ['reports/Formats/', 'formats'],
   ['players/', 'players']
@@ -64,7 +65,8 @@ function classify(path: string): { scope: ReleaseScope; rel: string } | null {
   const p = path.replace(/^\/+/, '');
   const prefixed = SCOPE_PREFIXES.find(([prefix]) => p.startsWith(prefix));
   if (prefixed) {
-    return { scope: prefixed[1], rel: p.slice(prefixed[0].length) };
+    const [prefix, scope, within = ''] = prefixed;
+    return { scope, rel: within + p.slice(prefix.length) };
   }
   return SCOPE_FILES[p] ?? null;
 }

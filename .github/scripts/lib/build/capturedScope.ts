@@ -2,6 +2,11 @@ import { BANLIST_FILE } from '../../../../shared/formats/banlist';
 
 /** Where release capture reads the staged online report. */
 export const ONLINE_PREFIX = 'reports/Online - Last 14 Days/';
+/**
+ * The card archive and the histories, by path within the trends scope. One object, so a run that
+ * fails leaves the last good set whole, and a file no longer built is gone from the next release.
+ */
+export const ARCHIVE_FILES = 'reports/archive-files.json';
 const TRENDS_PREFIX = 'reports/Trends - Last 30 Days/';
 const FORMATS_PREFIX = 'reports/Formats/';
 const SNAPSHOT_DECK_SHARD = /^reports\/Snapshots\/[^/]+\/archetypes\/[^/]+\/decks\.json$/;

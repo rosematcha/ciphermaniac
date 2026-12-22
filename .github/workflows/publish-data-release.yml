@@ -41,3 +41,8 @@ jobs:
           name: release-plan
           path: release-plan.json
           if-no-files-found: ignore
+      - name: Fail on stale optional files
+        if: env.EXTRAS_STALE == 'true'
+        run: |
+          echo "::error::Optional files could not be built or published; the release has older ones or none. The errors above say which."
+          exit 1

@@ -26,9 +26,13 @@ import {
   resolveCanonicalSetNumber
 } from '../lib/data';
 import { fetchArchive, findArchivedCard } from '../lib/data/archive';
+import { fetchCardHistory } from '../lib/data/history';
 import { getSynonymDatabase } from '../utils/cardSynonyms';
 import { getCanonicalCardFromData, itemUid, type SynonymDatabase } from '../../shared/data/cardIdentity.js';
 import { useTournament } from '../lib/tournamentContext';
+import { History } from './history/History';
+import { createHistoryNavigation, type HistoryNavigation, navHeight } from './history/landing';
+import { historyHref, type HistoryView, historyView, type Place } from './history/model';
 import '../styles/pages/cards.css';
 import { latestValue, resolved } from '../lib/resource';
 import type { CardItem } from '../types';
@@ -284,6 +288,17 @@ export function CardPage() {
   const day2StatsData = () => resolved(day2Stats);
   const conversionStat = createMemo<Day2CardStat | undefined>(() => findConversionStat(day2StatsData(), card(), db()));
 
+  const [history] = createResource(globalCardUid, fetchCardHistory);
+  const historyRows = createMemo(() => historyView(resolved(history), effectiveTournament()));
+  // A row lands on the first section that isn't History: Copies per deck, or
+  // Played in for a card whose report has no copy counts.
+  const navigation = createHistoryNavigation({
+    report: effectiveTournament,
+    // Played in counts too: without its rows the page can be too short to reach the spot.
+    loading: () => master.loading || archiveMaster.loading || day2Stats.loading || history.loading || usagePending(),
+    spot: () => document.querySelector<HTMLElement>('.card-page-right > .card-section:not(.card-history) h3')
+  });
+
   const setNumber = () => `${params.set.toUpperCase()}/${params.number}`;
 
   // Reacts to route changes too — a run-once title would leave card A's name
@@ -340,6 +355,11 @@ export function CardPage() {
           tournament={effectiveTournament()}
           archivedFrom={archiveEvent()}
           rankTotal={rankTotal()}
+          history={historyRows()}
+          historyLoading={history.loading}
+          historyHref={place => historyHref(`/cards/${params.set}/${params.number}`, place.key)}
+          navigation={navigation}
+          waiting={navigation.chosen() !== null && master.loading}
         />
       </Show>
     </>
@@ -368,6 +388,12 @@ function CardPageBody(props: {
   /** Key of the report the archive opened the card from, when it is not in the selected report. */
   archivedFrom: string | null;
   rankTotal: number | null;
+  history: HistoryView | null;
+  historyLoading: boolean;
+  historyHref: (place: Place) => string;
+  navigation: HistoryNavigation;
+  /** A History row was chosen, and the figures on screen are still the last report's. */
+  waiting: boolean;
 }) {
   // Caveats that make the conversion rate less trustworthy. A card played by
   // nearly the whole field just tracks the field's overall Day 2 rate, and a
@@ -403,9 +429,18 @@ function CardPageBody(props: {
     if (!rail) {
       return;
     }
-    const navHeight = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topnav-h')) || 0;
     onCleanup(pinReachable(rail, () => navHeight() + 16));
   });
+  const history = () => (
+    <Show when={props.history}>
+      {view => (
+        <div class='card-section card-history'>
+          <h3>History</h3>
+          <History view={view()} href={props.historyHref} onGo={props.navigation.go} left={props.navigation.left()} />
+        </div>
+      )}
+    </Show>
+  );
   return (
     <FanTranslationCredited when={isJapanOnlySet(props.card.set)}>
       <div class='card-page-hero'>
@@ -508,8 +543,13 @@ function CardPageBody(props: {
         </div>
 
         <div class='card-page-right'>
+          <Show when={props.archivedFrom}>
+            <Show when={!props.historyLoading} fallback={<Skeleton height='180px' />}>
+              {history()}
+            </Show>
+          </Show>
           <Show when={props.card.dist && props.card.dist.length > 0}>
-            <div class='card-section'>
+            <div class='card-section' classList={{ 'is-waiting': props.waiting }} aria-busy={props.waiting}>
               <h3>Copies per deck</h3>
               <CopyStrip
                 rows={copyCounts()}
@@ -547,6 +587,7 @@ function CardPageBody(props: {
                 tournament={props.tournament}
               />
             </Show>
+            <Show when={!props.archivedFrom}>{history()}</Show>
           </Show>
         </div>
       </div>

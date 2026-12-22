@@ -91,6 +91,13 @@ export const TournamentProvider: ParentComponent = props => {
     return allowedFreshKey ?? resolveInitialScope(slug, untrack(tournament), keys).key;
   }
 
+  // A URL without a scope: the page's own link to the online meta, or Back to one left through a
+  // History row (see pages/history/landing). Any other page keeps the scope in use.
+  function isOnlineEntry(): boolean {
+    const { state }: { state: Partial<{ historyRow: unknown }> | null } = location;
+    return location.pathname === previousPath || Boolean(state?.historyRow);
+  }
+
   function adopt(key: string): void {
     setTournamentSig(key);
     adoptScope(key);
@@ -131,7 +138,7 @@ export const TournamentProvider: ParentComponent = props => {
       const resolved = resolveInitialScope(slug, untrack(tournament), keys);
       adopt(resolved.key);
       replaceUrl(resolved.key);
-    } else if (location.pathname === previousPath) {
+    } else if (isOnlineEntry()) {
       adopt(ONLINE_META_NAME);
     } else {
       replaceUrl(untrack(tournament));

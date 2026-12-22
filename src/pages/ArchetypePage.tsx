@@ -23,11 +23,12 @@ import {
   type TrendTimelinePoint
 } from '../lib/data';
 import { fetchArchive, findArchivedArchetype } from '../lib/data/archive';
+import { fetchDeckHistory } from '../lib/data/history';
 import { useTournament } from '../lib/tournamentContext';
 import { ONLINE_META_NAME } from '../lib/constants';
 import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../types';
 import { cardUid } from '../../shared/data/cardIdentity';
-import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
+import { tabId, TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { EmptyState } from '../components/EmptyState';
 import { FanTranslationCredited } from '../components/FanTranslationCredit';
 import { hasJapanOnlyCard } from '../../shared/data/japanOnlyCards';
@@ -46,16 +47,21 @@ import { shareTrend } from './archetypePage/shareTrend';
 import { createListsState, ListsControls } from './archetypePage/listsControls';
 import { buildPool, cardLists, type FilterSpec, isFiltered, poolItems, subset } from './archetypePage/filterModel';
 import { FilterStrip } from './archetypePage/FilterStrip';
+import { History } from './history/History';
+import { createHistoryNavigation } from './history/landing';
+import { historyHref, type HistoryView, historyView, type Place } from './history/model';
 import '../styles/pages/archetype.css';
 import '../styles/pages/archetype-tiers.css';
 
-type ArchTab = 'cards' | 'lists' | 'matchups';
+type ArchTab = 'cards' | 'lists' | 'matchups' | 'history';
 
 const TAB_OPTIONS: { value: ArchTab; label: string }[] = [
   { value: 'cards', label: 'All cards' },
   { value: 'lists', label: 'Lists' },
   { value: 'matchups', label: 'Matchups' }
 ];
+/** Offered only to a deck with something in it. */
+const HISTORY_TAB: (typeof TAB_OPTIONS)[number] = { value: 'history', label: 'History' };
 
 /** Cards under this inclusion % wait behind each section's end cell. */
 const CUT_PCT = 10;
@@ -113,7 +119,7 @@ export function ArchetypePage() {
   };
   const [archive] = createResource(() => (report.error && absentFromScope() ? 'fallback' : undefined), fetchArchive);
   // Land a matrix deep-link straight on the Matchups tab.
-  const TAB_VALUES: readonly ArchTab[] = ['cards', 'lists', 'matchups'];
+  const TAB_VALUES: readonly ArchTab[] = ['cards', 'lists', 'matchups', 'history'];
   // 'core' and 'tech' were separate tabs before the card tiers were merged into
   // one page, and 'advanced' was the Filters tab before its filters joined All
   // cards and Lists; old links land on the card list rather than nothing.
@@ -147,6 +153,26 @@ export function ArchetypePage() {
   const indexEntry = createMemo(() => effectiveIndex()?.find(a => a.name === slug()));
   const label = createMemo(() => indexEntry()?.label || slug());
 
+  const [history] = createResource(() => slug().toLowerCase(), fetchDeckHistory);
+  const historyRows = createMemo(() => historyView(resolved(history), effectiveTournament()));
+  const navigation = createHistoryNavigation({
+    report: effectiveTournament,
+    loading: () => report.loading || archiveReport.loading || history.loading,
+    spot: () => document.getElementById(tabId('archetype', 'cards'))
+  });
+  // A row opens the deck's cards in that report, as Forward does again, and Back the row it left.
+  const openPlace = (key: string, href: string) => {
+    navigation.go(key, href);
+    setTab('cards');
+  };
+  createEffect(() => {
+    if (navigation.left()) {
+      setTab('history');
+    } else if (navigation.landed()) {
+      setTab('cards');
+    }
+  });
+
   const showEmpty = createMemo(() => {
     // The fallback waits on the scope's index to know the slug is absent.
     if (effectiveReport() || report.loading || index.loading) {
@@ -164,7 +190,9 @@ export function ArchetypePage() {
 
   return (
     <>
+      {/* Keyed, so a body going away with its report never reads the next one's absence. */}
       <Show
+        keyed
         when={effectiveReport()}
         fallback={
           <Show when={showEmpty()} fallback={<ArchetypeSkeleton />}>
@@ -180,18 +208,26 @@ export function ArchetypePage() {
           </Show>
         }
       >
-        <ArchetypeBody
-          slug={slug()}
-          label={label()}
-          tournament={effectiveTournament()}
-          report={effectiveReport()!}
-          indexEntry={indexEntry()}
-          indexEntries={effectiveIndex()}
-          indexPending={archived() ? archiveIndex.loading : index.loading}
-          archivedFrom={archiveEvent()}
-          tab={tab()}
-          onTabChange={setTab}
-        />
+        {current => (
+          <ArchetypeBody
+            slug={slug()}
+            label={label()}
+            tournament={effectiveTournament()}
+            report={current}
+            indexEntry={indexEntry()}
+            indexEntries={effectiveIndex()}
+            indexPending={archived() ? archiveIndex.loading : index.loading}
+            archivedFrom={archiveEvent()}
+            tab={tab() === 'history' && !historyRows() ? 'cards' : tab()}
+            onTabChange={setTab}
+            history={historyRows()}
+            historyHref={place =>
+              historyHref(`/archetypes/${encodeURIComponent(place.slug ?? params.slug.toLowerCase())}`, place.key)
+            }
+            onGo={openPlace}
+            left={navigation.left()}
+          />
+        )}
       </Show>
     </>
   );
@@ -210,6 +246,11 @@ interface ArchetypeBodyProps {
   archivedFrom: string | null;
   tab: ArchTab;
   onTabChange: (t: ArchTab) => void;
+  history: HistoryView | null;
+  historyHref: (place: Place) => string;
+  onGo: (key: string, href: string) => void;
+  /** The History row Back has returned to. */
+  left: string | null;
 }
 
 function ArchetypeBody(props: ArchetypeBodyProps) {
@@ -366,8 +407,13 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
       </section>
 
       <section>
-        <div class='arche-toolbar'>
-          <Tabs id='archetype' options={TAB_OPTIONS} selected={props.tab} onSelect={props.onTabChange} />
+        <div class='arche-toolbar' classList={{ 'is-history': props.tab === 'history' }}>
+          <Tabs
+            id='archetype'
+            options={props.history ? [...TAB_OPTIONS, HISTORY_TAB] : TAB_OPTIONS}
+            selected={props.tab}
+            onSelect={props.onTabChange}
+          />
           <div
             class='arche-toolbar-controls has-filters'
             classList={{ 'is-inert': !filterable() }}
@@ -376,11 +422,13 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
             <ListsControls state={listsState} bothVenues={props.tab !== 'matchups' && bothVenues()} />
           </div>
         </div>
-        <FilterStrip
-          pool={pool()}
-          state={props.tab === 'matchups' ? { ...listsState, spec: matchupSpec } : listsState}
-          label={props.label}
-        />
+        <Show when={props.tab !== 'history'}>
+          <FilterStrip
+            pool={pool()}
+            state={props.tab === 'matchups' ? { ...listsState, spec: matchupSpec } : listsState}
+            label={props.label}
+          />
+        </Show>
 
         <TabPanel tabs='archetype' selected={props.tab}>
           <Show when={props.tab === 'cards'}>
@@ -441,6 +489,14 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
               lists={matchupLists()}
               waiting={matchupFiltered() && !pool()}
             />
+          </Show>
+
+          <Show when={props.tab === 'history' && props.history}>
+            {view => (
+              <div class='hx-panel'>
+                <History view={view()} href={props.historyHref} onGo={props.onGo} left={props.left} />
+              </div>
+            )}
           </Show>
         </TabPanel>
       </section>

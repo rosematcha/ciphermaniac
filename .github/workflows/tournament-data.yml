@@ -22,6 +22,8 @@ on:
       - 'shared/data/reports/standardLists.ts'
       - '.github/scripts/run-archive.ts'
       - 'shared/data/archive.ts'
+      - '.github/scripts/lib/history.ts'
+      - 'shared/data/history.ts'
   workflow_dispatch:
     inputs:
       event:
@@ -161,6 +163,7 @@ jobs:
         run: npx tsx .github/scripts/run-standard-lists.ts
       - name: Build card archive
         id: archive
+        timeout-minutes: 5
         if: env.DRY_RUN != 'true'
         continue-on-error: true
         run: npx tsx .github/scripts/run-archive.ts
@@ -179,8 +182,8 @@ jobs:
         run: |
           echo "::error::Build standard lists failed; reports/standard-lists.json is stale."
           exit 1
-      - name: Fail on a stale card archive
-        if: steps.archive.outcome == 'failure'
+      - name: Fail on stale optional files
+        if: steps.archive.outcome == 'failure' || env.EXTRAS_STALE == 'true'
         run: |
-          echo "::error::Build card archive failed; reports/archive.json is stale."
+          echo "::error::Optional files could not be built or published; the release has older ones or none. The errors above say which."
           exit 1

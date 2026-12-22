@@ -22,17 +22,19 @@ import { CopyObjectCommand, HeadObjectCommand, type S3Client } from '@aws-sdk/cl
 import { composeRelease, type ReleaseRoots, type ReleaseScope } from '../../shared/data/build/release.ts';
 import { canonicalStringify } from '../../shared/data/canonicalJson.ts';
 import { sha256HexString } from '../../shared/data/hash.ts';
+import { isRecord } from '../../shared/data/validate.ts';
 import { buildTournamentCatalog } from './event-cli.ts';
 import { majorTournaments } from '../../shared/data/tournamentKeys.ts';
-import { createR2Client, getJsonResult, putJson, runR2Batch, withR2Retry } from './lib/r2.mjs';
+import { createR2Client, getJsonResult, putJson, readJson, runR2Batch, withR2Retry } from './lib/r2.mjs';
 import { listR2Objects } from './lib/r2Inventory.mjs';
 import { decimalBoundaries, listR2ObjectsInRanges } from './lib/build/rangedListing';
-import { loadEventSources } from './lib/build/productionRelease.ts';
+import { loadEventSources, productionScopeRoot } from './lib/build/productionRelease.ts';
 import { routeTableSource } from './lib/synonymObjects';
 import { capturePlayers, currentPlayerObjects, type PlayerInventory } from './lib/build/playerCapture';
 import type { PlayerAggregateManifest } from '../../shared/playerTypes';
 import { assertProducerComplete, inputFingerprint, type ProducerState } from './lib/build/provenance';
 import {
+  ARCHIVE_FILES,
   isFormatsReportObject,
   isOnlineReportObject,
   ONLINE_PREFIX,
@@ -48,6 +50,8 @@ interface ScopeObject {
   relativeKey: string;
   etag: string;
   size: number;
+  /** The content, for a file staged inside another object; the rest are copied. */
+  body?: string;
 }
 
 async function listJsonObjects(options: {
@@ -94,6 +98,34 @@ async function describeObject(
   }
 }
 
+/** How long a release may spend on optional files. It can ship without them. */
+const EXTRAS_WAIT_MS = 60_000;
+
+/** The client, with every request cut off at one shared deadline. */
+function withDeadline(client: S3Client): S3Client {
+  const abortSignal = AbortSignal.timeout(EXTRAS_WAIT_MS);
+  return { send: (command: HeadObjectCommand) => client.send(command, { abortSignal }) } as unknown as S3Client;
+}
+
+/** The files staged in {@link ARCHIVE_FILES}; none before it is first built. */
+async function stagedArchive(client: S3Client, bucket: string): Promise<ScopeObject[]> {
+  const files = (await readJson<unknown>(client, bucket, ARCHIVE_FILES)) ?? {};
+  if (!isRecord(files)) {
+    throw new Error(`${ARCHIVE_FILES} is not a set of files`);
+  }
+  return Object.entries(files).map(([relativeKey, value]) => {
+    const body = JSON.stringify(value);
+    return { sourceKey: ARCHIVE_FILES, relativeKey, etag: sha256HexString(body), size: body.length, body };
+  });
+}
+
+/** The archive and histories in the release being served. */
+function servedArchive(client: S3Client, bucket: string, root: string): Promise<ScopeObject[]> {
+  const prefix = `${root}/`;
+  const include = (key: string) => /^(?:archive|history\/[^/]+)\.json$/.test(key.slice(prefix.length));
+  return listJsonObjects({ client, bucket, prefix, relativeTo: prefix, include });
+}
+
 /** Bounded concurrency that stops admitting work at the first failure and drains what is in flight. */
 function runConcurrent<T>(items: readonly T[], worker: (item: T) => Promise<void>, limit = 24): Promise<void> {
   return runR2Batch(items, worker, limit);
@@ -130,19 +162,23 @@ export async function captureScope(options: {
     objects,
     async object => {
       const target = `${root}/${object.relativeKey}`;
-      await withR2Retry(() =>
-        client.send(
-          new CopyObjectCommand({
-            Bucket: bucket,
-            Key: target,
-            CopySource: encodedCopySource(bucket, object.sourceKey),
-            CopySourceIfMatch: object.etag,
-            MetadataDirective: 'REPLACE',
-            ContentType: 'application/json',
-            CacheControl: CACHE
-          })
-        )
-      );
+      if (object.body !== undefined) {
+        await putJson(client, bucket, target, object.body, { cacheControl: CACHE });
+      } else {
+        await withR2Retry(() =>
+          client.send(
+            new CopyObjectCommand({
+              Bucket: bucket,
+              Key: target,
+              CopySource: encodedCopySource(bucket, object.sourceKey),
+              CopySourceIfMatch: object.etag,
+              MetadataDirective: 'REPLACE',
+              ContentType: 'application/json',
+              CacheControl: CACHE
+            })
+          )
+        );
+      }
       written.push(target);
     },
     COPY_CONCURRENCY
@@ -150,6 +186,28 @@ export async function captureScope(options: {
   await putJson(client, bucket, markerKey, { generation, objectCount: objects.length }, { cacheControl: CACHE });
   written.push(markerKey);
   return `/${root}`;
+}
+
+/**
+ * Capture the trends with the staged card archive and histories. If those can't be read or written,
+ * the release keeps the ones it serves, or goes without: an extra must not hold back the day's data.
+ * The run still ends red.
+ * @param options - As {@link captureScope}'s, and the trends root being served
+ */
+async function captureTrends(options: Parameters<typeof captureScope>[0] & { served: string }): Promise<string> {
+  for (const readArchive of [stagedArchive, servedArchive]) {
+    try {
+      const client = withDeadline(options.client);
+      const archive = await readArchive(client, options.bucket, options.served);
+      return await captureScope({ ...options, client, objects: [...options.objects, ...archive] });
+    } catch (error) {
+      console.error(`::error::Could not publish every optional file with ${options.scope}.`, error);
+      if (process.env.GITHUB_ENV) {
+        await appendFile(process.env.GITHUB_ENV, 'EXTRAS_STALE=true\n');
+      }
+    }
+  }
+  return captureScope(options);
 }
 
 /**
@@ -333,7 +391,7 @@ async function discoverCapturedScopes(
       )
     ),
     Promise.all(
-      ['majors-trends.json', 'standard-lists.json', 'archive.json'].map(relativeKey =>
+      ['majors-trends.json', 'standard-lists.json'].map(relativeKey =>
         describeObject(client, bucket, `reports/${relativeKey}`, relativeKey)
       )
     ),
@@ -529,7 +587,7 @@ async function emitPlan(input: {
   );
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const write = argv.includes('--write');
   if (argv.includes('--gc')) {
@@ -586,6 +644,7 @@ async function main(): Promise<void> {
   const captures = await discoverCapturedScopes(client, bucket);
   await Promise.all([selectCurrentPlayerScope(captures, load), dropStaleRouteTable(captures, load)]);
   assertRequiredArtifacts(captures);
+  const shared = { client, bucket, write, written, gen, served: productionScopeRoot(release, 'trends') };
   for (const capture of captures) {
     const before = written.length;
     const started = Date.now();
@@ -602,7 +661,7 @@ async function main(): Promise<void> {
             publish,
             written
           })
-        : await captureScope({ client, bucket, ...capture, write, written, gen });
+        : await (capture.scope === 'trends' ? captureTrends : captureScope)({ ...shared, ...capture });
     console.log(
       JSON.stringify({
         scope: capture.scope,
