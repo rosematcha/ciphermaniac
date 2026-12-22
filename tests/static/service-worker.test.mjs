@@ -17,6 +17,12 @@ function deferred() {
   return { promise, resolve };
 }
 
+/** A page for a page address, JSON for anything else. */
+const answer = ({ mode }) => {
+  const type = mode === 'navigate' ? 'text/html' : 'application/json';
+  return Promise.resolve(new Response('{}', { headers: { 'content-type': type } }));
+};
+
 function harness({ cached, fetcher, put, keys, remove, open } = {}) {
   const listeners = new Map();
   const writes = [];
@@ -33,7 +39,7 @@ function harness({ cached, fetcher, put, keys, remove, open } = {}) {
   runInNewContext(source, {
     self: { location: { origin }, addEventListener: (name, listener) => listeners.set(name, listener) },
     caches: { open: open ?? (() => Promise.resolve(cache)) },
-    fetch: fetcher ?? (() => Promise.resolve(new Response('{}', { headers: { 'content-type': 'application/json' } }))),
+    fetch: fetcher ?? answer,
     Response,
     Headers,
     URL,
@@ -182,6 +188,15 @@ test('the stored shell carries no page tags, and the visitor gets the page as se
   assert.equal(await response.text(), '<head><title>Ciphermaniac</title></head><main></main>');
   assert.equal(response.headers.get('content-encoding'), null);
   assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
+});
+
+test('opening a file that is not a page leaves the offline page alone', async () => {
+  const sitemap = new Response('<urlset/>', { headers: { 'content-type': 'application/xml; charset=UTF-8' } });
+  const worker = harness({ fetcher: () => Promise.resolve(sitemap) });
+  const event = worker.dispatch({ ...navigation, url: `${origin}/sitemap.xml` });
+  assert.equal(await event.response, sitemap);
+  await Promise.all(event.lifetimes);
+  assert.deepEqual(worker.writes, []);
 });
 
 test('HTML responses cannot poison report or asset caches', async () => {

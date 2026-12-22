@@ -246,7 +246,7 @@ async function navigationNetworkFirst(request, keepAlive) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
-    if (response.ok) {
+    if (response.ok && response.headers.get('content-type')?.includes('text/html')) {
       // Keep one shell copy purely as the offline fallback.
       const copy = response.clone();
       keepAlive(neutralShell(copy).then(shell => writeCache(cache, '/', shell)));
