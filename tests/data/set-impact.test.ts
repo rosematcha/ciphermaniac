@@ -96,9 +96,9 @@ test('the regulation mark decides legality, not the set', () => {
 
 test('promos lose to a set printing, but win when they are the only one', () => {
   assert.equal(credit('Budew::PRE::004', '2025-05-02')?.set, 'PRE');
-  // Psyduck was a promo before ASC was legal.
-  assert.equal(credit('Psyduck::ASC::039', '2026-01-24')?.set, 'MEP');
-  assert.equal(credit('Psyduck::ASC::039', '2026-02-27')?.set, 'ASC');
+  // Psyduck was a promo before ASC was legal, five weeks after its release.
+  assert.equal(credit('Psyduck::ASC::039', '2026-03-05')?.set, 'MEP');
+  assert.equal(credit('Psyduck::ASC::039', '2026-03-06')?.set, 'ASC');
 });
 
 test('a printing from a set that was never legal credits nobody', () => {
