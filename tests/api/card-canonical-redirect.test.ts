@@ -76,6 +76,11 @@ test('a variant printing 301s to its main page, whatever its spelling, and that 
   assert.equal((await visit(REPORTS, '/cards/ZZZ/999')).status, 200);
 });
 
+test('a redirect keeps the query, so a shared link opens in its format', async () => {
+  const { location } = await visit(published(TABLE).REPORTS, '/cards/TWM/130?scope=efg');
+  assert.equal(location, 'https://ciphermaniac.com/cards/PRE/073?scope=efg');
+});
+
 test('a table whose target redirects again is not followed', async () => {
   for (const routes of [
     { 'TWM::130': 'PRE/073', 'PRE::73': 'TWM/130' },

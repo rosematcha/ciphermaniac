@@ -1059,6 +1059,18 @@ test('old majors and locator paths redirect, keeping their query', async ({ page
   await expect(page).toHaveURL(/\/tools\/event-locator\?r=25$/);
 });
 
+test('another spelling or printing of an address moves to the main one, keeping its query', async ({ page }) => {
+  for (const [from, to] of [
+    ['/archetypes/dragapult?x=1', '/archetypes/Dragapult?x=1'],
+    ['/cards/PRE/079?x=1', '/cards/TEF/128?x=1'],
+    ['/standings?x=1', '/players?x=1'],
+    ['/toys?x=1', '/tools?x=1']
+  ]) {
+    await gotoClean(page, from);
+    await expect(page).toHaveURL(to);
+  }
+});
+
 test('the locator lights the Tools tab, and Events waits for its launch', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', 'the nav links are hidden below 900px');
   await gotoClean(page, '/tools/event-locator');

@@ -125,7 +125,7 @@ function redirectKeepingQuery(to: string) {
 // Legacy /standings/:id links redirect to the equivalent /players/:id profile.
 function StandingsPlayerRedirect() {
   const params = useParams();
-  return <Navigate href={`/players/${params.id}`} />;
+  return <Navigate href={({ location }) => `/players/${params.id}${location.search}`} />;
 }
 
 const rootEl = document.getElementById('root');
@@ -161,7 +161,7 @@ render(
       <Route path='/players' component={PlayersPage} preload={warmRoute} />
       <Route path='/players/compare' component={PlayerComparePage} />
       <Route path='/players/:id' component={PlayerProfilePage} preload={warmRoute} />
-      <Route path='/standings' component={() => <Navigate href='/players' />} />
+      <Route path='/standings' component={redirectKeepingQuery('/players')} />
       <Route path='/standings/:id' component={StandingsPlayerRedirect} />
       <Route path='/live/:slug' component={LivePage} />
       <Route path='/live/:slug/player/:seat' component={LiveSeatPage} />
@@ -185,9 +185,9 @@ render(
       <Route path='/welcome' component={WelcomePage} />
       {/* The section shipped as /toys before it was made public — keep the old
           paths working for anyone who bookmarked or shared one. */}
-      <Route path='/toys' component={() => <Navigate href='/tools' />} />
-      <Route path='/toys/social-graphics' component={() => <Navigate href='/tools/social-graphics' />} />
-      <Route path='/toys/in-loving-memory' component={() => <Navigate href='/tools/in-loving-memory' />} />
+      <Route path='/toys' component={redirectKeepingQuery('/tools')} />
+      <Route path='/toys/social-graphics' component={redirectKeepingQuery('/tools/social-graphics')} />
+      <Route path='/toys/in-loving-memory' component={redirectKeepingQuery('/tools/in-loving-memory')} />
       {/* Keep links to the extracted event site working. */}
       <Route
         path={[

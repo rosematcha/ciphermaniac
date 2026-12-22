@@ -127,7 +127,7 @@ export function CardPage() {
           return;
         }
         if (canonical) {
-          navigate(`/cards/${canonical.set}/${canonical.number}`, { replace: true });
+          navigate(`/cards/${canonical.set}/${canonical.number}${location.search}`, { replace: true });
         }
       })
       .catch(() => null)

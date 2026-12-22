@@ -76,7 +76,9 @@ export function createCardPage(release: ReleaseManifest | null) {
     if (!main) {
       return findCard(bucket, set, number);
     }
-    return Response.redirect(new URL(`/cards/${main}`, request.url).toString(), 301);
+    const to = new URL(request.url);
+    to.pathname = `/cards/${main}`;
+    return Response.redirect(to.toString(), 301);
   }
 
   return (context: PageContext<'set' | 'number'>): Promise<Response> => {
