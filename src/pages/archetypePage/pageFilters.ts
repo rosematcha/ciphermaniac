@@ -21,8 +21,13 @@ interface PageFiltersProps {
   tab: PageTab;
 }
 
-/** What the page has when the lists' own code doesn't load. */
-const NO_LISTS: ArchetypeLists = { lists: [], majors: [], missing: [], listed: null };
+/** What the page has when the lists' own code doesn't load: the online scope is then missing both venues. */
+const noLists = (tournament: string): ArchetypeLists => ({
+  lists: [],
+  majors: [],
+  missing: tournament === ONLINE_META_NAME ? ['online', 'live'] : [],
+  listed: null
+});
 
 const loader = () => import('./loadLists');
 
@@ -44,7 +49,7 @@ export function createPageFilters(props: PageFiltersProps) {
     ({ t, names }) =>
       loader()
         .then(m => m.fetchArchetypeLists(t, names))
-        .catch(() => NO_LISTS)
+        .catch(() => noLists(t))
   );
   const data = () => latestValue(loaded);
   const lists = () => data()?.lists;

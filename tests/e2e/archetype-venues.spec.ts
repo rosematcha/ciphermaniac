@@ -204,6 +204,26 @@ for (const status of [500, 404]) {
   });
 }
 
+test('without the code that reads lists, Matchups never shows online alone as both', async ({ page }) => {
+  await routeMajors(page);
+  let gone = 0;
+  await page.route('**/assets/*.js', async route => {
+    const response = await route.fetch();
+    const code = await response.text();
+    const readsLists =
+      !route.request().url().includes('/index-') && /matchups\.json/.test(code) && /lists\.json/.test(code);
+    gone += readsLists ? 1 : 0;
+    await (readsLists ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ response }));
+  });
+  await page.goto('/archetypes/Dragapult?tab=matchups');
+  await expect(page.getByText("The in-person results didn't load.")).toBeVisible();
+  expect(gone).toBeGreaterThan(0);
+  await expect(page.locator('.mx-table')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show online' }).click();
+  await expect(page.locator('.mx-table')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Venue' }).locator('option:checked')).toHaveText('Online only');
+});
+
 test('History has no venue menu, and nothing to say about a venue that failed to load', async ({ page }) => {
   await routeMajors(page, () => /Milwaukee.*\/lists\.json$/);
   const entries = { dragapult: { majors: [[0, 60]], rows: [] } };
