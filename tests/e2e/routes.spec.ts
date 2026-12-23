@@ -915,8 +915,11 @@ test('an opened event switches between its decklist and its rounds', async ({ pa
 
   await row.locator('.history-name').click();
   const detail = page.locator('.row-expansion .event-detail');
-  await expect(detail.getByRole('radio', { name: 'Decklist' })).toHaveAttribute('aria-checked', 'true');
+  await expect(detail.getByRole('radio', { name: 'List' })).toHaveAttribute('aria-checked', 'true');
   await expect(detail.locator('.deck-inline-list li').first()).toBeVisible();
+
+  await detail.getByRole('radio', { name: 'Cards' }).click();
+  await expect(detail.locator('.deck-cards a').first()).toBeVisible();
 
   await detail.getByRole('radio', { name: 'Rounds' }).click();
   await expect(detail.locator('.round').first()).toContainText('R1');
@@ -924,6 +927,30 @@ test('an opened event switches between its decklist and its rounds', async ({ pa
 
   await row.locator('.history-name').click();
   await expect(page.locator('.row-expansion')).toHaveCount(0);
+});
+
+test('an opening hand that fails to load leaves the list open, and one that loads is kept', async ({ page }) => {
+  let online = false;
+  await page.route('**/data/evolves-from.json', route =>
+    online ? route.fulfill({ json: { 'TWM::129': 'dreepy' } }) : route.abort()
+  );
+  await gotoClean(page, '/players/1272');
+  await page.locator('.history-table tbody > tr').first().locator('.history-name').click();
+  const detail = page.locator('.row-expansion .event-detail');
+  const show = (name: string) => detail.getByRole('radio', { name }).click();
+
+  await show('Odds');
+  await expect(detail.getByText("The hand didn't load.")).toBeVisible();
+  await show('List');
+  await expect(detail.locator('.deck-inline-list li').first()).toBeVisible();
+
+  online = true;
+  await show('Odds');
+  await expect(detail.getByRole('table', { name: 'Odds' })).toBeVisible();
+  const dealt = await detail.locator('.deck-hand-dealt').innerHTML();
+  await show('Cards');
+  await show('Odds');
+  expect(await detail.locator('.deck-hand-dealt').innerHTML()).toBe(dealt);
 });
 
 test('an event without a decklist opens on its rounds', async ({ page }) => {

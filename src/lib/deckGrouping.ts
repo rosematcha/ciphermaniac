@@ -17,7 +17,8 @@ export function groupDeckByCategory<T extends CategorizedCard>(cards: T[] | unde
   }
   const buckets = new Map<string, T[]>();
   for (const c of cards) {
-    const key = (c.category ?? '').split('/')[0] || 'other';
+    const category = (c.category ?? '').split('/')[0]!;
+    const key = ORDER.includes(category) ? category : 'other';
     if (!buckets.has(key)) {
       buckets.set(key, []);
     }

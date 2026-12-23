@@ -1,23 +1,20 @@
 import { A } from '@solidjs/router';
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
-import { DeckBody } from '../../components/DeckBody';
+import { DECK_VIEWS, DeckBody, type DeckView } from '../../components/DeckBody';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { getArchetypeIconMap, resolveArchetypeIcons } from '../../lib/data';
 import type { PlayerDeckCard, PlayerRound, PlayerTournamentEntry } from '../../types';
 import { groupRoundsByPhase, OUTCOME_LETTER, outcomeTone, type RoundGroup } from './model';
 
-type Pane = 'decklist' | 'rounds';
+type Pane = DeckView | 'rounds';
 
 const CHRIS_FRANCO_ID = '2037';
 const ORLANDO_TOURNAMENT_ID = '2026-04-03, Regional Championship Orlando';
 const SHOUT_OUT_URL = 'https://www.youtube.com/watch?v=SpkkypxnGTs&t=13369s';
 
-const PANE_OPTIONS: { value: Pane; label: string }[] = [
-  { value: 'decklist', label: 'Decklist' },
-  { value: 'rounds', label: 'Rounds' }
-];
+const PANE_OPTIONS: { value: Pane; label: string }[] = [...DECK_VIEWS, { value: 'rounds', label: 'Rounds' }];
 
 /**
  * Where the opened row's data comes from. Decklists and rounds live in two
@@ -38,12 +35,14 @@ interface EventDetailProps {
 }
 
 /**
- * The body of an opened event: a Decklist / Rounds switch and one pane. The
+ * The body of an opened event: a switch of the deck's views and the rounds, and one pane. The
  * decklist opens first when the event published one; otherwise the rounds do.
  */
 export function EventDetail(props: EventDetailProps) {
   // eslint-disable-next-line solid/reactivity -- opening pane only; the row owns the switch after that
-  const [pane, setPane] = createSignal<Pane>(props.entry.deckId ? 'decklist' : 'rounds');
+  const [pane, setPane] = createSignal<Pane>(props.entry.deckId ? 'list' : 'rounds');
+  /** The deck's view, or nothing while the rounds are up. */
+  const deckView = () => DECK_VIEWS.find(({ value }) => value === pane())?.value;
   const cards = () => props.source.cards(props.entry.tournamentId);
   const rounds = createMemo(() => props.source.rounds(props.entry.tournamentId));
   const groups = createMemo(() => groupRoundsByPhase(rounds() ?? []));
@@ -56,12 +55,12 @@ export function EventDetail(props: EventDetailProps) {
           Anyone you'd like to shout out?
         </a>
       </Show>
-      <Show when={pane() === 'decklist'}>
+      <Show when={deckView()}>
         <Show
           when={cards()?.length}
           fallback={<DetailEmpty loading={props.source.loading()} text='No decklist published for this event.' />}
         >
-          <DeckBody cards={cards()!} />
+          <DeckBody cards={cards()!} view={deckView()} />
         </Show>
       </Show>
       <Show when={pane() === 'rounds'}>

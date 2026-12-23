@@ -294,7 +294,7 @@ function OddArt(props: { slots: OddSlot[] }) {
               title={`${slot.card.count}× ${slot.card.name} · in ${Math.round(slot.share)}% of lists`}
             >
               <CardImage set={slot.card.set} number={slot.card.number} size='xs' alt={slot.card.name} />
-              <b class='lists-odd-count'>{slot.card.count}×</b>
+              <b class='copies lists-odd-count'>{slot.card.count}×</b>
             </span>
           )}
         </For>

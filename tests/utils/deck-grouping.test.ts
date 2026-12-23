@@ -46,3 +46,15 @@ test('groupDeckByCategory returns no groups for absent or empty decks', () => {
   assert.deepEqual(groupDeckByCategory(undefined), []);
   assert.deepEqual(groupDeckByCategory([]), []);
 });
+
+test('groupDeckByCategory keeps cards of a category it does not know, as other', () => {
+  const groups = groupDeckByCategory([card('pokemon', 2), card('stadium', 3), card('', 1)]);
+
+  assert.deepEqual(
+    groups.map(group => [group.label, group.total]),
+    [
+      ['pokemon', 2],
+      ['other', 4]
+    ]
+  );
+});

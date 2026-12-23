@@ -1,0 +1,173 @@
+/* A decklist's views: as cards, and as an opening hand with its odds. */
+.deck-view {
+  margin-bottom: 12px;
+}
+/* Its labels are raised above its pill, not above a table's sticky heads. */
+.deck-view,
+.event-detail > .segmented {
+  isolation: isolate;
+}
+.deck-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 63 / 88;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: 4.5% / 3.3%;
+  outline: 1px solid rgb(0 0 0 / 0.35);
+  outline-offset: -1px;
+}
+.deck-art > .card-img,
+.deck-art > .card-image-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+/* The name stands in for a picture that never comes. */
+.deck-art .card-image-fallback-inner {
+  display: none;
+}
+.deck-art-name {
+  display: none;
+}
+.card-image-fallback + .deck-art-name {
+  position: absolute;
+  inset: 5% 7% auto;
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+
+/* How many copies a list runs, on the card's picture. */
+.copies {
+  position: absolute;
+  font-weight: 700;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+.deck-cards {
+  display: grid;
+  /* Ten across, or as many as stay legible beside a card page's rail. */
+  grid-template-columns: repeat(auto-fill, minmax(max(56px, (100% - 9 * var(--space-2)) / 10), 1fr));
+  gap: 20px var(--space-2);
+  padding-bottom: 9px;
+}
+.deck-cards > * {
+  position: relative;
+}
+/* Half on the card, half below it. */
+.deck-cards .copies {
+  bottom: -9px;
+  left: 50%;
+  padding: 0 7px;
+  font-size: 13px;
+  line-height: 18px;
+  translate: -50%;
+}
+
+/* ---- An opening hand and its odds ---- */
+
+.deck-hand {
+  display: grid;
+  /* Side by side where the names beside their odds still fit. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+.deck-hand ul {
+  display: grid;
+  grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deck-hand h4,
+.deck-odds p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.deck-hand-dealt > h4 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+/* The count grows into the room beside it, so the button holds still. */
+.deck-hand-head {
+  min-height: var(--control-h);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: var(--space-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.deck-hand-head > h4 {
+  margin-right: auto;
+}
+.deck-odds {
+  align-self: start;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.deck-odds [role='row'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 88px;
+  gap: 10px;
+  align-items: baseline;
+  padding-block: 2px;
+}
+.deck-odds [role='row'] > :not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.deck-odds .deck-odds-head {
+  padding-block: 0 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.deck-odds-group {
+  padding-block: 4px;
+  border-top: 1px solid var(--rule);
+}
+/* Level with the hand's own heading. */
+.deck-odds > p {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--control-h);
+  margin-bottom: var(--space-2);
+}
+/* A long name wraps under itself, not under its count. */
+.deck-odds [role='rowheader'] {
+  padding-left: 24px;
+  white-space: normal;
+  text-indent: -24px;
+}
+.deck-odds [role='rowheader'] > b {
+  display: inline-block;
+  min-width: 20px;
+  text-indent: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .deck-cards {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+  .deck-cards .copies {
+    bottom: -7px;
+    padding: 0 5px;
+    font-size: 11px;
+    line-height: 15px;
+  }
+}
