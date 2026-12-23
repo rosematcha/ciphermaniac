@@ -84,7 +84,7 @@
 .ilm-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
   align-items: baseline;
   padding: var(--space-3) var(--space-4);
   background: var(--surface);
@@ -132,10 +132,14 @@
 
 .ilm-toolbar {
   display: flex;
-  justify-content: space-between;
-  align-items: end;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+/* The tabs' rule runs to the sort, and the page's gap does the spacing. */
+.ilm-toolbar .tabs {
+  flex: 1;
+  margin-bottom: 0;
 }
 /* A .field with its label beside the menu rather than above it. */
 .ilm-sort {
@@ -153,6 +157,8 @@
 }
 .ilm-card-meta {
   display: grid;
+  /* Lets a long name truncate rather than push the figure off the tile. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
@@ -200,6 +206,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: var(--control-h);
   padding: 8px 14px 8px 10px;
   font-size: 14px;
   font-weight: 600;
@@ -222,7 +229,6 @@
   }
   .ilm-arche {
     width: 100%;
-    padding: 10px 14px 10px 10px;
   }
   /* Hover transforms are meaningless on touch and leave the row displaced
      after a tap. */
@@ -239,15 +245,12 @@
 
   /* The detail screen leads with the archetype name, so the summary strip
      carries the heading weight the hero would have. */
-  .ilm-summary {
-    gap: var(--space-2) var(--space-4);
-  }
   .ilm-summary-headline {
     flex-basis: 100%;
     font-size: 20px;
   }
 
-  .ilm-toolbar {
-    align-items: stretch;
+  .ilm-toolbar .tabs {
+    flex-basis: 100%;
   }
 }

@@ -23,8 +23,17 @@
   color: var(--muted);
 }
 
-/* ---------- The table on a phone ---------- */
+/* ---------- On a phone ---------- */
 @media (max-width: 640px) {
+  /* Full width with even parts, as Set Impact's and the tier list's are. */
+  .earnings-controls .segmented {
+    display: flex;
+    flex: 1 1 100%;
+  }
+  .earnings-controls .segmented button {
+    flex: 1;
+  }
+
   /* The season a figure came from is what the top-seasons lens is about, so it
      stays; it drops under the amount rather than trailing it. */
   .earnings-table .earnings-season {
@@ -35,12 +44,18 @@
 
 /* ---------- Expanded row breakdown ---------- */
 
-/* Sits inside tr.row-expansion, which already supplies the recessed surface. */
+/* Sits inside tr.row-expansion, which already supplies the recessed surface;
+   the gutters are the table's own, so its edges meet the rows above. */
+.earnings-table tr.row-expansion > td {
+  padding-inline: 14px;
+}
 .earnings-breakdown {
   width: 100%;
   border-collapse: collapse;
 }
 .earnings-breakdown td {
+  /* Nothing here is tapped, so the lines sit closer than the table's rows. */
+  height: auto;
   padding: 5px 14px 5px 0;
   font-size: 13px;
   vertical-align: baseline;
@@ -51,15 +66,16 @@
   font-weight: 600;
   white-space: nowrap;
 }
-/* Placement and season lead each line, so they get a fixed gutter to line up in. */
+/* Placement and season lead each line, in a gutter that ends under the names. */
 .earnings-breakdown td.bd-place,
 .earnings-breakdown td.bd-season {
-  width: 74px;
+  min-width: 72px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.earnings-breakdown td.bd-event {
+.earnings-breakdown td.bd-event,
+.earnings-breakdown td.bd-meta + .bd-meta {
   width: 100%;
 }
 .earnings-breakdown td.bd-meta {
@@ -70,4 +86,15 @@
    recedes so the paying finishes carry the eye. */
 .earnings-breakdown tr.bd-unpaid td {
   color: var(--muted);
+}
+@media (max-width: 640px) {
+  /* The shared phone gutters land on these cells as well as the one around
+     them; this takes the outer pair back. */
+  .earnings-breakdown {
+    width: calc(100% + 20px);
+    margin-inline: -10px;
+  }
+  .earnings-breakdown td.bd-place {
+    min-width: 57px;
+  }
 }

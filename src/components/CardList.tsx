@@ -29,7 +29,9 @@ export function CardList(props: {
     <Show when={props.items.length > 0} fallback={<EmptyState title={props.emptyMessage} />}>
       <div class='section-head'>
         <h2>{props.title}</h2>
-        <span class='right'>{`${props.items.length.toLocaleString()} cards`}</span>
+        <span class='right'>
+          {props.items.length === 1 ? '1 card' : `${props.items.length.toLocaleString()} cards`}
+        </span>
       </div>
       <div class='cards-grid'>
         <Key each={visible()} by={tileKey}>

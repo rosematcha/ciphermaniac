@@ -242,7 +242,7 @@ export function FilterStrip(props: FilterStripProps) {
 
   return (
     <>
-      <div class='lists-techs arche-strip' ref={stripEl}>
+      <div class='arche-strip' ref={stripEl}>
         <div class='lists-frames' role='group' aria-label='Filter by card'>
           <button
             type='button'

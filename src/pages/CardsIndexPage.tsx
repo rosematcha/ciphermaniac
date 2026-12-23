@@ -331,7 +331,7 @@ const LIST_COLUMNS: SkeletonColumn[] = [
   { label: '#', class: 'num col-rank', width: '20px' },
   { label: 'Card', class: 'col-name', width: '55%' },
   { label: 'Set', class: 'col-secondary', width: '50px' },
-  { label: 'Type', class: 'col-secondary', width: '80px' },
+  { label: 'Type', class: 'col-secondary col-type', width: '80px' },
   { label: 'Inclusion', class: 'num', width: '40px' },
   { label: 'Avg copies', class: 'num col-secondary', width: '36px' },
   { label: 'Price', class: 'num', width: '44px' }
@@ -356,7 +356,7 @@ function ListView(props: {
               Card
             </SortTh>
             <th class='col-secondary'>Set</th>
-            <th class='col-secondary'>Type</th>
+            <th class='col-secondary col-type'>Type</th>
             <SortTh class='num' sort={sort('inclusion')} onSort={() => props.onSort('inclusion')}>
               Inclusion
             </SortTh>
@@ -386,7 +386,7 @@ function ListView(props: {
                     <CardNameLink name={item.name} set={item.set} number={item.number} />
                   </th>
                   <td class='muted-cell col-secondary'>{item.set ? `${item.set}/${item.number}` : '—'}</td>
-                  <td class='muted-cell col-secondary'>{categoryLabel(item)}</td>
+                  <td class='muted-cell col-secondary col-type'>{categoryLabel(item)}</td>
                   <td class='num'>{item.pct.toFixed(1)}%</td>
                   <td class='num muted-cell col-secondary'>{averageCopies(item)}</td>
                   <td class='num'>

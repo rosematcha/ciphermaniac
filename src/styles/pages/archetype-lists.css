@@ -2,9 +2,6 @@
    Every list of the archetype, identical 60s folded into one row, best finish
    first. Columns have fixed widths so opening a row or changing a filter never
    moves anything; on a phone the table becomes two-line rows. */
-.lists-techs {
-  margin-bottom: 14px;
-}
 .lists-frames {
   display: flex;
   gap: 7px;
@@ -88,7 +85,7 @@
   width: 24%;
 }
 .lists-col-techs {
-  width: 156px;
+  width: 132px;
 }
 .lists-table.is-one-event .lists-col-pilot {
   width: auto;
@@ -115,7 +112,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A long name shortens before the date: 48px is the date and its gap. */
 .lists-event-name {
+  display: inline-block;
+  max-width: calc(100% - 48px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
   font-size: 13px;
 }
 .lists-date {
@@ -123,9 +126,6 @@
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-.lists-row.is-open > td {
-  background: var(--surface-2);
 }
 .lists-row:focus-visible {
   outline: none;
@@ -138,6 +138,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  /* Room for the counts that hang off each corner: the cell clips its overflow. */
+  padding: 0 4px 4px 0;
   vertical-align: middle;
 }
 .lists-odd-card {
@@ -216,7 +218,8 @@
 }
 .lists-same-row {
   display: grid;
-  grid-template-columns: 102px minmax(0, 24%) minmax(0, 1fr);
+  /* The table's own columns, less this block's 14px insets. */
+  grid-template-columns: 102px calc((100% + 28px) * 0.24 - 14px) minmax(0, 1fr);
   gap: 14px;
   align-items: baseline;
   padding: 7px 0;
@@ -249,6 +252,13 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--rule);
   }
+  /* The gaps between a phone row's cells belong to the row, so it takes the fill. */
+  .lists-table tbody .lists-row.is-open {
+    background: var(--surface-2);
+  }
+  .lists-table tbody .lists-row.is-open > td {
+    background: none;
+  }
   .lists-table td {
     display: block;
     height: auto;
@@ -275,9 +285,8 @@
   .lists-detail > td {
     padding: 10px 12px 14px;
   }
-  .lists-foot > td {
-    padding: 10px 12px;
-    text-align: center;
+  .lists-foot .link-btn {
+    min-height: 44px;
   }
 
   .lists-same-row {

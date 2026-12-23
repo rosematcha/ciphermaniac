@@ -5,9 +5,7 @@
   margin-inline: auto;
 }
 .wl-hero {
-  margin: 0 0 var(--space-3);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--rule);
+  margin: 0 0 var(--space-4);
 }
 .wl-box {
   min-width: 0;
@@ -30,6 +28,7 @@
 .wl-bar.wl-form {
   display: grid;
   gap: var(--space-3);
+  padding-block: 14px;
 }
 .wl-field {
   display: grid;
@@ -44,8 +43,8 @@
 }
 .wl-input {
   width: 100%;
-  min-height: var(--control-h);
-  padding: var(--space-2) 10px;
+  height: var(--control-h);
+  padding: 0 10px;
   font: inherit;
   font-size: var(--text-base);
   color: var(--fg);
@@ -95,7 +94,7 @@
     max-width: none;
   }
   .wl-input {
-    min-height: 44px;
+    height: 44px;
     font-size: 16px;
   }
   .wl-actions {

@@ -69,6 +69,10 @@
   .arche-hero h1 {
     flex-basis: 100%;
   }
+  /* The tabs' own 44px tap height already spaces their words from the figures. */
+  .page > .arche-hero + section {
+    margin-top: var(--space-4);
+  }
   .arche-fig {
     padding: 0 16px;
   }
@@ -105,15 +109,30 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- List view on a phone ----------
-   The shared phone rule keeps both rates on screen and truncates the name;
+/* ---------- List view ----------
+   Block-level: the name sits level with the row's figures, and on a phone it can
+   shrink to an ellipsis inside the cell. */
+.arche-list .arche-name-cell {
+  display: flex;
+}
+/* Fixed slots after the rate, so the rates line up down the column. */
+.arche-list :is(.wr-uncertainty, .wr-games) {
+  display: inline-block;
+  min-width: 3ch;
+  text-align: right;
+}
+.arche-list .wr-games {
+  min-width: 6ch;
+}
+/* The shared phone rule keeps both rates on screen and truncates the name;
    these give the sprites' width back to it. */
 @media (max-width: 640px) {
-  /* Block-level, so the row of sprite-plus-name is bounded by the cell and the
-     name can shrink to an ellipsis inside it. */
   .arche-list .arche-name-cell {
-    display: flex;
     gap: 8px;
+  }
+  /* The slot is reserved for two 28px sprites; two 22px ones leave 12px of it. */
+  .arche-list .arche-icons {
+    margin-right: -12px;
   }
   .arche-list .arche-icon {
     width: 22px;

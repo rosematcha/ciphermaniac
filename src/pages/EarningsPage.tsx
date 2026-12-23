@@ -130,14 +130,17 @@ export function EarningsPage() {
     return (
       <>
         <span>
-          <span class='num-slot' style={{ 'min-width': '5ch' }}>
+          <span class='num-slot' style={{ 'min-width': '4.4ch' }}>
             {loaded?.players.length.toLocaleString() ?? ''}
           </span>{' '}
           players
         </span>
         <span class='dot'>·</span>
         <span>
-          <span class='num-slot'>{loaded?.seasons.length ?? ''}</span> seasons
+          <span class='num-slot' style={{ 'min-width': '2ch' }}>
+            {loaded?.seasons.length ?? ''}
+          </span>{' '}
+          seasons
         </span>
         <span class='dot'>·</span>
         <span>

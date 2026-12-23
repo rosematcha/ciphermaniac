@@ -56,7 +56,7 @@ export function SetDetail(props: SetDetailProps) {
           <table class='data'>
             <thead>
               <tr>
-                <th>Card</th>
+                <th class='col-name'>Card</th>
                 <th class='num'>Market</th>
               </tr>
             </thead>
@@ -64,7 +64,7 @@ export function SetDetail(props: SetDetailProps) {
               <For each={cards()}>
                 {row => (
                   <tr>
-                    <td class='cardname'>
+                    <td class='col-name cardname'>
                       {row.card.name}
                       <span class='packev-aside'>{row.card.number}</span>
                     </td>

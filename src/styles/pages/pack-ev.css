@@ -30,6 +30,7 @@
 /* A rip's delta, flashed at the end of the label of the figure it moved. */
 .packev-delta {
   float: right;
+  font-size: inherit;
 }
 .packev-band .is-up {
   color: var(--positive);
@@ -87,14 +88,14 @@
   position: absolute;
   inset: 0 0 auto;
   aspect-ratio: 63 / 88;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   opacity: 0;
   pointer-events: none;
 }
 .packev-art {
   width: 100%;
   aspect-ratio: 63 / 88;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   opacity: 1;
 }

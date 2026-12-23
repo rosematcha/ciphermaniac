@@ -11,6 +11,8 @@
 
 .cw-page {
   display: grid;
+  /* Held to the page, so a longer button label can't resize the wall. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
 
@@ -81,14 +83,14 @@
   gap: 10px var(--space-2);
   /* Ghost buttons: pull their padding out so the words sit on the panel's edge. */
   margin-inline: -14px;
-  padding-bottom: var(--space-3);
-  border-bottom: var(--border-width) solid var(--rule);
 }
 
 .cw-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: var(--space-3) var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--rule);
 }
 
 .cw-field {
@@ -115,6 +117,8 @@
 
 .cw-field input[type='range'] {
   width: 100%;
+  /* Chrome's own 2px margin ran the track past the panel's rules. */
+  margin-inline: 0;
   accent-color: var(--accent);
 }
 
@@ -142,14 +146,15 @@
 
 .cw-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-height: 34px;
 }
 
 .cw-row-name {
-  flex: 1;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
@@ -170,14 +175,14 @@
 .cw-cards-head {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
 .cw-cards-actions {
   display: flex;
   gap: var(--space-1);
-  margin-left: auto;
+  margin-inline: auto -10px;
 }
 
 .cw-cards-actions .btn {
@@ -216,7 +221,7 @@
    the full height of the chip. */
 .cw-card-pin {
   position: relative;
-  width: 18px;
+  width: 24px;
   border-right: var(--border-width) solid var(--rule);
   background: transparent;
 }
@@ -262,7 +267,6 @@
 .cw-export {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
   gap: var(--space-3) var(--space-4);
   padding-top: var(--space-3);
   border-top: var(--border-width) solid var(--rule);
@@ -270,13 +274,15 @@
 
 .cw-export .cw-field {
   flex: 0 0 auto;
-  /* Enough for the loops slider, which is the one field here that isn't a
-     segmented control and would otherwise shrink to its label. */
-  min-width: 160px;
+}
+
+.cw-export input[type='range'] {
+  width: 160px;
 }
 
 .cw-export-action {
   display: flex;
+  align-self: end;
   align-items: center;
   gap: var(--space-2);
   margin-left: auto;
@@ -294,36 +300,24 @@
   color: var(--negative);
 }
 
+/* Touch-sized switches need a wider column than the mouse-sized ones. */
+@media (max-width: 640px), (pointer: coarse) {
+  .cw-rows {
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  }
+}
+
 @media (max-width: 640px) {
-  /* Finger-sized thumbs. */
+  /* Sliders pair up; a segmented control takes the row. */
+  .cw-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cw-fields .cw-field:has(.segmented) {
+    grid-column: 1 / -1;
+  }
   .cw-field input[type='range'] {
-    height: 28px;
-  }
-  .cw-field input[type='range']::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 22px;
-    height: 22px;
-    margin-top: -10px;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    background: var(--accent);
-  }
-  .cw-field input[type='range']::-moz-range-thumb {
-    width: 22px;
-    height: 22px;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    background: var(--accent);
-  }
-  .cw-field input[type='range']::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 2px;
-    background: var(--surface-2);
-  }
-  .cw-field input[type='range']::-moz-range-track {
-    height: 4px;
-    border-radius: 2px;
-    background: var(--surface-2);
+    height: 44px;
+    /* The label above is part of the target; this ties the track to it. */
+    margin-top: calc(var(--space-1) * -1);
   }
 }

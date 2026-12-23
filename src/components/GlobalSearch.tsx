@@ -333,7 +333,7 @@ function SearchField(props: {
     <div class='gsearch-field' classList={{ 'gsearch-field-sheet': props.inSheet }}>
       <input
         ref={props.ref}
-        class='gsearch-input'
+        class='search gsearch-input'
         type='search'
         role='combobox'
         placeholder='Search'

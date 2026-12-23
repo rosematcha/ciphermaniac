@@ -264,7 +264,6 @@ a.home-story:hover {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
   }
-  .home-movers .trend-tile .card-tile-set,
   .home-movers .trend-tile-meta {
     display: none;
   }

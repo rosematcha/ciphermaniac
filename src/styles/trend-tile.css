@@ -79,8 +79,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* On a phone the tiles are 80px wide and the set code eats the name. */
+/* On a narrow tile the set code cuts the card's name short. */
 @media (max-width: 640px) {
+  .trend-tile .card-tile-set {
+    display: none;
+  }
+}
+@container trend-tile (width < 140px) {
   .trend-tile .card-tile-set {
     display: none;
   }

@@ -37,7 +37,6 @@ export function FilterGroups(props: { filters: CardFilterState }) {
 
       <div class='group'>
         <p class='group-label'>Regulation mark</p>
-        <p class='group-caption'>Post-rotation legality</p>
         <ChipGroup
           options={[{ value: 'all', label: 'All regs' }, ...REG_MARKS.map(m => ({ value: m, label: `Reg ${m}` }))]}
           selected={props.filters.reg()}

@@ -271,7 +271,7 @@ export function MetaBinderPage() {
           <b class='num num-slot'>{binder().copyCount}</b> copies
         </div>
         <div class='mb-summary-stat'>
-          <b class='num num-slot' style={{ 'min-width': '5ch' }}>
+          <b class='num num-slot' style={{ 'min-width': '4.4ch' }}>
             {binder().totalDecks.toLocaleString()}
           </b>{' '}
           decks covered

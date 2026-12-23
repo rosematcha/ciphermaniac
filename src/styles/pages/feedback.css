@@ -24,10 +24,6 @@
 .feedback-suggest:hover {
   color: var(--fg);
 }
-.feedback-suggest:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
-}
 
 .feedback-form {
   display: grid;
@@ -89,6 +85,8 @@
 .feedback-field > :is(.select, .search) {
   width: 100%;
   min-width: 0;
+  /* The touch apron isn't drawn, so it doesn't count as space around the field. */
+  margin-block: calc(-1 * var(--control-apron));
 }
 @media (max-width: 640px) {
   /* Under 16px, iOS zooms the page when a field takes focus. */

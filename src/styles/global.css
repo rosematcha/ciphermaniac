@@ -8,22 +8,35 @@ body[data-mode] {
   /* Sticky offset for in-table headers: the sticky topnav's height, so
      headers park directly beneath it. Overridden per breakpoint below. */
   --topnav-h: 44px;
+  /* The page's side margin; the top bar and the footer keep to it. */
+  --gutter: 32px;
 }
 
 @media (max-width: 900px) {
   /* The topnav wraps to two rows (word/actions, then links) before the
-     single-row desktop header would overflow: 98px with the bar's 30px
-     controls, 112px with their 44px touch targets. */
+     single-row desktop header would overflow: 92px with the bar's 30px
+     controls, 106px with their 44px touch targets. */
   :root,
   body[data-mode] {
-    --topnav-h: 98px;
+    --topnav-h: 92px;
   }
 }
 @media (max-width: 640px), (max-width: 900px) and (pointer: coarse) {
   :root,
   body[data-mode] {
-    --topnav-h: 112px;
+    --topnav-h: 106px;
   }
+}
+@media (max-width: 640px) {
+  :root,
+  body[data-mode] {
+    --gutter: var(--space-3);
+  }
+}
+
+/* Checkboxes, date pickers and scrollbars follow the page's mode. */
+body[data-mode='dark'] {
+  color-scheme: dark;
 }
 
 #root {

@@ -1284,7 +1284,7 @@ test('the footer keeps its links on their own row without overflowing narrow vie
   page
 }, testInfo) => {
   if (testInfo.project.name !== 'mobile') {
-    await page.setViewportSize({ width: 700, height: 800 });
+    await page.setViewportSize({ width: 600, height: 800 });
   }
   await gotoClean(page, '/');
 
@@ -1311,15 +1311,19 @@ test('the footer keeps its links on their own row without overflowing narrow vie
   expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
 });
 
-test('the footer spans the page column instead of shrinking to its content @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'the wide row only exists above 900px');
+test('the footer spans the page content instead of shrinking to its content @mobile', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', 'the wide row only exists above 640px');
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoClean(page, '/about');
 
-  const widths = await page.evaluate(() => ({
-    page: Math.round(document.querySelector('main.page')!.getBoundingClientRect().width),
-    footer: Math.round(document.querySelector('.site-footer')!.getBoundingClientRect().width)
-  }));
+  const widths = await page.evaluate(() => {
+    const main = document.querySelector('main.page')!;
+    const { paddingLeft, paddingRight } = getComputedStyle(main);
+    return {
+      page: Math.round(main.getBoundingClientRect().width - parseFloat(paddingLeft) - parseFloat(paddingRight)),
+      footer: Math.round(document.querySelector('.site-footer')!.getBoundingClientRect().width)
+    };
+  });
   expect(widths.footer).toBe(widths.page);
 });
 

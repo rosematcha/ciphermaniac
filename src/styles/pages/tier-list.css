@@ -492,12 +492,11 @@ body:not(.tl-labels) .tl-ico {
   margin-left: auto;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
   color: var(--accent-ink);
   background: none;
   border: 0;
+  padding: 0;
   cursor: pointer;
-  text-transform: none;
 }
 .tl-mini:hover {
   text-decoration: underline;
@@ -600,6 +599,9 @@ body:not(.tl-labels) .tl-ico {
   width: 100%;
   min-width: 0;
 }
+.tl-pop .tl-combo {
+  flex-grow: 1;
+}
 .tl-swatches {
   display: grid;
   gap: 5px;
@@ -608,9 +610,6 @@ body:not(.tl-labels) .tl-ico {
   display: grid;
   grid-template-columns: repeat(9, 1fr);
   gap: 5px;
-}
-.sw-row {
-  grid-template-columns: repeat(9, 1fr);
 }
 .sw {
   aspect-ratio: 1;
@@ -734,12 +733,17 @@ body:not(.tl-labels) .tl-ico {
   .tl-board:not([data-exporting]) .tl-row {
     --plate-w: 62px;
   }
+  /* Room for "Overrated" on one line, and still three deck tiles beside it.
+     Boards of single letters stay narrow. */
+  .tl-board:not([data-exporting]):has(.tl-plate:not([data-len='short'])) .tl-row {
+    --plate-w: 71px;
+  }
   .tl-board:not([data-exporting]) .tl-plate {
     font-size: 20px;
-    padding: 8px 4px;
+    padding: 8px 3px;
   }
   .tl-board:not([data-exporting]) .tl-plate[data-len='long'] {
-    font-size: 13px;
+    font-size: 12px;
   }
   .tl-board:not([data-exporting]) .tl-plate[data-len='xlong'] {
     font-size: 10.5px;
@@ -768,12 +772,8 @@ body:not(.tl-labels) .tl-ico {
     gap: 6px;
   }
 
-  /* Two rows, not five. What is ranked pairs with how it is drawn on the
-     first; the format picker takes most of the second, because it was 160px
-     wide in a row of four controls and read as an afterthought. Three
-     controls do not fit on one row here — they measure 418px of content in
-     358px of room — so the split is where it is, and both rows run edge to
-     edge rather than leaving a ragged 23px tail. */
+  /* Two rows, not five: what is ranked takes the first, and how it is drawn
+     shares the second. */
   .tl-conf {
     gap: 8px;
   }
@@ -803,7 +803,7 @@ body:not(.tl-labels) .tl-ico {
     white-space: nowrap;
   }
   .tl-conf .select {
-    flex: 1 1 200px;
+    flex: 1 1 120px;
   }
   /* Same shape as the format select it stands in for on the other tab: wide
      enough to read a card name, and sharing its row with the Labels chip
@@ -858,6 +858,7 @@ body:not(.tl-labels) .tl-ico {
     scroll-margin-top: 116px;
   }
   .tl-tray .tl-zone {
+    padding-inline: var(--space-3);
     overflow-y: auto;
     min-height: 0;
     border-radius: 0;
@@ -896,7 +897,7 @@ body:not(.tl-labels) .tl-ico {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 10px;
+    padding: 8px var(--space-3);
     border-bottom: 1px solid var(--rule);
   }
   .tl-dockbar > span {
@@ -941,8 +942,9 @@ body:not(.tl-labels) .tl-ico {
   .tl-tray h4 .tl-mini {
     padding: 10px 4px;
     margin-block: -10px;
+    margin-right: -4px;
   }
-  .tl-mini.tl-rank {
+  .tl-mini + .tl-rank {
     margin-left: 14px;
   }
   .tl-mini[disabled] {
@@ -1095,6 +1097,7 @@ body:not(.tl-labels) .tl-ico {
 }
 .tl-skip {
   width: 100%;
+  justify-content: center;
 }
 
 /* ============================================================

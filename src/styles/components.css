@@ -181,7 +181,7 @@
 .topnav {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 24px;
+  gap: var(--space-4);
   align-items: center;
   /* The dark band runs edge to edge; the padding holds its contents to the
      1400px measure the header used to be capped at. */
@@ -203,6 +203,8 @@
   gap: 8px;
   font-size: 15px;
   font-weight: 700;
+  /* The logo's height, so the word centres on it and on the links. */
+  line-height: 24px;
   letter-spacing: -0.01em;
   color: var(--fg);
   transition: color var(--ms-fast) var(--ease-base);
@@ -296,46 +298,21 @@
   min-width: 0;
 }
 .gsearch-input {
-  width: 220px;
-  font-size: 12px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--fg);
-}
-/* In the bar the field takes the shared face (see .search in the package),
-   so it and the scope select beside it are one height and one edge. */
-.topnav .gsearch-input {
-  box-sizing: border-box;
   width: 196px;
-  height: var(--control-h);
-  padding: 0 11px;
-  border: 0 solid transparent;
-  border-block-width: var(--control-apron);
-  border-radius: var(--radius-sm) / calc(var(--radius-sm) + var(--control-apron));
-  background: var(--surface) padding-box;
-  box-shadow: inset 0 0 0 1px var(--field-edge, var(--border));
+  min-width: 0;
+  font-size: 12px;
 }
-.topnav .gsearch-input:hover {
-  box-shadow: inset 0 0 0 1px var(--fg);
-}
-.topnav .gsearch-input:focus {
-  outline: 2px solid transparent;
-  outline-offset: -2px;
-  box-shadow: inset 0 0 0 2px var(--focus-color);
-}
-.gsearch-input::placeholder {
-  color: var(--muted);
+/* The one field with a clear button, in the text's grey rather than Chrome's blue. */
+.gsearch-input::-webkit-search-cancel-button {
+  appearance: revert;
+  filter: grayscale(1);
 }
 .gsearch-field-sheet .gsearch-input {
   width: 100%;
-  font-size: 15px;
-  padding: 10px 12px;
 }
 .gsearch-pop {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 4px);
   right: 0;
   width: min(420px, 90vw);
   background: var(--surface);
@@ -350,6 +327,9 @@
 }
 .gsearch-results-sheet {
   margin-top: var(--space-2);
+}
+.gsearch-results-sheet .gsearch-row {
+  min-height: 44px;
 }
 .gsearch-group {
   font-size: 11px;
@@ -442,14 +422,15 @@
   outline-offset: -2px;
   box-shadow: inset 0 0 0 2px var(--focus-color);
 }
-@media (max-width: 900px) {
-  .topnav .gsearch-input {
+/* The one-line bar only just fits here; a full-width field pushed it off the page. */
+@media (max-width: 1000px) {
+  .gsearch-input {
     width: 160px;
   }
 }
 /* iOS zooms into a focused field under 16px. */
-@media (pointer: coarse) {
-  .topnav .gsearch-input {
+@media (max-width: 640px), (pointer: coarse) {
+  .gsearch-input {
     font-size: 16px;
   }
 }
@@ -471,8 +452,7 @@
     column-gap: var(--space-3);
     row-gap: var(--space-2);
     height: auto;
-    padding: 10px max(var(--space-3), env(safe-area-inset-left)) 10px max(var(--space-3), env(safe-area-inset-left));
-    padding-right: max(var(--space-3), env(safe-area-inset-right));
+    padding: 10px max(var(--gutter), env(safe-area-inset-right)) 4px max(var(--gutter), env(safe-area-inset-left));
   }
   .topnav-word {
     grid-area: word;
@@ -534,13 +514,11 @@
    its link treatment and adds nothing of its own.
    ------------------------------------ */
 .site-footer {
-  max-width: 1180px;
+  /* The page's own measure less its gutters, so the rule ends where the
+     content does. */
+  width: min(1180px - 2 * var(--gutter), 100% - 2 * var(--gutter));
   margin: 0 auto;
-  /* Same trap as `main.page`: auto margins beat the `#root` column's stretch,
-     so without this the footer shrinks to its content and the note's
-     push-apart margin has no room to work. */
-  width: 100%;
-  padding: var(--space-4) 32px var(--space-6);
+  padding: var(--space-4) 0 max(var(--space-5), env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
   display: flex;
   flex-wrap: wrap;
@@ -572,15 +550,11 @@
 }
 .site-footer .chip {
   font-size: 12px;
+  line-height: 18px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 640px) {
   .site-footer {
-    /* Same safe-area treatment as `.page`: the toggle must not sit under the
-       home-indicator bar. */
-    padding: var(--space-4) max(var(--space-3), env(safe-area-inset-left))
-      max(var(--space-5), env(safe-area-inset-bottom));
-    padding-right: max(var(--space-3), env(safe-area-inset-right));
     display: grid;
     grid-template-columns: minmax(0, 1fr) max-content;
     grid-template-areas:
@@ -617,6 +591,8 @@
   align-items: center;
   width: 178px;
   font-size: 12px;
+  /* A whole-pixel line: at 1.4 the words sat 1px above the search field's. */
+  line-height: 18px;
   text-align: left;
 }
 /* A button, not a native select: after a mouse pick hands focus back, it rings
@@ -708,12 +684,18 @@
     gap: 0;
     padding: 5px 8px 8px;
   }
+  .t-selector-more {
+    min-height: 44px;
+  }
 }
 @media (max-width: 640px) {
   .t-selector-trigger {
     width: 182px;
     padding-inline: 8px 24px;
     font-size: 14px;
+  }
+  .t-selector-pop {
+    width: min(420px, calc(100vw - 2 * var(--gutter)));
   }
 }
 @media (max-width: 384px) {
@@ -836,6 +818,11 @@
   .stat-band-item:nth-child(even) {
     border-left: 1px solid var(--rule);
   }
+  /* The box's own edge closes the last row. */
+  .stat-band-item:last-child,
+  .stat-band-item:nth-child(odd):nth-last-child(2) {
+    border-bottom: 0;
+  }
   .stat-band-item dd {
     font-size: 14px;
   }
@@ -848,6 +835,9 @@
   }
   .stat-band-item:nth-child(even) {
     border-left: 0;
+  }
+  .stat-band-item:nth-child(odd):nth-last-child(2) {
+    border-bottom: 1px solid var(--rule);
   }
 }
 
@@ -977,6 +967,7 @@
   font-size: 17px;
   font-weight: 700;
   margin: 4px 0 0;
+  text-wrap: balance;
 }
 .empty-state p {
   font-size: 13px;
@@ -984,6 +975,7 @@
   max-width: 38ch;
   margin: 0;
   line-height: 1.55;
+  text-wrap: balance;
 }
 .empty-state-actions {
   display: inline-flex;
@@ -994,12 +986,10 @@
 /* ---------- Archetype gallery card ---------- */
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
 }
 @media (max-width: 640px) {
   .gallery-grid {
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
     gap: 8px;
   }
 }
@@ -1048,32 +1038,28 @@
   font-size: clamp(13px, 1cqi + 8.8px, 15px);
   line-height: 1.25;
 }
-.arche-gallery .arche-stats {
-  row-gap: 0;
+/* The change stays beside the share and the count holds the right edge, so the
+   row reads the same on a tile with no change. */
+.arche-gallery .arche-decks {
+  order: 1;
+  margin-left: auto;
+  font-size: clamp(11px, 0.5cqi + 8.9px, 12px);
 }
 /* Under 620px a share and a deck count only sometimes fit side by side, and
    which way they land can flip when the web font swaps in. Give the deck
    count its own line, with any trend beside the share, so every tile has two
    stat lines and shares line up across a row. */
 @container arche-gallery (width < 620px) {
-  .arche-gallery .arche-stats {
-    justify-content: flex-start;
-    column-gap: 6px;
-  }
   .arche-gallery .arche-decks {
-    order: 1;
     flex-basis: 100%;
   }
 }
 .arche-gallery .arche-share {
   font-size: clamp(17px, 2.5cqi + 6.5px, 22px);
 }
-.arche-gallery .arche-decks {
-  font-size: clamp(11px, 0.5cqi + 8.9px, 12px);
-}
 /* Residual "Other" bucket — a footnote under the ranked grid, never a tile. */
 .gallery-other {
-  margin: 10px 2px 0;
+  margin: 10px 0 0;
   font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -1093,9 +1079,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 16px 16px 14px;
   display: grid;
-  gap: 10px;
   cursor: pointer;
   color: var(--fg);
   position: relative;
@@ -1249,7 +1233,6 @@
   transform: translate(20%, -3%) rotate(8deg);
 }
 .arche-name {
-  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--fg);
@@ -1257,21 +1240,14 @@
 .arche-stats {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 0 6px;
   flex-wrap: wrap;
 }
 .arche-share {
-  font-size: 22px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.025em;
   color: var(--fg);
-}
-.arche-wr {
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Filter bar ---------- */
@@ -1350,9 +1326,6 @@
 /* A deck's marked slots: the card a page is about, or a filter's match. */
 .deck-inline-list .is-marked {
   font-weight: 700;
-  box-shadow: inset 2px 0 0 var(--accent);
-  padding-left: 7px;
-  margin-left: -9px;
 }
 .deck-inline-list b {
   font-variant-numeric: tabular-nums;
@@ -1398,26 +1371,6 @@
   .card-hover-preview {
     animation: none;
   }
-}
-
-.row-toggle {
-  margin-top: 10px;
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition:
-    color var(--ms-fast),
-    border-color var(--ms-fast),
-    background var(--ms-fast);
-}
-.row-toggle:hover {
-  color: var(--fg);
-  border-color: var(--border);
-  background: var(--surface-2);
 }
 
 /* ---------- Pagination (numbered) ---------- */
@@ -1587,6 +1540,9 @@
   color: var(--fg);
   text-decoration: none;
 }
+.home-majors > :last-child > .home-major {
+  border-bottom: 0;
+}
 a.home-major:hover {
   text-decoration: none;
 }
@@ -1656,9 +1612,6 @@ a.home-major:hover .home-major-name {
   font-size: 13px;
   color: var(--muted);
   flex-wrap: wrap;
-}
-.card-page-hero .card-meta-row .sep {
-  opacity: 0.4;
 }
 .card-page-grid {
   display: grid;
@@ -1844,6 +1797,7 @@ a.home-major:hover .home-major-name {
 /* List-view archetype cell: icon(s) then name on one baseline. */
 .arche-name-cell {
   display: inline-flex;
+  vertical-align: middle;
   align-items: center;
   gap: 11px;
   min-width: 0;
@@ -2275,7 +2229,8 @@ a.home-major:hover .home-major-name {
   color: var(--muted);
 }
 .mx-table .mx-bar-col {
-  width: 150px;
+  /* The bars take the spare width, so the figures stay near the deck names. */
+  width: 40%;
   padding-left: 0;
 }
 /* The bar gives way first when the vs all column needs the room. */
@@ -2284,7 +2239,6 @@ a.home-major:hover .home-major-name {
   display: block;
   width: 100%;
   min-width: 64px;
-  max-width: 132px;
   height: 8px;
   border-radius: 4px;
   background: var(--surface-2);
@@ -2318,6 +2272,12 @@ a.home-major:hover .home-major-name {
 }
 .mx-more {
   margin-top: 8px;
+}
+@media (max-width: 640px) {
+  /* The table's own phone gutter. */
+  .mx-more {
+    padding-inline: 10px;
+  }
 }
 
 /* =====================================================================
@@ -2462,6 +2422,7 @@ body[data-mode='dark'] .sheet-scrim.open {
 /* The footer's primary action ("Show 24 cards"), filling the row. */
 .sheet-apply {
   flex: 1 1 auto;
+  justify-content: center;
   background: var(--accent-fill);
   color: var(--accent-fg);
   border: 1px solid var(--accent-hover);
@@ -2571,7 +2532,6 @@ body[data-mode='dark'] .sheet-scrim.open {
 
 /* Forced colors: the faces drawn here by hand get the package's real border. */
 @media (forced-colors: active) {
-  .topnav .gsearch-input,
   .gsearch-trigger,
   .filters-btn {
     border: 1px solid CanvasText;

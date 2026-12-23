@@ -30,6 +30,12 @@
   width: 100%;
 }
 
+/* Outside a table, where the package's muted cell has no style. */
+.compare-slot .muted-cell {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .compare-slot-chosen {
   display: flex;
   align-items: baseline;
@@ -84,6 +90,34 @@
   color: var(--muted);
 }
 
+/* A long player or event name wraps rather than widening the table; a finish
+   and its record are one figure. */
+.compare-table th,
+.compare-events .data th,
+.compare-events .data .compare-event-col {
+  white-space: normal;
+}
+.compare-events td.num {
+  white-space: nowrap;
+}
+/* Below desktop the date takes its own line under the event, and the gutters
+   tighten to the package's phone size. */
+@media (max-width: 900px) {
+  .compare-date {
+    display: block;
+  }
+  .compare-date-sep {
+    display: none;
+  }
+  .compare-events .data :is(th, td) {
+    padding-inline: 6px;
+  }
+  .compare-events .data .compare-event-col {
+    padding-block: 6px;
+    padding-left: 10px;
+  }
+}
+
 /* ---------- Both tables on a phone ----------
    Three columns of comparison and five of shared events do not fit, and auto
    layout put the second player off the right edge behind a hidden scrollbar —
@@ -101,10 +135,10 @@
   .compare-events .data td {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* A metric label that truncates to "Medi..." has stopped being a label. */
-  .compare-table th:first-child,
-  .compare-table td:first-child {
+  .table-wrap .compare-table .col-name {
     width: 32%;
     white-space: normal;
     padding-top: 6px;
@@ -116,11 +150,6 @@
   }
   .compare-events .data .compare-event-col {
     width: 50%;
-    /* Every shared event starts "Regional Championship", so a single truncated
-       line said nothing about which one it was. It wraps instead. */
-    white-space: normal;
-    padding-top: 6px;
-    padding-bottom: 6px;
   }
   /* The win-loss record is a footnote on the finish, and it was eating the
      finish itself. */

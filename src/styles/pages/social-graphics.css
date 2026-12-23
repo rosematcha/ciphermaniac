@@ -15,7 +15,9 @@
 }
 
 .sg-controls {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
   gap: var(--space-3);
   min-width: 0;
   margin: 0;
@@ -25,11 +27,14 @@
   padding: var(--space-4);
 }
 
+/* Each control wraps on its own, so a long mode list doesn't push the rest onto new rows. */
 .sg-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
+  display: contents;
+}
+/* Rising's note goes under the controls, so picking Rising doesn't move them. */
+.sg-row .sg-status {
+  order: 1;
+  flex-basis: 100%;
 }
 
 .sg-row .select {
@@ -40,7 +45,7 @@
   display: flex;
   gap: var(--space-2);
   flex-wrap: wrap;
-  margin-top: var(--space-2);
+  align-items: center;
 }
 
 .sg-stage {
@@ -52,10 +57,18 @@
   display: flex;
   /* `safe` keeps the canvas's left edge reachable when it is wider than the stage. */
   justify-content: safe center;
-  /* Break out of the page's max-width so the 1280px canvas fits on
-     wider viewports. Falls back to horizontal scroll on narrow ones. */
-  width: min(100vw - var(--space-4) * 2, 1400px);
-  margin-left: calc(50% - min(50vw - var(--space-4), 700px));
+}
+/* Break out of the page's max-width so the 1280px canvas fits on wider
+   viewports; narrower ones scroll it. The page clips its overflow, which
+   would cut the breakout off with no way to scroll to the rest. */
+@media (min-width: 1280px) {
+  .page:has(.sg-page) {
+    overflow-x: visible;
+  }
+  .sg-stage {
+    width: min(100vw - var(--space-4) * 2, 1400px);
+    margin-left: calc(50% - min(50vw - var(--space-4), 700px));
+  }
 }
 
 .sg-status {

@@ -227,8 +227,15 @@ export function LivePage() {
     <>
       <section class='hero'>
         <h1>{indexData()?.name ?? 'Live rounds'}</h1>
-        <div class='hero-meta'>
-          <Show when={indexData()} fallback={<Skeleton width='260px' height='13px' />}>
+        <div class='hero-meta live-meta'>
+          <Show
+            when={indexData()}
+            fallback={
+              <Show when={indexData() === undefined}>
+                <Skeleton width='260px' height='13px' />
+              </Show>
+            }
+          >
             {live => (
               <>
                 {/* Always the round the event is on, said so. The table may be

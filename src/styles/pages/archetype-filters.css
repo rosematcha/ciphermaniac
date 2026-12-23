@@ -10,6 +10,14 @@
 .arche-strip {
   position: relative;
 }
+/* The filters end with a section's gap, so the first heading reads with its own cards. */
+.arche-strip,
+.arche-chips {
+  margin-bottom: var(--space-5);
+}
+.arche-strip:has(+ .arche-chips) {
+  margin-bottom: 10px;
+}
 .arche-strip::after {
   content: '';
   position: absolute;
@@ -22,8 +30,9 @@
 }
 .arche-strip .lists-frames {
   min-height: 78px;
-  padding-left: 0;
-  padding-right: 48px;
+  /* The scroller clips at its padding, so it holds the 3px focus outline. */
+  margin: -1px 0 0 -3px;
+  padding: 3px 48px 4px 3px;
 }
 .arche-frame {
   position: relative;
@@ -67,6 +76,8 @@
   /* Stays at the strip's start while the art scrolls under it. */
   position: sticky;
   left: 0;
+  /* Covers art passing through the scroller's 3px of outline room. */
+  box-shadow: -3px 0 var(--bg);
   z-index: 1;
   display: grid;
   place-items: center;
@@ -92,7 +103,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  margin: -4px 0 14px;
 }
 .arche-chip {
   display: inline-flex;
@@ -150,7 +160,8 @@
 }
 .arche-menu.is-search {
   width: 400px;
-  padding: 12px;
+  /* The list runs to the menu's edge, so a cut-off row reads as more to scroll. */
+  padding: 12px 12px 0;
 }
 .arche-menu-head {
   display: flex;
@@ -472,6 +483,14 @@
   .arche-toolbar-controls > .select:first-child:not(:last-child) {
     order: 1;
   }
+  /* With the menus' 5px aprons, the same space under them as over them. */
+  .arche-toolbar:not(.is-history) {
+    margin-bottom: var(--space-1);
+  }
+  .arche-strip,
+  .arche-chips {
+    margin-bottom: var(--space-4);
+  }
   /* Both fit on one row from 336px. */
   .arche-toolbar-controls.has-filters {
     flex-wrap: wrap;
@@ -517,11 +536,6 @@
   .arche-cards .card-tile-decks {
     display: none;
   }
-}
-.arche-cards .card-cut-cell {
-  min-height: 0;
-  aspect-ratio: auto;
-  font-size: 13px;
 }
 
 /* A filter set before the lists land: the report stays, dimmed, until there is something to count. */

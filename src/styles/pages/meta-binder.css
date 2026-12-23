@@ -14,14 +14,15 @@
 
 .mb-controls {
   display: grid;
-  gap: 8px;
+  gap: var(--space-3);
 }
 
 .mb-tournament {
   justify-items: start;
 }
+/* Holds the longest event name with its date. */
 .mb-tournament .select {
-  width: 226px;
+  width: 300px;
 }
 
 .mb-archetypes {
@@ -39,7 +40,7 @@
 }
 .mb-arche-share {
   font-size: 11px;
-  opacity: 0.65;
+  opacity: 0.7;
 }
 
 @media (max-width: 640px), (pointer: coarse) {
@@ -80,7 +81,6 @@
 .mb-summary-stat b {
   color: var(--fg);
   font-weight: 600;
-  margin-right: 4px;
 }
 .mb-summary-price {
   display: inline-flex;
@@ -99,12 +99,10 @@
 }
 .mb-summary-price b {
   color: var(--accent-ink);
-  margin-right: 0;
 }
 /* Sits after the total, which is a <b> with no trailing space of its own. */
 .mb-unpriced {
   margin-left: 8px;
-  opacity: 0.7;
 }
 
 .mb-summary-actions {
@@ -160,8 +158,8 @@
   padding: 2px 7px;
   font-size: 12px;
   font-weight: 700;
-  color: var(--accent-fg);
-  background: var(--border);
+  color: var(--bg);
+  background: var(--fg);
   border-radius: var(--radius-sm);
 }
 

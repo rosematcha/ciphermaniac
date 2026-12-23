@@ -99,23 +99,21 @@ function ProfileBody(props: { profile: PlayerProfile; playerId: string }) {
     <>
       <section class='hero'>
         <div class='player-ident'>
-          <div>
-            <h1>{props.profile.name}</h1>
-            <div class='hero-meta'>
-              <Show when={props.profile.countries.length}>
-                <span>{props.profile.countries.join(' · ')}</span>
-                <span class='dot'>·</span>
-              </Show>
-              <span>
-                {s().eventCount} {s().eventCount === 1 ? 'event' : 'events'}
-              </span>
-              <span class='dot'>·</span>
-              <span>{summary().span}</span>
-            </div>
-          </div>
+          <h1>{props.profile.name}</h1>
           <A href={`/players/compare?a=${encodeURIComponent(props.playerId)}`} class='btn btn-secondary player-compare'>
             Compare
           </A>
+        </div>
+        <div class='hero-meta'>
+          <Show when={props.profile.countries.length}>
+            <span>{props.profile.countries.join(' · ')}</span>
+            <span class='dot'>·</span>
+          </Show>
+          <span>
+            {s().eventCount} {s().eventCount === 1 ? 'event' : 'events'}
+          </span>
+          <span class='dot'>·</span>
+          <span>{summary().span}</span>
         </div>
         {/* dt before dd keeps the list valid; the band flips them so the figure
             reads first and the label sits under it. */}

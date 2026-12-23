@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { averageCopies, averageCopiesValue, roundedCopies } from '../../src/lib/cardStats.ts';
+import {
+  averageCopies,
+  averageCopiesValue,
+  categoryLabel,
+  categoryName,
+  roundedCopies
+} from '../../src/lib/cardStats.ts';
 
 test('averageCopiesValue computes a weighted mean', () => {
   // 1 player @1, 3 players @4 → (1 + 12) / 4 = 3.25
@@ -36,4 +42,12 @@ test('roundedCopies caps non-energy at 4 but leaves basic energy uncapped', () =
   assert.equal(roundedCopies({ category: 'trainer/item' }, 9), 4);
   assert.equal(roundedCopies({ category: 'energy/basic' }, 9), 9);
   assert.equal(roundedCopies({ supertype: 'Energy' }, 6.3), 6);
+});
+
+test('categories read as words, with the accent on Pokémon', () => {
+  assert.equal(categoryName('pokemon/basic'), 'Pokémon');
+  assert.equal(categoryName('supporter'), 'Supporter');
+  assert.equal(categoryLabel({ category: 'pokemon' }), 'Pokémon');
+  assert.equal(categoryLabel({ category: 'trainer/item' }), 'Trainer · Item');
+  assert.equal(categoryLabel({}), '—');
 });

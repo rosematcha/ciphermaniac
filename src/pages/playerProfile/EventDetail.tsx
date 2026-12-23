@@ -111,6 +111,7 @@ function RoundsList(props: { groups: RoundGroup[]; dropRound: number | null }) {
                       <ArchetypeIcons
                         slugs={resolveArchetypeIcons({ name: round.opponentArchetype }, iconMap)}
                         size={16}
+                        reserveSlot
                       />
                       <span>{round.opponentArchetype}</span>
                     </Show>

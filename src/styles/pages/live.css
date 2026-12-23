@@ -6,6 +6,12 @@
    phone layout of their own — and borrowing that page's classes meant every
    retune of the players table silently restyled this one. */
 
+/* A narrow line breaks between the facts, not inside a time. */
+.live-meta {
+  display: flex;
+  flex-wrap: wrap;
+}
+
 /* ---------- Control bar ----------
    Search, the round, and everything else behind one trigger. One row at every
    width; the fifteen round chips it replaces took five. */
@@ -265,6 +271,7 @@ tr:hover .live-follow,
 .live-run {
   display: grid;
   gap: 14px;
+  max-width: 720px;
 }
 .live-run-actions {
   display: flex;
@@ -306,12 +313,13 @@ tr:hover .live-follow,
 .live-deck-picker .tl-combo {
   width: 280px;
 }
+/* As wide as the actions over it. */
+.live-rounds {
+  max-width: none;
+}
 .live-run-record,
 .live-run-actions .live-deck {
   white-space: nowrap;
-}
-.live-rounds {
-  max-width: 620px;
 }
 /* A submitted result is not a confirmed one. The colour used to be the whole
    signal, which says nothing to a reader who cannot see it and nothing at all
@@ -447,7 +455,7 @@ tr:hover .live-follow,
     min-width: 0;
   }
   .live-table tr.has-deck .live-seat-icons {
-    min-width: 26px;
+    min-width: 38px;
   }
   .live-table .live-seat-record {
     font-size: 11px;

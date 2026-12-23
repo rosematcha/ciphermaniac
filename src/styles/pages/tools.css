@@ -3,7 +3,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 32px;
-  margin-top: 20px;
+  margin-top: var(--section-gap);
 }
 .tools-groups .section-head {
   margin-bottom: 12px;
@@ -46,6 +46,7 @@
   font-size: 13px;
   line-height: 1.45;
   color: var(--muted);
+  text-wrap: pretty;
 }
 .tools-rest {
   margin-top: 14px;
@@ -65,7 +66,7 @@
   .tools-groups {
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
-    margin-top: 18px;
+    margin-top: var(--space-5);
   }
   .tools-groups .section-head {
     margin-bottom: 6px;

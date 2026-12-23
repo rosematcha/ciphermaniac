@@ -140,7 +140,7 @@ function MatchupsBody(props: { aggregates: CareerRoundAggregates }) {
               <For each={repeats()}>
                 {row => (
                   <tr classList={{ 'is-link': Boolean(row.playerId) }}>
-                    <td>
+                    <td class='repeat-opponent'>
                       <Show when={row.playerId} fallback={<span class='cardname'>{row.name}</span>}>
                         <A href={`/players/${encodeURIComponent(row.playerId!)}`} class='cardname'>
                           {row.name}

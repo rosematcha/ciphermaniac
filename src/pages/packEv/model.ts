@@ -12,7 +12,7 @@ import type { PossibleHit, Pull } from '../../../shared/packEv/simulate';
 
 /** Dollars, always to the cent — these are prices, not estimates. */
 export function money(value: number): string {
-  return `$${value.toFixed(2)}`;
+  return value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
 /**

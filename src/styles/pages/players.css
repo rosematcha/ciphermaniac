@@ -13,9 +13,7 @@
   gap: 10px;
   align-items: center;
   padding: 10px 0;
-  /* The hero's action button ends a few pixels above this row, and with only
-     the sticky bar's own padding between them the two read as one crowded
-     block. The gap belongs above the bar, not inside it. */
+  /* Above the bar rather than inside it, where it would park with it. */
   margin-top: 12px;
   margin-bottom: 16px;
   background: var(--bg);
@@ -82,9 +80,15 @@
    Shared with the index hero, which uses the identity row alone. */
 .player-ident {
   display: flex;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
   gap: 16px;
+}
+@media (max-width: 640px) {
+  /* The button is taller than a phone's title and would touch this line. */
+  .player-ident + .hero-meta {
+    margin-top: 4px;
+  }
 }
 /* The one action on these pages: out of the meta line, where it read as
    another fact about the player rather than something to press. */
@@ -107,14 +111,6 @@
   }
   .player-stats .stat-band-item:nth-child(-n + 3) {
     border-bottom: 1px solid var(--rule);
-  }
-}
-@media (max-width: 640px) {
-  .player-ident {
-    display: block;
-  }
-  .player-compare {
-    margin-top: 12px;
   }
 }
 
@@ -156,14 +152,16 @@
    left nothing for the win rate and the top cuts. Same treatment the opponent
    links in an opened event's rounds already use. */
 /* Body size, though the cell is a muted one: the names are recoloured to ink. */
-.history-table .history-deck {
+.history-table td.history-deck {
   font-size: 13px;
 }
-.history-deck a {
+.history-deck a,
+.repeat-opponent a {
   color: var(--fg);
   transition: color var(--ms-fast);
 }
-.history-deck a:hover {
+.history-deck a:hover,
+.repeat-opponent a:hover {
   color: var(--accent-ink);
 }
 /* Above a phone the event name wraps rather than pushing the record off the
@@ -180,6 +178,8 @@
   width: 100px;
   text-align: right;
   white-space: nowrap;
+}
+.history-table td.history-day2 {
   color: var(--muted);
 }
 /* Between a phone and a full desktop the full event names wrapped to three
@@ -195,6 +195,16 @@
   }
   .history-table .history-deck {
     white-space: nowrap;
+  }
+  /* What these three can spare keeps most event names on one line. */
+  .history-table .history-finish {
+    width: 120px;
+  }
+  .history-table .history-record {
+    width: 78px;
+  }
+  .history-table .history-day2 {
+    width: 82px;
   }
 }
 @media (max-width: 640px) {
@@ -230,6 +240,7 @@
      long name was cut mid-word instead of ellipsized. Cap the inline-flex at
      the cell and let the blockified name shrink inside it. */
   .history-table .history-event {
+    vertical-align: middle;
     max-width: 100%;
   }
   .history-table .history-short {
@@ -258,9 +269,9 @@
 }
 /* The pane hangs off one row, so it starts where that row's event name starts
    rather than at the table's own edge — otherwise the detail read as a block
-   the whole table owned. 46px is the caret column: 14 + 28 + 4. */
+   the whole table owned. 42px is the caret column and the name's own padding. */
 .history-table tr.row-expansion > td {
-  padding-left: 46px;
+  padding-left: 42px;
 }
 .rounds {
   list-style: none;
@@ -283,7 +294,7 @@
 .round {
   display: grid;
   grid-template-columns: 30px 24px minmax(0, 1fr) minmax(0, 1fr) 46px;
-  gap: 8px;
+  gap: 0 8px;
   align-items: center;
   padding: 3px 0;
 }
@@ -343,7 +354,7 @@
     padding-left: 24px;
   }
   .round {
-    grid-template-columns: 26px 22px minmax(0, 1fr) 40px;
+    grid-template-columns: 26px 22px minmax(0, 1fr) 46px;
   }
   .round-deck {
     grid-column: 3;
@@ -403,10 +414,10 @@
   gap: 5px;
   min-width: 92px;
 }
-/* Ten tabular digits and two hyphens; the other four slots hold three or four
+/* The record and the win rate with its games; the other slots hold three or four
    characters each. A slot grows with a longer figure rather than letting it
    run into the next. */
-.deck-group-stat.is-record {
+.deck-group-stat.is-wide {
   min-width: 116px;
 }
 .deck-group-stats b {
@@ -441,20 +452,25 @@
   }
   .deck-group-stats {
     flex-basis: 100%;
-    padding-left: 26px;
+    /* Under the name: the caret, the sprites' slot and two gaps. */
+    padding-left: 68px;
     flex-wrap: wrap;
     column-gap: 0;
   }
   /* Wrapped onto their own line, fixed slots leave ragged gaps; the figures
      size to their own content and sit at an even rhythm instead. */
   .deck-group-stat,
-  .deck-group-stat.is-record {
+  .deck-group-stat.is-wide {
     min-width: 0;
     justify-content: flex-start;
     margin-right: 12px;
   }
 }
 @media (max-width: 640px) {
+  /* Under the sprites instead: from the name they would run to three lines. */
+  .deck-group-stats {
+    padding-left: 18px;
+  }
   .deck-group-body {
     padding-left: 0;
   }
@@ -465,16 +481,16 @@
   font-size: 13px;
   color: var(--fg);
   font-weight: 600;
-  margin: 0 0 10px;
+  margin: var(--section-gap) 0 10px;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 10px;
 }
 .profile-h3 .muted-note {
-  letter-spacing: 0;
-  text-transform: none;
+  font-size: 11px;
   font-weight: 500;
+  color: var(--muted);
 }
 /* Day 1 / Day 2 / Top cut, in the same ruled band as the hero's career figures
    — the rate leads and the record follows it, so the two readings of the same
@@ -487,7 +503,7 @@
      still run the full width, so the short set sits in a ruled field. */
   grid-auto-columns: minmax(0, 190px);
   justify-content: start;
-  margin: 0 0 26px;
+  margin: 0;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   font-variant-numeric: tabular-nums;
@@ -581,7 +597,6 @@
     /* The desktop cap would leave each row 190px wide and its rule stopping
        halfway across the screen. */
     grid-auto-columns: minmax(0, 1fr);
-    margin-bottom: 20px;
     border-top: 0;
     border-bottom: 0;
   }

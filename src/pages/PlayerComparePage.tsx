@@ -1,12 +1,6 @@
 import { A, useSearchParams } from '@solidjs/router';
 import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js';
-import {
-  fetchPlayerIndexSlim,
-  fetchPlayerProfile,
-  getArchetypeIconMap,
-  prettyTournamentName,
-  resolveArchetypeIcons
-} from '../lib/data';
+import { fetchPlayerIndexSlim, fetchPlayerProfile, getArchetypeIconMap, resolveArchetypeIcons } from '../lib/data';
 import { ArchetypeIcons } from '../components/ArchetypeIcon';
 import { Section } from '../components/Section';
 import { SearchInput } from '../components/Chip';
@@ -16,7 +10,8 @@ import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
 import { resolved } from '../lib/resource';
 import type { PlayerIndexSlimEntry, PlayerProfile } from '../types';
 import { finishCmp, headToHead, type SharedEvent, sharedEvents } from './playerCompare/model';
-import { placementLabel, winPercent, winPercentLabel } from '../lib/format';
+import { tournamentDateLabel } from './playerProfile/model';
+import { nameFromTournamentKey, placementLabel, winPercent, winPercentLabel } from '../lib/format';
 import { foldSearch } from '../utils/searchFold';
 import '../styles/pages/players-tables.css';
 import '../styles/pages/player-compare.css';
@@ -201,7 +196,7 @@ function PlayerSlot(props: {
             </A>
             <span class='muted-cell'>{props.selected!.countries.join(' · ') || '—'}</span>
           </Show>
-          <button type='button' class='row-toggle' onClick={() => props.onPick('')}>
+          <button type='button' class='btn btn-secondary' onClick={() => props.onPick('')}>
             Change
           </button>
         </div>
@@ -307,7 +302,7 @@ function ComparisonBody(props: {
           <table class='data compare-table' aria-labelledby='compare-career'>
             <thead>
               <tr>
-                <th>Metric</th>
+                <th class='col-name'>Metric</th>
                 <th class='num'>{props.a.name}</th>
                 <th class='num'>{props.b.name}</th>
               </tr>
@@ -316,7 +311,7 @@ function ComparisonBody(props: {
               <For each={metrics()}>
                 {m => (
                   <tr>
-                    <td class='muted-cell'>{m.label}</td>
+                    <td class='muted-cell col-name'>{m.label}</td>
                     <td class='num' classList={{ 'compare-lead': m.lead < 0 }}>
                       {m.aValue}
                     </td>
@@ -361,7 +356,7 @@ function ComparisonBody(props: {
             <table class='data' aria-labelledby='compare-shared'>
               <thead>
                 <tr>
-                  <th class='compare-event-col'>Event</th>
+                  <th class='compare-event-col col-name'>Event</th>
                   <th class='num'>{props.a.name}</th>
                   <th class='col-secondary'>Deck</th>
                   <th class='num'>{props.b.name}</th>
@@ -374,8 +369,12 @@ function ComparisonBody(props: {
                     const cmp = finishCmp(ev.a, ev.b);
                     return (
                       <tr>
-                        <td class='compare-event-col'>
-                          <span class='cardname'>{prettyTournamentName(ev.tournamentId)}</span>
+                        <td class='compare-event-col col-name'>
+                          <span class='cardname'>{nameFromTournamentKey(ev.tournamentId)}</span>
+                          <span class='muted-cell compare-date'>
+                            <span class='compare-date-sep'> · </span>
+                            {tournamentDateLabel(ev.tournamentId)}
+                          </span>
                         </td>
                         <td class='num' classList={{ 'compare-lead': cmp === -1 }}>
                           <Show when={cmp === -1}>

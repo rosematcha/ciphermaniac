@@ -26,7 +26,8 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 10px 16px;
+  padding: 0 16px;
+  overflow: hidden;
   container-type: inline-size;
 }
 .au-row {
@@ -37,7 +38,7 @@
 }
 .au-head {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 44px 92px;
+  grid-template-columns: 12px minmax(0, 1fr) 44px 92px;
   gap: 10px;
   align-items: center;
   padding: 8px 0;
@@ -57,7 +58,8 @@
   color: var(--muted);
   background: none;
   border: 0;
-  padding: 2px;
+  padding: 0;
+  justify-self: start;
   cursor: pointer;
   transition: transform var(--ms-fast) var(--ease-base);
 }
@@ -102,12 +104,14 @@
   line-height: 1.5;
 }
 .au-modal-share {
+  /* "in 100%", so the chips line up whatever the share. */
+  min-width: 49px;
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .au-detail {
-  padding: 2px 0 12px 28px;
+  padding: 2px 0 4px 22px;
 }
 /* ---------- Copy strip (Copies per deck, Played in) ----------
    One bar split by copy count over a key. Each count keeps one shade
@@ -118,7 +122,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 16px 16px 12px;
+  padding: 16px 16px 8px;
 }
 .copy-strip.is-compact {
   background: none;
@@ -244,6 +248,11 @@
     justify-content: space-between;
     margin: 2px -4px 0;
   }
+  /* An Energy runs past one line, so its counts line up in columns. */
+  .cs-key:has(> :nth-child(6)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  }
   .cs-item {
     gap: 3px;
     padding: 0 4px;
@@ -261,7 +270,7 @@
 }
 @media (max-width: 640px) {
   .copy-strip {
-    padding: 14px 12px 10px;
+    padding: 14px 16px 0;
   }
   .cs-item:is(button, a) {
     height: 44px;
@@ -417,6 +426,15 @@
   padding: 14px 16px;
   animation: layer-in var(--ms-fast) var(--ease-base);
 }
+/* With room to spare, each label sits beside its chips. */
+.cards-filter-panel .group {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
+  padding-bottom: 0;
+  margin-bottom: 10px;
+  border-bottom: 0;
+}
 
 /* Full-width search + a square trigger sized to match the input's height —
    the round-1 complaint was mismatched heights, so both stretch to the row. */
@@ -439,29 +457,39 @@
 .control-row .filters-btn:not(.is-active) {
   width: 46px;
 }
+/* ---------- List view (CardsIndexPage) ----------
+   One line per row. On a tablet a long name shortens, then Type goes, so the
+   price is never cut off. */
+.col-type {
+  white-space: nowrap;
+}
+@media (max-width: 820px) {
+  .table-wrap:has(.col-type) .col-name {
+    width: 100%;
+    max-width: 0;
+  }
+}
+@media (max-width: 720px) {
+  .col-type {
+    display: none;
+  }
+}
+
 /* ---------- Bottom sheet ----------
    The structural .sheet* rules moved to styles/components.css: the
    BottomSheet component is shared, so its styles cannot live in one
    page's stylesheet. The sheet's groups, footer and apply button went
-   with them; what remains below is cards-only (captions, inline groups,
-   Clear), shared with the desktop panel through .filter-room. */
+   with them; what remains below is cards-only. */
 
-.sheet-body .group-caption,
-.filter-room .group-caption {
-  font-size: 11px;
-  color: var(--muted);
-  margin: -4px 0 9px;
-}
 /* Ace Spec collapses to one inline row: label left, toggle chip right. */
-.sheet-body .group-inline,
-.filter-room .group-inline {
+.sheet-body .group-inline {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 .sheet-body .group-inline .group-label,
-.filter-room .group-inline .group-label {
+.cards-filter-panel .group-label {
   margin: 0;
 }
 
@@ -484,7 +512,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
@@ -507,14 +535,19 @@
   padding-left: 16px;
   padding-right: 16px;
 }
+@media (pointer: coarse) {
+  .au-head {
+    min-height: 44px;
+  }
+}
 .au-row.is-open > .au-head {
   background: var(--surface-2);
 }
 .au-head.pi-arch {
-  grid-template-columns: 18px minmax(0, 1fr) 44px 92px 76px;
+  grid-template-columns: 12px minmax(0, 1fr) 44px 92px 76px;
 }
 .au-head.pi-arch.no-lists {
-  grid-template-columns: 18px minmax(0, 1fr) 44px 92px;
+  grid-template-columns: 12px minmax(0, 1fr) 44px 92px;
 }
 .pi-count {
   font-size: 12px;
@@ -524,8 +557,7 @@
   font-variant-numeric: tabular-nums;
 }
 .pi-fold {
-  padding: 10px 0 6px;
-  border-top: 1px solid var(--rule);
+  padding: 10px 0;
 }
 
 /* An opened archetype keeps a faint band down to its last line, edged by
@@ -545,7 +577,7 @@
 /* The lists under an opened archetype. */
 .pi-lists {
   border-top: 1px solid var(--rule);
-  margin: 0 0 4px 28px;
+  margin: 0 0 4px 22px;
 }
 .pi-list {
   border-bottom: 1px solid var(--rule);
@@ -555,11 +587,11 @@
 }
 .pi-list-head {
   display: grid;
-  grid-template-columns: 18px 78px minmax(0, 1fr) minmax(0, 1.6fr) 34px;
+  grid-template-columns: 12px 78px minmax(0, 1fr) minmax(0, 1.6fr) 34px;
   gap: 10px;
   align-items: center;
-  margin-left: 0;
-  padding: 8px 16px 8px 0;
+  margin-left: -8px;
+  padding: 8px 16px 8px 8px;
   font-size: 13px;
   cursor: pointer;
   user-select: none;
@@ -628,7 +660,7 @@
   justify-self: end;
 }
 .pi-list-body {
-  padding: 8px 0 14px 28px;
+  padding: 8px 0 14px 22px;
 }
 .pi-list-body .deck-inline-list a {
   color: var(--fg);
@@ -653,7 +685,7 @@
    layout is as tight as a phone. */
 @container (max-width: 440px) {
   .au-head.pi-arch {
-    grid-template-columns: 18px minmax(0, 1fr) 44px 92px;
+    grid-template-columns: 12px minmax(0, 1fr) 44px 92px;
   }
   .au-head.pi-arch .pi-count {
     display: none;
@@ -661,7 +693,7 @@
 }
 @container (max-width: 344px) {
   .au-head.pi-arch {
-    grid-template-columns: 14px minmax(0, 1fr) 40px 40px;
+    grid-template-columns: 12px minmax(0, 1fr) 40px 40px;
   }
   .au-head.pi-arch .au-modal-share {
     display: none;

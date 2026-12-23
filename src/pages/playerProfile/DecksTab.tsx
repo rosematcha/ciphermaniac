@@ -64,7 +64,7 @@ export function DecksSkeleton() {
               <span class='deck-group-stats'>
                 <For each={STAT_WIDTHS}>
                   {(width, slot) => (
-                    <span class='deck-group-stat' classList={{ 'is-record': slot() === 1 }}>
+                    <span class='deck-group-stat' classList={{ 'is-wide': slot() === 1 || slot() === 2 }}>
                       <Skeleton inline width={width} height='1em' style={STAT_LINE} />
                     </span>
                   )}
@@ -121,13 +121,13 @@ function DeckGroup(props: DeckGroupProps) {
             <b>{props.archetype.eventCount}</b>
             <small>{props.archetype.eventCount === 1 ? 'event' : 'events'}</small>
           </span>
-          <span class='deck-group-stat is-record'>
+          <span class='deck-group-stat is-wide'>
             <b>
               {props.archetype.wins}-{props.archetype.losses}-{props.archetype.ties}
             </b>
             <small>record</small>
           </span>
-          <span class='deck-group-stat'>
+          <span class='deck-group-stat is-wide'>
             <b>{games() ? `${formatPercent((props.archetype.wins / games()) * 100)} · n=${games()}` : '—'}</b>
             <small>win</small>
           </span>

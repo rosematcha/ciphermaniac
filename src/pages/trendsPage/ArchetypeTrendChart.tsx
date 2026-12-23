@@ -35,6 +35,8 @@ interface ArchetypeTrendChartProps {
 }
 
 const PADDING = { top: 16, right: 16, bottom: 32, left: 46 };
+/** A date label and a half, with a gap: closer than this to an end label, two would run together. */
+const MIN_TICK_GAP = 64;
 
 /**
  * Beside the rail, the card is stretched to the rail's height and the chart
@@ -171,7 +173,8 @@ export function ArchetypeTrendChart(props: ArchetypeTrendChartProps) {
       const anchor = idx === 0 ? 'start' : idx === count - 1 ? 'end' : 'middle';
       ticks.push({ label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), xPx: x(d), anchor });
     }
-    return ticks;
+    const last = ticks[ticks.length - 1];
+    return ticks.filter(t => t === last || last.xPx - t.xPx >= MIN_TICK_GAP);
   };
   // Dots only on a short window: on a two-week or smoothed line they are noise.
   const showDots = () => props.days.length <= 7;

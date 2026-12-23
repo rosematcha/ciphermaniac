@@ -3,6 +3,12 @@ import { capitalize } from './format';
 
 export type CardSupercategory = 'pokemon' | 'trainer' | 'energy';
 
+/** A category's first part as words: "supporter" is Supporter, "pokemon/basic" is Pokémon. */
+export function categoryName(category: string): string {
+  const [main] = category.split('/');
+  return main === 'pokemon' ? 'Pokémon' : capitalize(main);
+}
+
 /**
  * Map a card to its top-level TCG section. `category` is heterogeneous (flat
  * "trainer" in live data, deep "trainer/supporter" in snapshots), so prefix-match
@@ -26,11 +32,9 @@ export function categoryLabel(item: { category?: string }): string {
   if (!item.category) {
     return '—';
   }
-  const [main, sub] = item.category.split('/');
-  if (!sub) {
-    return capitalize(main);
-  }
-  return `${capitalize(main)} · ${capitalize(sub)}`;
+  const main = categoryName(item.category);
+  const [, sub] = item.category.split('/');
+  return sub ? `${main} · ${capitalize(sub)}` : main;
 }
 
 /**

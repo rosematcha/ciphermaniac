@@ -83,7 +83,7 @@ export function LiveSeatPage() {
         <Show when={seat()} fallback={<h1>Player not in this event</h1>}>
           {found => <h1>{found().name}</h1>}
         </Show>
-        <div class='hero-meta'>
+        <div class='hero-meta live-meta'>
           <A href={`/live/${params.slug}`}>{indexData()?.name ?? 'Live rounds'}</A>
           <Show when={seat()}>
             {found => (

@@ -45,6 +45,8 @@
   inset: 0;
 }
 .el-results {
+  /* From the edge of a row's hairline to its text. */
+  --el-inset: 6px;
   min-width: 0;
 }
 /* The seam and the map's filter button are phone-only; desktop has the filter bar. */
@@ -61,7 +63,7 @@
   align-items: center;
   gap: var(--space-3);
   height: 48px;
-  padding: 0 6px;
+  padding: 0 var(--el-inset);
   background: var(--bg);
   border-bottom: 1px solid var(--rule);
 }
@@ -285,6 +287,7 @@ body[data-mode='dark'] .lm-tile {
   color: var(--fg);
   font: inherit;
   font-size: var(--text-base);
+  text-overflow: ellipsis;
 }
 /* The row carries the focus ring (above), as bordered fields do site-wide. */
 .el-search-row .el-search-input:focus,
@@ -444,6 +447,7 @@ body[data-mode='dark'] .lm-tile {
   min-width: 52px;
   text-align: right;
   color: var(--fg);
+  font-size: var(--text-base);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -457,7 +461,7 @@ body[data-mode='dark'] .lm-tile {
   align-items: baseline;
   gap: 10px;
   margin: 0;
-  padding: 14px 6px 6px;
+  padding: 14px var(--el-inset) 6px;
   background: var(--bg);
   font-size: var(--text-base);
   font-weight: 600;
@@ -489,11 +493,11 @@ body[data-mode='dark'] .lm-tile {
 }
 .el-row {
   display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) auto 58px 52px;
+  grid-template-columns: 62px minmax(0, 1fr) auto 58px;
   gap: var(--space-3);
   align-items: center;
   width: 100%;
-  padding: 9px 6px;
+  padding: 9px var(--el-inset);
   text-align: left;
   font-size: var(--text-base);
   transition: background var(--ms-fast) var(--ease-base);
@@ -554,8 +558,7 @@ body[data-mode='dark'] .lm-tile {
   background: var(--accent-fg);
   mask: url('/logo.svg') center / contain no-repeat;
 }
-.el-dist,
-.el-fee {
+.el-dist {
   color: var(--muted);
   font-size: var(--text-sm);
   text-align: right;
@@ -563,6 +566,7 @@ body[data-mode='dark'] .lm-tile {
   font-variant-numeric: tabular-nums;
 }
 .el-fee {
+  display: block;
   color: var(--fg);
 }
 .el-kind.cup {
@@ -589,7 +593,7 @@ body[data-mode='dark'] .lm-tile {
 .el-details {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-2) 6px var(--space-4) 80px;
+  padding: var(--space-2) var(--el-inset) var(--space-4) calc(62px + var(--space-3) + var(--el-inset));
   font-size: var(--text-base);
   background: var(--surface);
   border-top: 1px solid var(--rule);
@@ -637,6 +641,7 @@ body[data-mode='dark'] .lm-tile {
 }
 .el-credit {
   margin-top: var(--space-4);
+  padding-inline: var(--el-inset);
   font-size: var(--text-sm);
   color: var(--muted);
 }
@@ -689,7 +694,7 @@ body[data-mode='dark'] .lm-tile {
     justify-content: space-between;
     gap: var(--space-3);
     min-height: 44px;
-    padding: 0 var(--space-3);
+    padding: 0 var(--gutter);
     font-size: var(--text-sm);
     color: var(--muted);
     text-align: left;
@@ -699,12 +704,17 @@ body[data-mode='dark'] .lm-tile {
   .el-seam-count {
     color: var(--fg);
   }
+  /* Rows run edge to edge, so their text lines up with the seam's and the top bar's. */
   .el-results {
+    --el-inset: var(--gutter);
     flex: 1 1 auto;
     min-height: 0;
-    padding: 0 var(--space-3) var(--space-4);
+    padding-bottom: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .el-results > .empty-state {
+    margin: var(--space-3);
   }
   .el-day-head {
     top: 0;
@@ -733,6 +743,9 @@ body[data-mode='dark'] .lm-tile {
     background: transparent;
     border: 0;
   }
+  .el-search.open .el-search-title {
+    padding-inline: 6px;
+  }
   .el-search.open .el-option {
     min-height: 52px;
     padding: 10px 6px;
@@ -749,6 +762,7 @@ body[data-mode='dark'] .lm-tile {
    at full height and the seam and list share the right. */
 @media (max-width: 900px) and (orientation: landscape) {
   .el-layout {
+    --gutter: var(--space-3);
     display: grid;
     grid-template-columns: minmax(0, 45%) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -790,7 +804,7 @@ body[data-mode='dark'] .lm-tile {
     grid-template-areas: 'time main';
   }
   .el-details {
-    padding-left: 6px;
+    padding-left: var(--el-inset);
   }
   .el-facts {
     grid-template-columns: minmax(0, 1fr);
@@ -798,6 +812,15 @@ body[data-mode='dark'] .lm-tile {
   }
   .el-facts dt:not(:first-child) {
     margin-top: var(--space-2);
+  }
+}
+
+/* Narrow columns, upright or beside the map: the main action takes the first
+   row, so the plain ones share the next. */
+@media (max-width: 640px), (max-width: 900px) and (orientation: landscape) {
+  .el-actions .btn-primary {
+    flex: 1 0 100%;
+    justify-content: center;
   }
 }
 

@@ -44,6 +44,7 @@ import { latestValue, resolved } from '../lib/resource';
 import type { CardItem } from '../types';
 import { Badge } from '../components/Badge';
 import { nameFromTournamentKey } from '../lib/format';
+import { categoryName } from '../lib/cardStats';
 import { buildPrintingRows, formatPrintPrice, type PrintingRow, withPrintOrder } from '../utils/printings';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
@@ -453,11 +454,8 @@ function CardPageBody(props: {
         <div class='title-block'>
           <h1>{props.card.name}</h1>
           <div class='card-meta-row'>
-            <Show when={props.card.category && !props.card.trainerType}>
-              <Badge>{categoryToBadge(props.card.category!)}</Badge>
-            </Show>
-            <Show when={props.card.trainerType}>
-              <Badge>{props.card.trainerType!}</Badge>
+            <Show when={props.card.trainerType ?? props.card.category}>
+              {kind => <Badge>{categoryName(kind())}</Badge>}
             </Show>
             <Show when={props.card.regulationMark}>
               <Badge variant='regulation'>Reg {props.card.regulationMark}</Badge>
@@ -465,7 +463,6 @@ function CardPageBody(props: {
             <Show when={banned()}>
               <Badge>Banned in {nameFromTournamentKey(props.tournament)}</Badge>
             </Show>
-            <span class='sep'>·</span>
             <span>
               {props.card.set} · #{props.card.number}
             </span>
@@ -762,11 +759,6 @@ function centerFrame(row: HTMLElement, index: number): void {
     row.scrollLeft += f.left - r.left - (r.width - f.width) / 2;
   }
   featherEdges(row);
-}
-
-function categoryToBadge(category: string): string {
-  const main = category.split('/')[0] ?? category;
-  return main.charAt(0).toUpperCase() + main.slice(1);
 }
 
 function CardPageSkeleton() {

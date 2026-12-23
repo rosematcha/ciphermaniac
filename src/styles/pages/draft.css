@@ -65,13 +65,8 @@
   color: var(--fg);
 }
 
-/* Tabs keep a 44px target on phones (DESIGN.md), the hit area growing into the gap. */
 .dr-tabs {
   margin-bottom: var(--space-4);
-}
-.dr-tabs [role='tab'] {
-  min-width: 44px;
-  min-height: 44px;
 }
 /* A locked tab's hint, under the strip on a phone, where the strip scrolls sideways and would clip its bubble. */
 .dr-tab-hint {
@@ -353,8 +348,9 @@
 }
 
 /* ---------- Player table ---------- */
+/* A sortable head's padding is its button's, or its label stops short of the figures. */
 .dr-table .data td,
-.dr-table .data th {
+.dr-table .data th:not(.sortable) {
   padding: 0 12px;
 }
 .dr-table .data td {
@@ -380,6 +376,7 @@
   gap: 6px;
 }
 .dr-picks {
+  width: 1%;
   text-align: right;
   white-space: nowrap;
 }
@@ -595,9 +592,8 @@
 }
 .dr-slip-exact .chip[aria-pressed='true'] {
   color: var(--fg);
-  border-color: var(--fg);
-  box-shadow: inset 0 0 0 1px var(--fg);
-  background: var(--surface-2);
+  box-shadow: inset 0 0 0 2px var(--fg);
+  background-color: var(--surface-2);
 }
 .dr-slip-note {
   margin: 0;
@@ -793,7 +789,8 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   align-items: stretch;
-  padding: 20px;
+  /* Cancel's own 44px makes up the rest of the 20px under it. */
+  padding: 20px 20px var(--space-2);
 }
 .dr-signin-head {
   margin: 0 0 4px;
@@ -966,6 +963,10 @@ body[data-mode='dark'] .dr-sso-google {
 
 /* ---------- Phones and narrow tablets ---------- */
 @media (max-width: 900px) {
+  .dr-tabs [role='tab'] {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .dr-buy,
   .dr-more-btn,
   .dr-slip-quick .chip,
@@ -973,11 +974,13 @@ body[data-mode='dark'] .dr-sso-google {
   .dr-offer .btn {
     min-height: 44px;
   }
+  .dr-slip-stake input {
+    height: 44px;
+  }
   .dr-slip-stake input,
   .dr-card-search,
   .dr-player-search,
   .dr-deck-search {
-    height: 44px;
     font-size: 16px;
   }
   /* The rules marker keeps its size; its tap target grows over the space around it. */
@@ -1018,7 +1021,11 @@ body[data-mode='dark'] .dr-sso-google {
   .dr-strip-form .dr-slip-actions {
     margin-top: var(--space-2);
   }
-  .dr-slip-stake {
+  .dr-strip-form .dr-slip-note {
+    order: 0;
+  }
+  .dr-slip-stake,
+  .dr-strip-form .dr-slip-stake {
     flex-direction: column;
     align-items: stretch;
     gap: 4px;
@@ -1070,6 +1077,18 @@ body[data-mode='dark'] .dr-sso-google {
   .dr-pick-line {
     gap: 8px;
   }
+  /* Three figures share one row, as on a desktop: the shared band's two columns leave a hole. */
+  .dr-stat-band {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dr-stat-band .stat-band-item {
+    flex-direction: column-reverse;
+    gap: 3px;
+    border-block: 0;
+  }
+  .dr-stat-band .stat-band-item + .stat-band-item {
+    border-left: 1px solid var(--rule);
+  }
   /* Draft's tables fit a phone with their secondary columns gone, so they wrap rather than scroll,
      and keep the site's sticky heads (as /players does). */
   .table-wrap.dr-table {
@@ -1093,7 +1112,7 @@ body[data-mode='dark'] .dr-sso-google {
     font-size: var(--text-body);
   }
   .dr-table .data td,
-  .dr-table .data th {
+  .dr-table .data th:not(.sortable) {
     padding-inline: 8px;
   }
   /* The two figure heads wrap to two lines, so the leaderboard fits a phone. */
@@ -1107,6 +1126,16 @@ body[data-mode='dark'] .dr-sso-google {
   }
   .dr-table .row-caret {
     margin-right: 4px;
+  }
+  /* A long username gives way, so the last figures stay on screen. */
+  .dr-leaders td:nth-child(2) {
+    width: 100%;
+    max-width: 0;
+  }
+  .dr-open {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .dr-table .data th.dr-player {
     padding-left: 26px;
@@ -1132,7 +1161,7 @@ body[data-mode='dark'] .dr-sso-google {
   }
   .dr-dialog.dr-signin {
     width: auto;
-    padding: 20px max(20px, env(safe-area-inset-left)) calc(28px + env(safe-area-inset-bottom));
+    padding: 20px max(20px, env(safe-area-inset-left)) calc(var(--space-2) + env(safe-area-inset-bottom));
   }
   .dr-input {
     font-size: 16px;

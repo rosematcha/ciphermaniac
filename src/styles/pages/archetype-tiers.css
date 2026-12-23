@@ -8,7 +8,7 @@
    real space between them keep each heading with its own cards, not the grid
    above. */
 .arche-tier + .arche-tier {
-  margin-top: var(--space-6);
+  margin-top: var(--space-5);
   padding-top: var(--space-5);
   border-top: 1px solid var(--rule);
 }
@@ -66,13 +66,13 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 72px;
-  padding: 12px;
+  padding: 4px;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
   text-align: center;
+  text-wrap: balance;
   color: var(--fg);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -86,4 +86,10 @@
 .cards-grid .card-cut-cell {
   aspect-ratio: 5 / 7;
   align-self: start;
+}
+/* With no card beside it to match, it is a plain button. */
+.cards-grid .card-cut-cell:only-child {
+  grid-column: span 2;
+  aspect-ratio: auto;
+  min-height: 44px;
 }

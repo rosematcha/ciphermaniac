@@ -98,8 +98,10 @@ function EventRow(props: {
           </span>
         </span>
         <span class={`badge el-kind ${props.event.kind}`}>{KIND_LABEL[props.event.kind]}</span>
-        <span class='el-dist'>{distance()}</span>
-        <span class='el-fee'>{props.event.fee ? formatFee(props.event.fee, props.event.cc) : ''}</span>
+        <span class='el-dist'>
+          {distance()}
+          <Show when={props.event.fee}>{fee => <span class='el-fee'>{formatFee(fee(), props.event.cc)}</span>}</Show>
+        </span>
       </button>
       <Show when={props.open}>
         <EventDetails event={props.event} id={eventPanelId(props.event.id)} />
