@@ -47,14 +47,21 @@ test('a page reloads once for a missing chunk, and never for an error of its own
   installPreloadRecovery();
   assert.equal(hasMissingFiles(), false);
 
-  const gone = new Error('Unable to preload CSS');
-  const event = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: gone });
-  window.dispatchEvent(event);
-  assert.equal(event.defaultPrevented, false, 'the import still rejects, so its caller can answer');
+  const failToLoad = (payload: Error) => {
+    const event = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload });
+    window.dispatchEvent(event);
+    return event;
+  };
+  const gone = new Error('Unable to preload CSS for /assets/Page.css');
+  assert.equal(failToLoad(gone).defaultPrevented, false, 'the import still rejects, so its caller can answer');
   assert.equal(hasMissingFiles(), true);
 
   assert.equal(claimReload(new Error('a bug in the page')), false);
   assert.equal(stored.size, 0, 'noting a failure does not spend the reload');
   assert.equal(claimReload(gone), true);
   assert.equal(claimReload(gone), false);
+
+  assert.equal(failToLoad(gone).defaultPrevented, true, 'after the reload, the page opens without its stylesheet');
+  const chunk = new Error('Failed to fetch dynamically imported module');
+  assert.equal(failToLoad(chunk).defaultPrevented, false, 'missing code still rejects');
 });
