@@ -211,6 +211,7 @@ test('the head keeps its height when the season arrives, from the schedule the b
 });
 
 test('a card pick opens in a dialog, places, and shows in My picks led by its art', async ({ page }) => {
+  await page.route('**/thumbnails/**', art => art.fulfill({ path: 'tests/fixtures/lighthouse/card-images/SM.avif' }));
   await open(page);
   await page.getByRole('tab', { name: 'Cards' }).click();
   const tile = page.getByRole('button', { name: `Pick: ${PICK}` });

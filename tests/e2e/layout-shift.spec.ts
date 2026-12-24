@@ -108,6 +108,10 @@ test.describe('layout shift', () => {
     test(`${route} settles without shifting @mobile`, async ({ page }) => {
       await page.addInitScript(OBSERVER);
       await throttle(page);
+      // The preview server has no card art, and art that never loads cannot shift anything.
+      await page.route('**/thumbnails/**', art =>
+        art.fulfill({ path: 'tests/fixtures/lighthouse/card-images/SM.avif' })
+      );
       await page.goto(route, { waitUntil: 'load' });
       // Until the second-tier resources (prices, win rates, trend files) have
       // landed — several of the shifts this guards against only happened when
