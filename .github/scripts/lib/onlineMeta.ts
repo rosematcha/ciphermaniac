@@ -235,15 +235,16 @@ async function gatherPairingsData(
         run.fetchJson(`/tournaments/${tournament.id}/standings`, { env: run.limitlessEnv })
       ]);
 
-      if (Array.isArray(pairings) && Array.isArray(standings)) {
-        pairingsData.push({
-          tournamentId: tournament.id,
-          pairings: (pairings as NonNullable<PairingData['pairings']>).filter(
-            match => counts(match.player1) && counts(match.player2)
-          ),
-          standings: standings as PairingData['standings']
-        });
+      if (!Array.isArray(pairings) || !Array.isArray(standings)) {
+        throw new Error('pairings or standings are not a list');
       }
+      pairingsData.push({
+        tournamentId: tournament.id,
+        pairings: (pairings as NonNullable<PairingData['pairings']>).filter(
+          match => counts(match.player1) && counts(match.player2)
+        ),
+        standings: standings as PairingData['standings']
+      });
     } catch (error) {
       run.warn(`[online-meta] Failed to fetch pairings for ${tournament.name}: ${(error as Error).message}`);
       failures.push({ tournamentId: tournament.id, name: tournament.name, message: (error as Error).message });
