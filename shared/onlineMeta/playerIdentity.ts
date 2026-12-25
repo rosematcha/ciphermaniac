@@ -6,9 +6,8 @@
  *     a re-registration), which the aggregator would otherwise publish as two
  *     unrelated careers;
  *   - the name a player wants shown, when the most recent registration is not
- *     it. `pickPrimaryName` takes the latest observed name, which is the right
- *     default and the wrong answer whenever the newer registration carries a
- *     name the player no longer uses.
+ *     it. The latest observed name is the right default and the wrong answer
+ *     whenever the newer registration carries a name the player no longer uses.
  *
  * Entries are keyed by canonical `playerId`. `aliasIds` fold into it (their
  * events, decks and profile all move under the canonical id); `displayName`

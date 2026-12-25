@@ -3,18 +3,15 @@
 /**
  * Career-wide player aggregator runner.
  *
- * Wires an R2-binding-shaped adapter (backed by the S3 SDK) into the same
- * `buildPlayerAggregates` worker code that runs in Cloudflare. The aggregator
- * is incremental via `players/_manifest.json`, so the first CI run back-fills
- * everything and subsequent runs only rewrite players whose tournament
- * membership changed.
+ * Runs `buildPlayerAggregates` over the events production serves. It is
+ * incremental via `players/_manifest.json`, so it writes only the player files
+ * whose contents changed; set FORCE_FULL_REBUILD to write every one.
  *
- * Reads:  reports/tournaments.json + reports/{key}/{players,decks,meta}.json
  * Writes: players/index.json, players/{id}/profile.json, players/{id}/decks.json,
  *         players/_manifest.json
  */
 
-import { boolEnv, requireEnv } from './lib/env.ts';
+import { boolEnv, r2Config } from './lib/env.ts';
 import process from 'node:process';
 import { createR2Client, createReportsBinding, putJson } from './lib/r2.mjs';
 import { buildPlayerAggregates } from '../../shared/onlineMeta/playerAggregator.ts';
@@ -23,21 +20,14 @@ import { loadEventSources } from './lib/build/productionRelease.ts';
 import { builderRevision, PLAYER_BUILD_FILES } from './lib/build/revision';
 import { buildTournamentCatalog } from './event-cli.ts';
 
-const R2_ACCOUNT_ID = requireEnv('R2_ACCOUNT_ID');
-const R2_ACCESS_KEY_ID = requireEnv('R2_ACCESS_KEY_ID');
-const R2_SECRET_ACCESS_KEY = requireEnv('R2_SECRET_ACCESS_KEY');
-const R2_BUCKET_NAME = requireEnv('R2_BUCKET_NAME');
+const config = r2Config();
 const FORCE_FULL_REBUILD = boolEnv('FORCE_FULL_REBUILD');
 
-const s3Client = createR2Client({
-  accountId: R2_ACCOUNT_ID,
-  accessKeyId: R2_ACCESS_KEY_ID,
-  secretAccessKey: R2_SECRET_ACCESS_KEY
-});
+const s3Client = createR2Client(config);
 
 // Aggregator uses bare keys (`reports/tournaments.json`, `players/index.json`)
 // so this binding does NOT prefix anything.
-const reportsBinding = createReportsBinding(s3Client, R2_BUCKET_NAME);
+const reportsBinding = createReportsBinding(s3Client, config.bucket);
 
 async function readJson<T>(key: string): Promise<T | null> {
   const object = await reportsBinding.get(key);
@@ -50,13 +40,10 @@ async function main() {
   const catalog = buildTournamentCatalog(Object.keys(sources));
   const productionBinding = {
     ...reportsBinding,
-    // The aggregator writes only players whose events changed, and each body carries a fresh
-    // generatedAt, so the binding's compare-first HEAD never matched: a wasted round trip a write.
-    put: (key: string, data: string, opts?: { httpMetadata?: { contentType?: string; cacheControl?: string } }) =>
-      putJson(s3Client, R2_BUCKET_NAME, key, data, {
-        contentType: opts?.httpMetadata?.contentType,
-        cacheControl: opts?.httpMetadata?.cacheControl
-      }),
+    // The aggregator writes only files whose contents changed, and each body carries a fresh
+    // generatedAt, so the binding's compare-first HEAD would never match: a wasted round trip a write.
+    put: (key: string, data: string, opts?: { httpMetadata?: { cacheControl?: string } }) =>
+      putJson(s3Client, config.bucket, key, data, { cacheControl: opts?.httpMetadata?.cacheControl }),
     get: (key: string) => {
       if (key === 'reports/tournaments.json') {
         return Promise.resolve({
@@ -70,7 +57,7 @@ async function main() {
     }
   };
   console.log('[player-aggregator]', {
-    bucket: R2_BUCKET_NAME,
+    bucket: config.bucket,
     forceFullRebuild: FORCE_FULL_REBUILD
   });
 
