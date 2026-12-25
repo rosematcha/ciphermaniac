@@ -15,6 +15,7 @@ import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { Section } from '../components/Section';
 import { ArchetypeCard, ArchetypeCardSkeleton } from '../components/ArchetypeCard';
 import { EmptyState } from '../components/EmptyState';
+import { Pending } from '../components/Pending';
 import { formatPercent } from '../lib/format';
 import { latestValue, resolved } from '../lib/resource';
 import { useTournament } from '../lib/tournamentContext';
@@ -49,9 +50,9 @@ const TOP_ARCHETYPES_COUNT = 10;
 export function HomePage() {
   const { tournament } = useTournament();
   const isOnlineScope = () => tournament() === ONLINE_META_NAME;
-  const [onlineArchetypes] = createResource(fetchOnlineArchetypes);
-  const [scopeArchetypes] = createResource(tournament, fetchArchetypes);
-  const [tournamentsList] = createResource(fetchTournamentsList);
+  const [onlineArchetypes, { refetch: refetchOnline }] = createResource(fetchOnlineArchetypes);
+  const [scopeArchetypes, { refetch: refetchScope }] = createResource(tournament, fetchArchetypes);
+  const [tournamentsList, { refetch: refetchList }] = createResource(fetchTournamentsList);
   const [upcoming] = createResource(fetchUpcomingTournaments);
 
   // Non-suspending reads: keep navigation instant and let the skeleton /
@@ -126,9 +127,11 @@ export function HomePage() {
           <Show
             when={archetypesData()}
             fallback={
-              <div class='gallery-grid'>
-                <For each={Array.from({ length: TOP_ARCHETYPES_COUNT })}>{() => <ArchetypeCardSkeleton />}</For>
-              </div>
+              <Pending of={scopeArchetypes} onRetry={() => Promise.all([refetchScope(), refetchOnline()])}>
+                <div class='gallery-grid'>
+                  <For each={Array.from({ length: TOP_ARCHETYPES_COUNT })}>{() => <ArchetypeCardSkeleton />}</For>
+                </div>
+              </Pending>
             }
           >
             <Show
@@ -184,7 +187,8 @@ export function HomePage() {
       </Show>
 
       <MajorsSplit
-        tournaments={tournamentsListData()}
+        tournaments={tournamentsList}
+        onRetry={refetchList}
         upcoming={resolved(upcoming)}
         upcomingLoading={upcoming.loading}
       />

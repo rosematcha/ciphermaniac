@@ -11,6 +11,7 @@ import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { SortTh } from '@ciphermaniac/design/components/SortTh';
 import { type SkeletonColumn, TableSkeleton } from '@ciphermaniac/design/components/TableSkeleton';
 import { EmptyState } from '../components/EmptyState';
+import { Pending } from '../components/Pending';
 import { ArchetypeCard, ArchetypeCardSkeleton } from '../components/ArchetypeCard';
 import { ArchetypeIcons } from '../components/ArchetypeIcon';
 import { createPersistentViewMode } from '../lib/persistentSignal';
@@ -32,7 +33,7 @@ const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
 
 export function ArchetypesIndexPage() {
   const { tournament } = useTournament();
-  const [archetypes] = createResource(tournament, fetchArchetypes);
+  const [archetypes, { refetch }] = createResource(tournament, fetchArchetypes);
   // For event views, fetch the online-meta archetypes as an image fallback when
   // the event index ships without thumbnails/signature cards. A format's
   // archetypes are a different game, so Standard art would mislabel them.
@@ -110,13 +111,15 @@ export function ArchetypesIndexPage() {
         <Show
           when={archetypesData()}
           fallback={
-            <Show when={viewMode() === 'grid'} fallback={<ListSkeleton />}>
-              <div class='arche-gallery'>
-                <div class='gallery-grid'>
-                  <For each={Array.from({ length: 8 })}>{() => <ArchetypeCardSkeleton />}</For>
+            <Pending of={archetypes} onRetry={refetch}>
+              <Show when={viewMode() === 'grid'} fallback={<ListSkeleton />}>
+                <div class='arche-gallery'>
+                  <div class='gallery-grid'>
+                    <For each={Array.from({ length: 8 })}>{() => <ArchetypeCardSkeleton />}</For>
+                  </div>
                 </div>
-              </div>
-            </Show>
+              </Show>
+            </Pending>
           }
         >
           <Show

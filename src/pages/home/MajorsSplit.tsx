@@ -1,4 +1,4 @@
-import { createResource, For, Show } from 'solid-js';
+import { createResource, For, type Resource, Show } from 'solid-js';
 import { A } from '@solidjs/router';
 import {
   fetchMajorWinners,
@@ -12,6 +12,7 @@ import { nameFromTournamentKey, parseISODate, shortDateParts } from '../../lib/f
 import { scopeHref } from '../../lib/scopeUrl';
 import { ArchetypeIcons } from '../../components/ArchetypeIcon';
 import { EmptyState } from '../../components/EmptyState';
+import { Pending } from '../../components/Pending';
 import { Section } from '../../components/Section';
 import type { UpcomingEvent, UpcomingPayload } from '../../../shared/upcomingTypes.js';
 
@@ -63,19 +64,28 @@ function RowsSkeleton() {
 
 /** Recent majors beside upcoming ones: one ruled row each, the winner's deck or the countdown at the end. */
 export function MajorsSplit(props: {
-  tournaments: string[] | undefined;
+  tournaments: Resource<string[]>;
+  onRetry: () => unknown;
   upcoming: UpcomingPayload | null | undefined;
   upcomingLoading: boolean;
 }) {
   const [winners] = createResource(fetchMajorWinners);
-  const recent = () => majorTournaments(props.tournaments ?? []).slice(0, ROWS);
+  const tournaments = () => resolved(props.tournaments);
+  const recent = () => majorTournaments(tournaments() ?? []).slice(0, ROWS);
   const next = () => (props.upcoming?.events ?? []).filter(e => MAJOR_TYPES.has(e.type)).slice(0, ROWS);
   const winner = (key: string) => resolved(winners)?.[key];
 
   return (
     <div class='home-split'>
       <Section title='Recent majors'>
-        <Show when={props.tournaments} fallback={<RowsSkeleton />}>
+        <Show
+          when={tournaments()}
+          fallback={
+            <Pending of={props.tournaments} onRetry={props.onRetry}>
+              <RowsSkeleton />
+            </Pending>
+          }
+        >
           <Show when={recent().length > 0} fallback={<EmptyState title='No recent majors.' />}>
             <ul class='home-majors'>
               <For each={recent()}>

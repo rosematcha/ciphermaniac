@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, type JSX, onMount, Show } from 'solid-js';
+import { createMemo, createResource, createSignal, For, type JSX, onMount, type Resource, Show } from 'solid-js';
 import { A } from '@solidjs/router';
 import {
   fetchMajorsTrendReport,
@@ -26,6 +26,7 @@ import { Section } from '../components/Section';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
+import { Pending } from '../components/Pending';
 import { createPersistentSignal } from '../lib/persistentSignal';
 import { latestValue } from '../lib/resource';
 import { defaultOnlineWindow, ONLINE_WINDOW_DAYS, type OnlineWindow, sliceCardMovers } from './trendsPage/model';
@@ -168,7 +169,7 @@ function Controls(props: { state: TrendsState; showMetric: boolean }) {
 }
 
 function OnlineView(props: { state: TrendsState }) {
-  const [trends] = createResource(fetchOnlineTrendReport);
+  const [trends, { refetch }] = createResource(fetchOnlineTrendReport);
   const trendsData = () => latestValue(trends);
   const weekly = (): WeeklyReport | undefined => trendsData()?.weekly;
 
@@ -189,6 +190,8 @@ function OnlineView(props: { state: TrendsState }) {
       <ChartSection
         state={props.state}
         loaded={trendsData() !== undefined}
+        report={trends}
+        onRetry={refetch}
         series={chart().series}
         days={chart().days}
         showMetric={weekly() !== undefined}
@@ -214,7 +217,7 @@ function OnlineView(props: { state: TrendsState }) {
 }
 
 function MajorsView(props: { state: TrendsState }) {
-  const [report] = createResource(fetchMajorsTrendReport);
+  const [report, { refetch }] = createResource(fetchMajorsTrendReport);
   const reportData = () => latestValue(report);
   const windowResult = createMemo<MajorsWindowResult | null>(
     () => reportData()?.windows[props.state.majorsWindow()] ?? null
@@ -238,6 +241,8 @@ function MajorsView(props: { state: TrendsState }) {
       <ChartSection
         state={props.state}
         loaded={reportData() !== undefined}
+        report={report}
+        onRetry={refetch}
         series={chart().series}
         days={chart().days}
         showMetric={false}
@@ -275,6 +280,8 @@ function MajorsView(props: { state: TrendsState }) {
 function ChartSection(props: {
   state: TrendsState;
   loaded: boolean;
+  report: Resource<unknown>;
+  onRetry: () => unknown;
   series: ArchetypeSeries[];
   days: DayBin[];
   showMetric: boolean;
@@ -340,7 +347,14 @@ function ChartSection(props: {
           <Controls state={props.state} showMetric={props.showMetric} />
         </span>
       </div>
-      <Show when={props.loaded} fallback={<Skeleton height='360px' />}>
+      <Show
+        when={props.loaded}
+        fallback={
+          <Pending of={props.report} onRetry={props.onRetry}>
+            <Skeleton height='360px' />
+          </Pending>
+        }
+      >
         <Show when={props.series.length > 0} fallback={props.empty}>
           <div class='trends-chart-layout'>
             <div class='trends-chart-cell'>

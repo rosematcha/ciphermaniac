@@ -4,6 +4,7 @@ import { CardImage } from '../components/CardImage';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
+import { Pending } from '../components/Pending';
 import { resolved } from '../lib/resource';
 import { cardSupercategory } from '../lib/cardStats';
 import '../styles/card-grid.css';
@@ -105,7 +106,7 @@ function categoryOf(item: MasterItem): CategoryFilter {
 
 export function InLovingMemoryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [index] = createResource(fetchIndex);
+  const [index, { refetch: refetchIndex }] = createResource(fetchIndex);
   // Non-suspending read (see lib/resource.ts).
   const indexData = () => resolved(index);
   const [category, setCategory] = createSignal<CategoryFilter>('all');
@@ -148,8 +149,12 @@ export function InLovingMemoryPage() {
   const showDetailOnly = () => isNarrow() && Boolean(effectiveSlug());
   /** Phone, nothing chosen yet: show the list, hide everything else. */
   const showListOnly = () => isNarrow() && !effectiveSlug();
+  /** Cards are on their way: an archetype is chosen, or desktop is about to pick one. */
+  const expectsCards = () => Boolean(effectiveSlug()) || (index.loading && !isNarrow());
 
-  const [master] = createResource(effectiveSlug, s => (s ? fetchMaster(s) : Promise.resolve(null)));
+  const [master, { refetch: refetchMaster }] = createResource(effectiveSlug, s =>
+    s ? fetchMaster(s) : Promise.resolve(null)
+  );
   // Archetype-keyed: show the loading grid on switch, not the previous
   // archetype's cards.
   const masterData = () => resolved(master);
@@ -218,7 +223,14 @@ export function InLovingMemoryPage() {
       </Show>
 
       <Show when={!showDetailOnly()}>
-        <Show when={indexData() && indexData()!.archetypes.length > 0} fallback={<Skeleton height='80px' />}>
+        <Show
+          when={indexData() && indexData()!.archetypes.length > 0}
+          fallback={
+            <Pending of={index} onRetry={refetchIndex}>
+              <Skeleton height='80px' />
+            </Pending>
+          }
+        >
           <div class='ilm-picker' role='radiogroup' aria-label='Pick an archetype'>
             <For each={indexData()!.archetypes}>
               {a => {
@@ -278,8 +290,10 @@ export function InLovingMemoryPage() {
       <Show
         when={masterData() && masterData()!.items.length > 0}
         fallback={
-          <Show when={!showListOnly()}>
-            <MasterLoading />
+          <Show when={expectsCards()}>
+            <Pending of={master} onRetry={refetchMaster}>
+              <MasterLoading />
+            </Pending>
           </Show>
         }
       >

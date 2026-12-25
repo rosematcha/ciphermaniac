@@ -6,6 +6,7 @@ import { Section } from '../components/Section';
 import { SearchInput } from '../components/Chip';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
+import { Pending } from '../components/Pending';
 import { InfoTip } from '@ciphermaniac/design/components/InfoTip';
 import { resolved } from '../lib/resource';
 import type { PlayerIndexSlimEntry, PlayerProfile } from '../types';
@@ -33,8 +34,9 @@ export function PlayerComparePage() {
   const [index] = createResource(() => (indexRequested() ? 'load' : null), fetchPlayerIndexSlim);
   const indexData = () => resolved(index) ?? [];
 
-  const [profileA] = createResource(() => params.a ?? null, fetchPlayerProfile);
-  const [profileB] = createResource(() => params.b ?? null, fetchPlayerProfile);
+  const [profileA, { refetch: refetchA }] = createResource(() => params.a ?? null, fetchPlayerProfile);
+  const [profileB, { refetch: refetchB }] = createResource(() => params.b ?? null, fetchPlayerProfile);
+  const retry = () => void Promise.all([refetchA(), refetchB()]);
   const a = () => resolved(profileA);
   const b = () => resolved(profileB);
 
@@ -70,6 +72,7 @@ export function PlayerComparePage() {
           label='Player 1'
           index={indexData()}
           selected={a()}
+          loading={profileA.loading}
           selectedId={params.a}
           otherId={params.b}
           onPick={id => setSlot('a', id)}
@@ -79,6 +82,7 @@ export function PlayerComparePage() {
           label='Player 2'
           index={indexData()}
           selected={b()}
+          loading={profileB.loading}
           selectedId={params.b}
           otherId={params.a}
           onPick={id => setSlot('b', id)}
@@ -98,9 +102,11 @@ export function PlayerComparePage() {
             <Show
               when={a() === null || b() === null}
               fallback={
-                <section>
-                  <Skeleton height='240px' />
-                </section>
+                <Pending of={profileA.state === 'errored' ? profileA : profileB} onRetry={retry}>
+                  <section>
+                    <Skeleton height='240px' />
+                  </section>
+                </Pending>
               }
             >
               <EmptyState
@@ -121,6 +127,7 @@ function PlayerSlot(props: {
   label: string;
   index: PlayerIndexSlimEntry[];
   selected: PlayerProfile | null | undefined;
+  loading: boolean;
   selectedId: string | undefined;
   otherId: string | undefined;
   onPick: (id: string) => void;
@@ -185,9 +192,11 @@ function PlayerSlot(props: {
           <Show
             when={props.selected}
             fallback={
-              // undefined = still loading; null = fetched, no such profile.
-              <Show when={props.selected === null} fallback={<Skeleton width='160px' height='20px' />}>
-                <span class='muted-cell'>Player not found</span>
+              // null = fetched, no such profile.
+              <Show when={!props.loading} fallback={<Skeleton width='160px' height='20px' />}>
+                <Show when={props.selected === null}>
+                  <span class='muted-cell'>Player not found</span>
+                </Show>
               </Show>
             }
           >
