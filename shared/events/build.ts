@@ -7,7 +7,7 @@
  * @module shared/events/build
  */
 
-import { CELL_DEGREES, shardByCell } from './cells';
+import { shardByCell } from './cells';
 import { normalizeEvent, type SkipReason } from './normalize';
 import {
   EVENT_KINDS,
@@ -205,7 +205,6 @@ export function buildLocatorArtifacts(raw: unknown[], options: BuildOptions): Lo
     generation: generationId(options.now),
     generatedAt,
     source: options.source,
-    cellDegrees: CELL_DEGREES,
     cells: Object.fromEntries([...cells.entries()].map(([key, cell]) => [key, cell.events.length])),
     countries: [...new Set(events.map(event => event.cc))].sort(),
     kinds: countKinds(events),

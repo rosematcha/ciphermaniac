@@ -159,28 +159,12 @@ export interface BuildTrendReportOptions {
   windowStart?: string | Date;
   windowEnd?: string | Date;
   minAppearances?: number;
-  seriesLimit?: number;
   /**
    * Days with fewer decks than this across every event are left out of the
    * daily timelines. A day carried by one small event plots as a cliff for
    * every archetype at once. Default 0 (keep every day).
    */
   minDayDecks?: number;
-}
-
-/** Options for buildCardTrendReport */
-export interface BuildCardTrendReportOptions {
-  now?: string | Date;
-  windowStart?: string | Date;
-  windowEnd?: string | Date;
-  minAppearances?: number;
-  topCount?: number;
-  /**
-   * Synonym database used to collapse reprints / variant printings into a
-   * single trend entry. When omitted, card keys are kept raw and reprints
-   * appear as separate rows.
-   */
-  synonymDb?: import('../data/cardIdentity').SynonymDatabase | null;
 }
 
 /** Trend report result structure */
@@ -193,9 +177,6 @@ export interface TrendReportResult {
   minAppearances: number;
   archetypeCount: number;
   series: TrendSeriesEntry[];
-  tournaments: TournamentWithDeckCount[];
-  totalArchetypes?: number;
-  cardTrends?: CardTrendsResult;
 }
 
 /** Single archetype trend series entry */
@@ -205,10 +186,6 @@ export interface TrendSeriesEntry {
   totalDecks: number;
   appearances: number;
   avgShare: number;
-  maxShare: number;
-  peakShare: number;
-  minShare: number;
-  successTotals: Record<string, number>;
   timeline: DailyTimelineEntry[];
 }
 
@@ -218,17 +195,6 @@ interface DailyTimelineEntry {
   decks: number;
   totalDecks: number;
   share: number;
-}
-
-/** Tournament with deck count for trend reports */
-interface TournamentWithDeckCount {
-  id: string;
-  name?: string;
-  date?: string | null;
-  deckTotal: number;
-  players?: number | null;
-  format?: string | null;
-  platform?: string | null;
 }
 
 /** Loose card input: a partial CardEntry as found in snapshots and fixtures */
@@ -261,22 +227,7 @@ export interface TrendDeckInput {
 /** Loose tournament input accepted by the trend builders */
 export interface TrendTournamentInput {
   id: string;
-  name?: string;
   date?: string | null;
-  players?: number | null;
-  format?: string | null;
-  platform?: string | null;
-  deckTotal?: number;
-}
-
-/** Card trends result structure */
-export interface CardTrendsResult {
-  generatedAt: string;
-  windowStart: string | null;
-  windowEnd: string | null;
-  cardsAnalyzed: number;
-  rising: CardTrendItem[];
-  falling: CardTrendItem[];
 }
 
 // Player-aggregate types live in `shared/playerTypes.ts` so the cron-side
@@ -294,21 +245,6 @@ export type {
   PlayerRoundOutcome,
   PlayerTournamentEntry
 } from '../playerTypes';
-
-/** Individual card trend item */
-export interface CardTrendItem {
-  key: string;
-  name: string;
-  set: string | null;
-  number: string | null;
-  appearances: number;
-  startShare: number;
-  endShare: number;
-  delta: number;
-  currentShare: number;
-  recentAvg: number;
-  startAvg: number;
-}
 
 // ---------------------------------------------------------------------------
 // Weekly report: this week against last, built by shared/onlineMeta/weeklyBuilder.ts
@@ -387,10 +323,6 @@ export interface WeeklyMoverDriver {
   displayName: string;
   /** Share points of the card's change attributable to this archetype. */
   total: number;
-  /** The part from the archetype itself growing or shrinking. */
-  mix: number;
-  /** The part from the archetype's lists adding or cutting the card. */
-  adoption: number;
 }
 
 export interface WeeklyMover {
@@ -402,8 +334,6 @@ export interface WeeklyMover {
   share: number;
   priorShare: number;
   delta: number;
-  mix: number;
-  adoption: number;
   drivers: WeeklyMoverDriver[];
 }
 

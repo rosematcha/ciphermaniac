@@ -1,6 +1,6 @@
 /**
- * Head-to-head matchup data: per-tournament matchup profiles, the online
- * archetype trends payload they fall back to, and each archetype's rounds,
+ * Head-to-head matchup data: per-tournament matchup profiles, each online
+ * archetype's matchups, and each archetype's rounds,
  * which the Matchups tab recounts under the page's filters.
  * @module src/lib/data/matchups
  */
@@ -13,7 +13,7 @@ import {
   ROUND_RESULTS,
   type RoundRow
 } from '../../../shared/data/reports/archetypeRounds';
-import type { ArchetypeTrends, OnlineMatchupRecord } from './archetypeTrends';
+import type { OnlineMatchupRecord } from './archetypeTrends';
 
 export type { OnlineMatchupRecord };
 
@@ -43,23 +43,17 @@ export interface MatchupPair {
   weightedWinsA: number;
   weightedWinsB: number;
   weightedTies: number;
-  weightedWinRateA: number;
-  weightedWinRateB: number;
   weightedMatches: number;
 }
 
 export interface MatchupProfile {
   name: MatchupWeighting;
-  matchesConsidered: number;
-  weightedMatches: number;
   byArchetypePair: MatchupPair[];
 }
 
 export interface MatchupProfilesPayload {
   generatedAt: string;
   tournament: { id: string; labsCode?: string; name: string; players: number; division?: string };
-  phaseMultipliers: Record<string, number>;
-  qualityModel: Record<string, unknown>;
   // Partial: new files omit 'phaseWeighted'; old files may still have it.
   profiles: Partial<Record<MatchupWeighting, MatchupProfile>>;
 }
@@ -76,34 +70,22 @@ export function fetchMatchupProfiles(tournament: string): Promise<MatchupProfile
 }
 
 /**
- * An archetype's trends from a rolling scope (the online meta or a format).
- * The Matchups tab, the win-rate stat and the Changes tab all read it through
- * here, so they share one download (the data client keeps it for its TTL).
- * @param tournament - The scope key
- * @param archetypeBase - The archetype's folder name
- * @returns The trends, or null when the scope has none for it or the file is malformed
- */
-export async function fetchArchetypeTrends(tournament: string, archetypeBase: string): Promise<ArchetypeTrends | null> {
-  const [raw, { parseArchetypeTrends }] = await Promise.all([
-    fetchJsonOptional<unknown>(
-      `${tournamentPath(tournament)}/archetypes/${encodeURIComponent(archetypeBase)}/trends.json`
-    ),
-    import('./archetypeTrends')
-  ]);
-  return raw === null ? null : parseArchetypeTrends(raw);
-}
-
-/**
- * Online-meta matchups. The online pipeline doesn't emit `matchupProfiles.json`;
- * it embeds a `matchups` map (opponent label → record) inside each archetype's
- * `trends.json` (built by `generateArchetypeTrends` → `buildMatchupMatrix`). Returns
- * null if the archetype has no trends file or no matchups.
+ * An archetype's matchups from a rolling scope (the online meta or a format):
+ * a map of opponent label to record in its `trends.json`, built by
+ * `buildMatchupMatrix`. Majors use `matchupProfiles.json` instead. Null when
+ * the scope has no file for the archetype or the file has no matchups.
  */
 export async function fetchArchetypeMatchupsOnline(
   tournament: string,
   archetypeBase: string
 ): Promise<Record<string, OnlineMatchupRecord> | null> {
-  return (await fetchArchetypeTrends(tournament, archetypeBase))?.matchups ?? null;
+  const [raw, { parseArchetypeMatchups }] = await Promise.all([
+    fetchJsonOptional<unknown>(
+      `${tournamentPath(tournament)}/archetypes/${encodeURIComponent(archetypeBase)}/trends.json`
+    ),
+    import('./archetypeTrends')
+  ]);
+  return raw === null ? null : parseArchetypeMatchups(raw);
 }
 
 /**

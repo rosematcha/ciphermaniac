@@ -84,7 +84,6 @@ export interface LocatorIndex {
   generatedAt: string;
   /** Human-facing page for the upstream data, for attribution. */
   source: string;
-  cellDegrees: number;
   /** Cell key to event count. Only cells with events are listed. */
   cells: Record<string, number>;
   /** Countries with at least one event, ISO alpha-2, sorted. */
@@ -185,7 +184,6 @@ export interface LocalsIndex {
   /** When any cell last changed. */
   updatedAt: string;
   source: string;
-  cellDegrees: number;
   /** How many days ahead the producer looked; weekly slots are shown that far. */
   horizonDays: number;
   /** Cell key to its slot count and content hash. Only cells with locals are listed. */

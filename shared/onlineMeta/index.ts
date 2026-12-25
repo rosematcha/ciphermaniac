@@ -9,5 +9,5 @@
 export { DEFAULT_MIN_FIELD_PLAYERS, fetchRecentOnlineTournaments, gatherDecks } from './tournamentFetcher';
 export { compileExclusions } from './exclusions';
 export { utcDayWindow } from './window';
-export { buildTrendReport, buildCardTrendReport } from './archetypeBuilder';
+export { buildTrendReport } from './archetypeBuilder';
 export { appendTrendHistory, buildWeeklyReport } from './weeklyBuilder';

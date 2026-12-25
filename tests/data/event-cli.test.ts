@@ -65,7 +65,6 @@ test('rejects a malformed normalized event with collected errors (never publishe
 
 const LABS_SOURCE = {
   labsCode: '0099',
-  fetchedAt: '2026-07-13T00:00:00.000Z',
   meta: { name: 'Src Event', date: '2026-07-01', players: 2, hasDay2: false },
   standings: [
     { tpId: 1, name: 'A', placement: 1, wins: 1, losses: 0, ties: 0, deckName: 'Gardevoir ex' },

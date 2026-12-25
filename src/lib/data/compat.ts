@@ -9,7 +9,6 @@
  *   archetype report in deck order.
  * - {@link normalizeIndexPercentScale} detects an archetype index still written
  *   on the 0-1 fraction scale instead of 0-100.
- * - {@link canonicalizeCardTrendEntries} re-keys trend rows onto canonical UIDs.
  *
  * `canonicalizedAt`-marked payloads are already
  * build-time canonicalized and pass through UNTOUCHED — re-mapping them would
@@ -20,19 +19,6 @@ import { getCanonicalCardFromData, type SynonymDatabase } from '../../../shared/
 import { itemUid, parseCardUid } from '../../../shared/data/cardIdentity';
 import { calculatePercentage } from '../../../shared/reportUtils.js';
 import type { ArchetypeIndexEntry, CardDistributionEntry, CardItem } from '../../types';
-
-/**
- * The identifying fields {@link canonicalizeCardTrendEntries} rewrites. Declared
- * structurally rather than imported so the trends payload type can stay with
- * the trends code.
- */
-export interface CanonicalizableTrendEntry {
-  key: string;
-  name: string;
-  set: string | null;
-  number: string | null;
-  appearances: number;
-}
 
 export type AnyCardItem = CardItem & {
   deckInstances?: Array<{ deckId: string; count: number; archetype?: string }>;
@@ -192,37 +178,6 @@ function recomputeStats(item: AnyCardItem, deckTotal: number): void {
   for (const d of item.dist ?? []) {
     d.percent = calculatePercentage(d.players ?? 0, item.found ?? 0);
   }
-}
-
-/**
- * Canonicalize the `cardTrends` portion of the trends payload. Updates each
- * entry's identifying fields (`key`, `set`, `number`, `name`) to canonical
- * and dedupes by canonical key (keeping the entry with higher `appearances`).
- *
- * Time-series shares are NOT re-aggregated; the trend file was built with
- * canonicalized aggregates at generation time, so the entry we keep already
- * represents the merged time series for that card.
- */
-export function canonicalizeCardTrendEntries<T extends CanonicalizableTrendEntry>(
-  entries: T[],
-  db: SynonymDatabase
-): T[] {
-  const grouped = new Map<string, T>();
-  for (const entry of entries) {
-    const canonicalKey = getCanonicalCardFromData(db, entry.key);
-    const canonicalParts = parseCardUid(canonicalKey);
-    const next: T = { ...entry, key: canonicalKey };
-    if (canonicalParts) {
-      next.name = canonicalParts.name;
-      next.set = canonicalParts.set;
-      next.number = canonicalParts.number;
-    }
-    const prev = grouped.get(canonicalKey);
-    if (!prev || (next.appearances ?? 0) > (prev.appearances ?? 0)) {
-      grouped.set(canonicalKey, next);
-    }
-  }
-  return Array.from(grouped.values());
 }
 
 /**

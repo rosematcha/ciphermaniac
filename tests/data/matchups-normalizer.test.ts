@@ -26,8 +26,6 @@ function pair(p: Partial<MatchupPair> & Pick<MatchupPair, 'archetypeA' | 'archet
     weightedWinsA: 0,
     weightedWinsB: 0,
     weightedTies: 0,
-    weightedWinRateA: 0,
-    weightedWinRateB: 0,
     weightedMatches: 0,
     ...p
   };
@@ -43,7 +41,7 @@ function pair(p: Partial<MatchupPair> & Pick<MatchupPair, 'archetypeA' | 'archet
 }
 
 function profile(pairs: MatchupPair[]): MatchupProfile {
-  return { name: 'all', matchesConsidered: 0, weightedMatches: 0, byArchetypePair: pairs };
+  return { name: 'all', byArchetypePair: pairs };
 }
 
 // Real-shape fixture mirroring observed Turin values (ties folded as 0.5 into winsA/B).

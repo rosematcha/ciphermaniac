@@ -29,10 +29,9 @@ import { EmptyState } from '../components/EmptyState';
 import { Pending } from '../components/Pending';
 import { createPersistentSignal } from '../lib/persistentSignal';
 import { latestValue } from '../lib/resource';
-import { defaultOnlineWindow, ONLINE_WINDOW_DAYS, type OnlineWindow, sliceCardMovers } from './trendsPage/model';
+import { defaultOnlineWindow, ONLINE_WINDOW_DAYS, type OnlineWindow } from './trendsPage/model';
 import {
   changeArrow,
-  chartFromDaily,
   chartFromWeekly,
   type ChartMetric,
   MAX_LINES,
@@ -153,8 +152,7 @@ function Controls(props: { state: TrendsState; showMetric: boolean }) {
           onSelect={s().setOnlineWindow}
           ariaLabel='Window'
         />
-        {/* Only a file with the weekly block carries top-10% shares; the older
-            daily series has nothing for the switch to show. */}
+        {/* Only the weekly block carries top-10% shares. */}
         <Show when={props.showMetric}>
           <Segmented<ChartMetric>
             options={METRIC_OPTIONS}
@@ -174,16 +172,13 @@ function OnlineView(props: { state: TrendsState }) {
   const weekly = (): WeeklyReport | undefined => trendsData()?.weekly;
 
   const chart = createMemo(() => {
-    const data = trendsData();
-    const days = ONLINE_WINDOW_DAYS[props.state.onlineWindow()];
-    if (!data) {
+    const report = weekly();
+    if (!report) {
       return { series: [] as ArchetypeSeries[], days: [] as DayBin[] };
     }
-    return data.weekly ? chartFromWeekly(data.weekly, metric(), days) : chartFromDaily(data.trendReport, days);
+    return chartFromWeekly(report, props.state.metric(), ONLINE_WINDOW_DAYS[props.state.onlineWindow()]);
   });
-  // Top-10% shares exist only in the weekly block; without it the chart is share.
-  const metric = (): ChartMetric => (weekly() ? props.state.metric() : 'share');
-  const yLabel = () => (metric() === 'top10' ? 'Share of top-10% finishes' : 'Meta share (%)');
+  const yLabel = () => (props.state.metric() === 'top10' ? 'Share of top-10% finishes' : 'Meta share (%)');
 
   return (
     <>
@@ -203,13 +198,15 @@ function OnlineView(props: { state: TrendsState }) {
           />
         }
       />
-      <Show when={weekly()}>{w => <DeckBlocks weekly={w()} />}</Show>
-      <Show when={weekly()} fallback={<LegacyMovers payload={trendsData()} />}>
+      <Show when={weekly()}>
         {w => (
-          <MoverSection
-            rising={w().movers.rising.slice(0, MOVER_TILES)}
-            falling={w().movers.falling.slice(0, MOVER_TILES)}
-          />
+          <>
+            <DeckBlocks weekly={w()} />
+            <MoverSection
+              rising={w().movers.rising.slice(0, MOVER_TILES)}
+              falling={w().movers.falling.slice(0, MOVER_TILES)}
+            />
+          </>
         )}
       </Show>
     </>
@@ -601,36 +598,6 @@ function MoverSection(props: { rising: WeeklyMover[]; falling: WeeklyMover[] }) 
             <h3 class='trends-dir down'>Falling</h3>
             <div class='trends-tiles'>
               <For each={props.falling}>{tile}</For>
-            </div>
-          </div>
-        </div>
-      </Section>
-    </Show>
-  );
-}
-
-/** Movers from the older window-start-to-end lists, for a file without a weekly block. */
-function LegacyMovers(props: {
-  payload: ReturnType<typeof latestValue<Awaited<ReturnType<typeof fetchOnlineTrendReport>>>>;
-}) {
-  const movers = createMemo(() => sliceCardMovers(props.payload?.cardTrends, MOVER_TILES));
-  const tile = (m: { name: string; set: string | null; number: string | null; delta: number; endShare: number }) => (
-    <TrendTile name={m.name} set={m.set} number={m.number} delta={m.delta} level={m.endShare} />
-  );
-  return (
-    <Show when={movers().rising.length > 0 || movers().falling.length > 0}>
-      <Section title='Top card movers' right='Share of all lists, end of the window against its start'>
-        <div class='trends-two'>
-          <div>
-            <h3 class='trends-dir up'>Rising</h3>
-            <div class='trends-tiles'>
-              <For each={movers().rising}>{tile}</For>
-            </div>
-          </div>
-          <div>
-            <h3 class='trends-dir down'>Falling</h3>
-            <div class='trends-tiles'>
-              <For each={movers().falling}>{tile}</For>
             </div>
           </div>
         </div>

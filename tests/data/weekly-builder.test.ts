@@ -206,16 +206,16 @@ describe('buildWeeklyReport movers', () => {
     assert.equal(j.priorShare, 20);
     assert.equal(j.share, 66.7);
     assert.equal(j.delta, 46.7);
-    assert.equal(Math.round((j.mix + j.adoption) * 10) / 10, j.delta);
-    const a = j.drivers.find(d => d.displayName === 'A')!;
-    const b = j.drivers.find(d => d.displayName === 'B')!;
-    // A: share 20% → 33.3%, Judge in every list: all mix, no adoption.
-    assert.equal(a.mix, 13.3);
-    assert.equal(a.adoption, 0);
-    // B: share 80% → 66.7% (a small negative mix) while adopting Judge in half its lists.
-    assert.equal(b.mix, -3.3);
-    assert.equal(b.adoption, 36.7);
-    assert.equal(j.drivers[0].displayName, 'B', 'drivers rank by absolute contribution');
+    // B: share 80% → 66.7% while adopting Judge in half its lists.
+    // A: share 20% → 33.3%, Judge in every list.
+    assert.deepEqual(
+      j.drivers.map(d => [d.displayName, d.total]),
+      [
+        ['B', 33.3],
+        ['A', 13.3]
+      ],
+      'drivers rank by absolute contribution'
+    );
   });
 
   it('collapses an evolution line that moves together into its final stage', () => {

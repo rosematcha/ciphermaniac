@@ -416,28 +416,11 @@ const EVENT_ROOT_SPEC: FieldSpec = {
   kind: required(isMemberOf(['labs-event', 'online-window']), value => `invalid kind "${String(value)}"`),
   participants: required(value => Array.isArray(value), 'expected array'),
   decks: required(value => Array.isArray(value), 'expected array'),
-  matches: required(value => Array.isArray(value), 'expected array'),
-  sourceRevisions: required(value => Array.isArray(value), 'expected array')
+  matches: required(value => Array.isArray(value), 'expected array')
 };
 
 function asArray(value: unknown): unknown[] | null {
   return Array.isArray(value) ? value : null;
-}
-
-function checkSourceRevisionOrder(sourceRevisions: unknown, errors: string[]): void {
-  if (!Array.isArray(sourceRevisions)) {
-    return;
-  }
-  checkAscending(
-    sourceRevisions.map(revision =>
-      isRecord(revision) && typeof revision.source === 'string' && typeof revision.entityId === 'string'
-        ? `${revision.source}\u0000${revision.entityId}`
-        : undefined
-    ),
-    'root.sourceRevisions',
-    'sourceRevisions',
-    errors
-  );
 }
 
 function collectParticipants(
@@ -606,7 +589,6 @@ export function validateNormalizedEvent(value: unknown): ValidationResult<Normal
   const { deckIds, deckById } = collectDecks(decks, participantIds, errors);
   checkDeckBackReferences(participants, deckIds, deckById, errors);
   collectMatches(matches, participantIds, errors);
-  checkSourceRevisionOrder(value.sourceRevisions, errors);
 
   const playerCount = isRecord(value.meta) && isInteger(value.meta.playerCount) ? value.meta.playerCount : null;
   checkSuccessTagDrift(decks, { participantById, playerCount, appendPhaseTags: kind === 'labs-event', errors });

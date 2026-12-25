@@ -1,9 +1,9 @@
 import type { Match, NormalizedEvent } from '../contracts';
 import { archetypeKey } from '../archetypes/identity';
 
-export const PHASE_MULTIPLIERS: Readonly<Record<number, number>> = { 1: 1, 2: 1.75, 3: 3 };
-export const QUALITY_MODEL = {
-  description: 'tierBase + placementPercentileWeight * placementPercentile, scaled by phase multiplier',
+const PHASE_MULTIPLIERS: Readonly<Record<number, number>> = { 1: 1, 2: 1.75, 3: 3 };
+/** Quality is tierBase + placementPercentileWeight * placement percentile, scaled by the phase multiplier. */
+const QUALITY_MODEL = {
   tierBase: { topcut: 1, phase2: 0.7, other: 0.4 },
   placementPercentileWeight: 0.3
 } as const;
@@ -24,31 +24,14 @@ export interface MatchupPairRow {
   weightedWinsA: number;
   weightedWinsB: number;
   weightedTies: number;
-  weightedWinRateA: number;
-  weightedWinRateB: number;
-}
-
-export interface MatchupArchetypeRow {
-  archetype: string;
-  matches: number;
-  weightedMatches: number;
-  weightedWins: number;
-  weightedLosses: number;
-  weightedTies: number;
-  weightedWinRate: number;
 }
 
 export interface MatchupProfile {
   name: MatchupWeighting;
-  matchesConsidered: number;
-  weightedMatches: number;
   byArchetypePair: MatchupPairRow[];
-  byArchetype: MatchupArchetypeRow[];
 }
 
 export interface MatchupProfilesBody {
-  phaseMultipliers: Record<string, number>;
-  qualityModel: typeof QUALITY_MODEL;
   profiles: Record<MatchupWeighting, MatchupProfile>;
 }
 
@@ -60,11 +43,7 @@ interface Results {
   first: SideResult;
   second: SideResult;
 }
-interface ProfileState {
-  profile: MatchupProfile;
-  pairs: Map<string, MatchupPairRow>;
-  archetypes: Map<string, MatchupArchetypeRow>;
-}
+type PairRows = Map<string, MatchupPairRow>;
 interface MatchContext {
   match: Match;
   first: Pilot;
@@ -117,14 +96,6 @@ function buildPilots(event: NormalizedEvent): { pilots: Map<string, Pilot>; labe
   return { pilots, labels };
 }
 
-function emptyProfile(name: MatchupWeighting): ProfileState {
-  return {
-    profile: { name, matchesConsidered: 0, weightedMatches: 0, byArchetypePair: [], byArchetype: [] },
-    pairs: new Map(),
-    archetypes: new Map()
-  };
-}
-
 function resultsFor(match: Match): Results {
   if (match.outcome === 'tie') {
     return { first: 'tie', second: 'tie' };
@@ -148,46 +119,8 @@ function pairRow(archetypeA: string, archetypeB: string): MatchupPairRow {
     doubleLosses: 0,
     weightedWinsA: 0,
     weightedWinsB: 0,
-    weightedTies: 0,
-    weightedWinRateA: 0,
-    weightedWinRateB: 0
+    weightedTies: 0
   };
-}
-
-function archetypeRow(archetype: string): MatchupArchetypeRow {
-  return {
-    archetype,
-    matches: 0,
-    weightedMatches: 0,
-    weightedWins: 0,
-    weightedLosses: 0,
-    weightedTies: 0,
-    weightedWinRate: 0
-  };
-}
-
-function addArchetype(
-  state: ProfileState,
-  side: { key: string; label: string; result: SideResult },
-  weight: number
-): void {
-  const { key, label, result } = side;
-  if (result === 'double_loss') {
-    return;
-  }
-  const row = state.archetypes.get(key) ?? archetypeRow(label);
-  state.archetypes.set(key, row);
-  row.matches += 1;
-  row.weightedMatches += weight;
-  if (result === 'win') {
-    row.weightedWins += weight;
-  }
-  if (result === 'loss') {
-    row.weightedLosses += weight;
-  }
-  if (result === 'tie') {
-    row.weightedTies += weight;
-  }
 }
 
 function addPairResult(
@@ -217,58 +150,28 @@ function addPairResult(
   return { ...next, winsB: pair.winsB + 1, weightedWinsB: pair.weightedWinsB + weight };
 }
 
-function accumulate(state: ProfileState, context: MatchContext, weight: number): void {
+function accumulate(pairs: PairRows, context: MatchContext, weight: number): void {
   const { match, first, second, results, labels } = context;
-  state.profile.matchesConsidered += 1;
-  state.profile.weightedMatches += weight;
   const [left, right] =
     first.archetype <= second.archetype ? [first.archetype, second.archetype] : [second.archetype, first.archetype];
   const leftResult = first.archetype === left ? results.first : results.second;
   const key = `${left}||${right}`;
-  const pair = state.pairs.get(key) ?? pairRow(labels.get(left) ?? 'Unknown', labels.get(right) ?? 'Unknown');
-  state.pairs.set(key, addPairResult(pair, match.outcome, leftResult, weight));
-  addArchetype(
-    state,
-    { key: first.archetype, label: labels.get(first.archetype) ?? 'Unknown', result: results.first },
-    weight
-  );
-  addArchetype(
-    state,
-    { key: second.archetype, label: labels.get(second.archetype) ?? 'Unknown', result: results.second },
-    weight
-  );
+  const pair = pairs.get(key) ?? pairRow(labels.get(left) ?? 'Unknown', labels.get(right) ?? 'Unknown');
+  pairs.set(key, addPairResult(pair, match.outcome, leftResult, weight));
 }
 
 function pairOutput(pair: MatchupPairRow): MatchupPairRow {
-  const weightedMatches = round(pair.weightedMatches, 6);
-  const weightedWinsA = round(pair.weightedWinsA, 6);
-  const weightedWinsB = round(pair.weightedWinsB, 6);
   return {
     ...pair,
-    weightedMatches,
-    weightedWinsA,
-    weightedWinsB,
-    weightedTies: round(pair.weightedTies, 6),
-    weightedWinRateA: weightedMatches > 0 ? round((weightedWinsA / weightedMatches) * 100, 3) : 0,
-    weightedWinRateB: weightedMatches > 0 ? round((weightedWinsB / weightedMatches) * 100, 3) : 0
+    weightedMatches: round(pair.weightedMatches, 6),
+    weightedWinsA: round(pair.weightedWinsA, 6),
+    weightedWinsB: round(pair.weightedWinsB, 6),
+    weightedTies: round(pair.weightedTies, 6)
   };
 }
 
-function archetypeOutput(row: MatchupArchetypeRow): MatchupArchetypeRow {
-  const weightedMatches = round(row.weightedMatches, 6);
-  const weightedWins = round(row.weightedWins, 6);
-  return {
-    ...row,
-    weightedMatches,
-    weightedWins,
-    weightedLosses: round(row.weightedLosses, 6),
-    weightedTies: round(row.weightedTies, 6),
-    weightedWinRate: weightedMatches > 0 ? round((weightedWins / weightedMatches) * 100, 3) : 0
-  };
-}
-
-function finalize(state: ProfileState): MatchupProfile {
-  const byArchetypePair = [...state.pairs.values()]
+function finalize(name: MatchupWeighting, pairs: PairRows): MatchupProfile {
+  const byArchetypePair = [...pairs.values()]
     .map(pairOutput)
     .sort(
       (a, b) =>
@@ -276,10 +179,7 @@ function finalize(state: ProfileState): MatchupProfile {
         compareText(a.archetypeA, b.archetypeA) ||
         compareText(a.archetypeB, b.archetypeB)
     );
-  const byArchetype = [...state.archetypes.values()]
-    .map(archetypeOutput)
-    .sort((a, b) => b.weightedMatches - a.weightedMatches || compareText(a.archetype, b.archetype));
-  return { ...state.profile, weightedMatches: round(state.profile.weightedMatches, 6), byArchetypePair, byArchetype };
+  return { name, byArchetypePair };
 }
 
 function matchContext(
@@ -300,19 +200,18 @@ function matchContext(
 
 export function buildMatchupProfiles(event: NormalizedEvent): MatchupProfilesBody {
   const { pilots, labels } = buildPilots(event);
-  const states = { all: emptyProfile('all'), qualityWeighted: emptyProfile('qualityWeighted') };
+  const all: PairRows = new Map();
+  const qualityWeighted: PairRows = new Map();
   for (const match of event.matches) {
     const context = matchContext(match, pilots, labels);
     if (!context) {
       continue;
     }
-    accumulate(states.all, context, 1);
+    accumulate(all, context, 1);
     const phase = PHASE_MULTIPLIERS[match.phase ?? 1] ?? 1;
-    accumulate(states.qualityWeighted, context, (phase * (context.first.quality + context.second.quality)) / 2);
+    accumulate(qualityWeighted, context, (phase * (context.first.quality + context.second.quality)) / 2);
   }
   return {
-    phaseMultipliers: Object.fromEntries(Object.entries(PHASE_MULTIPLIERS)),
-    qualityModel: QUALITY_MODEL,
-    profiles: { all: finalize(states.all), qualityWeighted: finalize(states.qualityWeighted) }
+    profiles: { all: finalize('all', all), qualityWeighted: finalize('qualityWeighted', qualityWeighted) }
   };
 }

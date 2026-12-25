@@ -373,7 +373,6 @@ function previousIndex(
     ...(previous ? { previous } : {}),
     generatedAt: '2026-09-14T10:00:00.000Z',
     source: 'https://pokedata.ovh/events/',
-    cellDegrees: 5,
     cells,
     countries: ['US'],
     kinds: { cup: total, challenge: 0, prerelease: 0, local: 0 },

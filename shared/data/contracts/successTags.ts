@@ -67,5 +67,3 @@ export function computeSuccessTags(
       : [];
   return [...rankingTags, ...phaseTags(options)];
 }
-
-export const SUCCESS_TAG_NAMES = ['winner', 'top2', 'top4', 'top8', 'top16', 'top10', 'top25', 'top50'] as const;

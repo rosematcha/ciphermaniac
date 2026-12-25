@@ -15,7 +15,7 @@
  */
 
 import { isoDay, pastCutoff } from './build';
-import { CELL_DEGREES, shardByCell } from './cells';
+import { shardByCell } from './cells';
 import { isUtcLocal, normalizeEvent, type SkipReason, type ZoneLookup } from './normalize';
 import type { LocalsCell, LocalsIndex, LocalSlot, LocalVenue, LocatorEvent } from './types';
 
@@ -290,7 +290,6 @@ export function buildLocalsArtifacts(raw: unknown[], options: LocalsBuildOptions
     version: 1,
     updatedAt: options.now.toISOString(),
     source: options.source,
-    cellDegrees: CELL_DEGREES,
     horizonDays: options.horizonDays,
     cells: Object.fromEntries(
       [...cells.entries()].map(([key, cell]) => [

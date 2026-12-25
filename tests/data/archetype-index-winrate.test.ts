@@ -77,14 +77,10 @@ function profile(winsA: number): MatchupProfile {
     weightedWinsA: 100,
     weightedWinsB: 10,
     weightedTies: 3,
-    weightedMatches: 111,
-    weightedWinRateA: 0,
-    weightedWinRateB: 0
+    weightedMatches: 111
   };
   return {
     name: 'all',
-    matchesConsidered: 22,
-    weightedMatches: 111,
     byArchetypePair: [pair, { ...pair, archetypeB: 'DECK_0' }]
   };
 }

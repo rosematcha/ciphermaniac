@@ -27,8 +27,7 @@
 
 import { deriveArchetypeGrouping } from '../data/archetypes/build';
 import { isGenericArchetypeName } from '../analysis/archetypeClassifier.js';
-import { getCanonicalCard } from '../data/cardSynonyms.js';
-import { cardUidOrName, parseCardUid } from '../data/cardIdentity';
+import { cardUidOrName, getCanonicalCardFromData, parseCardUid } from '../data/cardIdentity';
 import { BASIC_ENERGY_NAMES } from '../data/canonicalPrint';
 import type {
   BuildWeeklyReportOptions,
@@ -191,7 +190,7 @@ function cardKey(card: NonNullable<TrendDeckInput['cards']>[number], synonymDb: 
   const set = (card?.set || '').toString().toUpperCase();
   const number = card?.number === undefined || card.number === null ? '' : String(card.number);
   const raw = cardUidOrName(name, set, number);
-  return synonymDb ? getCanonicalCard(synonymDb, raw) : raw;
+  return synonymDb ? getCanonicalCardFromData(synonymDb, raw) : raw;
 }
 
 function cardFor(tallies: Tallies, uid: string, fallbackName: string, dailyDays: number): CardTally {
@@ -379,13 +378,7 @@ function attribute(card: CardTally, tallies: Tallies, s: Settings): WeeklyMoverD
     const withinPrior = archetype.lists.period[PRIOR] ? lists[PRIOR] / archetype.lists.period[PRIOR] : 0;
     const mix = ((shareRecent - sharePrior) * (withinRecent + withinPrior)) / 2;
     const adoption = ((shareRecent + sharePrior) / 2) * (withinRecent - withinPrior);
-    drivers.push({
-      base,
-      displayName: archetype.displayName,
-      total: round1(mix + adoption),
-      mix: round1(mix),
-      adoption: round1(adoption)
-    });
+    drivers.push({ base, displayName: archetype.displayName, total: round1(mix + adoption) });
   }
   drivers.sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
   return drivers.slice(0, s.driverLimit);
@@ -413,9 +406,6 @@ function moverOf(card: CardTally, tallies: Tallies, s: Settings): WeeklyMover {
   const total = tallies.total.lists.period;
   const share = pctOf(card.lists.period[RECENT], total[RECENT]);
   const priorShare = pctOf(card.lists.period[PRIOR], total[PRIOR]);
-  const drivers = attribute(card, tallies, s);
-  const mix = drivers.reduce((sum, d) => sum + d.mix, 0);
-  const adoption = drivers.reduce((sum, d) => sum + d.adoption, 0);
   return {
     uid: card.uid,
     name: card.name,
@@ -424,9 +414,7 @@ function moverOf(card: CardTally, tallies: Tallies, s: Settings): WeeklyMover {
     share,
     priorShare,
     delta: round1(share - priorShare),
-    mix: round1(mix),
-    adoption: round1(adoption),
-    drivers
+    drivers: attribute(card, tallies, s)
   };
 }
 

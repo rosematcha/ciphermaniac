@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildCardTrendReport, buildTrendReport } from '../../shared/onlineMeta/index.js';
+import { buildTrendReport } from '../../shared/onlineMeta/index.js';
 
 // Helper factories
 function makeTournament(id: string, date: string, players = 16, deckTotal = 0) {
@@ -56,7 +56,7 @@ test('archetype name variants merge into one series', () => {
   assert.equal(report.series[0].appearances, 2);
 });
 
-test('minAppearances drops rare archetypes while zero-deck tournaments stay listed', () => {
+test('minAppearances drops rare archetypes while zero-deck days stay on the timeline', () => {
   const tournaments = [
     makeTournament('z1', '2025-09-01T00:00:00Z'),
     makeTournament('t1', '2025-10-01T00:00:00Z'),
@@ -73,24 +73,12 @@ test('minAppearances drops rare archetypes while zero-deck tournaments stay list
     report.series.map((series: any) => series.displayName),
     ['Always']
   );
-  assert.equal(report.tournaments.find((tournament: any) => tournament.id === 'z1')?.deckTotal, 0);
-});
-
-test('buildCardTrendReport drops cards seen in fewer events than minAppearances', () => {
-  const tournaments = [
-    makeTournament('a', '2025-01-01T00:00:00Z', 20, 10),
-    makeTournament('b', '2025-02-01T00:00:00Z', 20, 10),
-    makeTournament('c', '2025-03-01T00:00:00Z', 20, 10)
-  ];
-  const cardX = { name: 'CardX', set: 'S1', number: '1' };
-  const decks = [
-    { tournamentId: 'a', cards: [cardX] },
-    { tournamentId: 'b', cards: [cardX, { name: 'CardY', set: 'S2', number: '2' }] },
-    { tournamentId: 'c', cards: [cardX] },
-    { tournamentId: 'c', cards: [cardX] }
-  ];
-
-  assert.equal(buildCardTrendReport(decks as any, tournaments as any, { minAppearances: 1 }).cardsAnalyzed, 2);
-  assert.equal(buildCardTrendReport(decks as any, tournaments as any, { minAppearances: 2 }).cardsAnalyzed, 1);
-  assert.equal(buildCardTrendReport(decks as any, tournaments as any, { minAppearances: 5 }).cardsAnalyzed, 0);
+  assert.deepEqual(
+    report.series[0].timeline.map(point => [point.date, point.totalDecks]),
+    [
+      ['2025-09-01', 0],
+      ['2025-10-01', 2],
+      ['2025-10-02', 1]
+    ]
+  );
 });

@@ -302,23 +302,11 @@ interface EventCanonicalization {
 /** `conversion.json`, the Day 2 conversion index, when the event has a Day 2. */
 function addConversion(
   artifacts: Map<string, unknown>,
-  event: NormalizedEvent,
+  decks: DeckArtifactRow[],
   synonymDb: SynonymDatabase | null,
   canonicalization: EventCanonicalization | null
 ): void {
-  const conversion = buildConversionIndex(
-    event.decks.map(deck => ({
-      cards: deck.cards.map(card => ({
-        name: card.canonical.name,
-        set: card.canonical.set ?? undefined,
-        number: card.canonical.number ?? undefined,
-        count: card.count
-      })),
-      madePhase2: participantIndex(event).get(deck.participantId)?.flags.madePhase2 === true
-    })),
-    synonymDb,
-    { resolveUid: canonicalization?.resolveUid }
-  );
+  const conversion = buildConversionIndex(decks, synonymDb, { resolveUid: canonicalization?.resolveUid });
   if (conversion !== null) {
     if (canonicalization) {
       conversion.canonicalizedAt = canonicalization.asOfDate;
@@ -397,7 +385,7 @@ export function buildEventArtifacts(
   artifacts.set('matches.json', buildCanonicalMatches(event));
   artifacts.set('playerMatches.json', playerMatches);
 
-  addConversion(artifacts, event, synonymDb, canonicalization);
+  addConversion(artifacts, decks, synonymDb, canonicalization);
 
   addListIndex(artifacts, event, decks);
 

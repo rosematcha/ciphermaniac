@@ -11,7 +11,7 @@ const TRENDS_PREFIX = 'reports/Trends - Last 30 Days/';
 const FORMATS_PREFIX = 'reports/Formats/';
 const SNAPSHOT_DECK_SHARD = /^reports\/Snapshots\/[^/]+\/archetypes\/[^/]+\/decks\.json$/;
 
-const ONLINE_ROOT_FILES = new Set(['master.json', 'meta.json', 'cardSuccess.json', 'cardUsage.json', 'lists.json']);
+const ONLINE_ROOT_FILES = new Set(['master.json', 'meta.json', 'cardUsage.json', 'lists.json']);
 const TRENDS_FILES = new Set(['meta.json', 'trends.json', 'history.json']);
 
 export function isOnlineReportRelativeKey(relative: string): boolean {

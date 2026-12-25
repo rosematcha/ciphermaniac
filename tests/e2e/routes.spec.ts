@@ -858,26 +858,15 @@ test('Matchups ignores a venue picked on All cards and keeps it for the other ta
 });
 
 test('trends renders its chart and preserves vertical touch scrolling @mobile', async ({ page }) => {
-  await page.route('**/trends.json', route =>
-    route.fulfill({
-      json: {
-        trendReport: {
-          series: [
-            {
-              base: 'Dragapult',
-              displayName: 'Dragapult',
-              avgShare: 25,
-              timeline: [
-                { date: '2026-09-01', share: 20 },
-                { date: '2026-09-02', share: 30 }
-              ]
-            }
-          ]
-        },
-        cardTrends: { rising: [], falling: [] }
-      }
-    })
-  );
+  const dates = ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04'];
+  const daily = dates.map((_, i) => ({ share: 20 + i, top10Share: 25 }));
+  const weekly = {
+    dates,
+    archetypes: [{ base: 'Dragapult', displayName: 'Dragapult', share: 25, lists: 40, daily }],
+    decks: [],
+    movers: { rising: [], falling: [] }
+  };
+  await page.route('**/trends.json', route => route.fulfill({ json: { weekly } }));
   await gotoClean(page, '/trends');
   const chart = page.locator('.trend-chart');
   await expect(chart).toBeVisible();

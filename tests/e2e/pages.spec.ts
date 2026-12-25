@@ -42,20 +42,14 @@ const withoutData = ['/tools/draft', '/tools/in-loving-memory'];
 
 /** The fixtures publish no online trends, so the chart gets its own. */
 const trends = {
-  trendReport: {
-    series: [
-      {
-        base: 'Dragapult',
-        displayName: 'Dragapult',
-        avgShare: 25,
-        timeline: [
-          { date: '2026-09-01', share: 20 },
-          { date: '2026-09-02', share: 30 }
-        ]
-      }
-    ]
-  },
-  cardTrends: { rising: [], falling: [] }
+  weekly: {
+    dates: ['2026-09-01', '2026-09-02'],
+    archetypes: [
+      { base: 'Dragapult', displayName: 'Dragapult', share: 25, lists: 40, daily: [{ share: 20 }, { share: 30 }] }
+    ],
+    decks: [],
+    movers: { rising: [], falling: [] }
+  }
 };
 
 /**

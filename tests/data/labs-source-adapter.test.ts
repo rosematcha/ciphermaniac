@@ -14,7 +14,6 @@ import { buildEventArtifacts } from '../../shared/data/reports/eventArtifacts.ts
 function source(): LabsSourceEvent {
   return {
     labsCode: '0042',
-    fetchedAt: '2026-07-13T00:00:00.000Z',
     meta: { name: 'Test Regional', date: '2026-07-01', players: 8, division: 'MA', hasDay2: true, country: 'US' },
     standings: [
       {
@@ -91,9 +90,7 @@ test('adapter output validates and does not depend on standings order', () => {
   assert.deepStrictEqual(result.ok ? [] : result.errors, []);
   const reversed = source();
   reversed.standings.reverse();
-  // Only the source hash may differ: it fingerprints the raw payload, order included.
-  const withoutSourceHash = (e: typeof event) => canonicalStringify({ ...e, sourceRevisions: [] });
-  assert.strictEqual(withoutSourceHash(labsSourceToNormalized(reversed)), withoutSourceHash(event));
+  assert.strictEqual(canonicalStringify(labsSourceToNormalized(reversed)), canonicalStringify(event));
 });
 
 test('opw fraction is converted to a 0-100 percentage', () => {
