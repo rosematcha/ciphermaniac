@@ -25,6 +25,12 @@ const ROUTES_KEY = 'assets/card-routes.json';
 const MASTER_KEY = 'reports/Online - Last 14 Days/master.json';
 const TABLE = JSON.stringify({ source: 'x', routes: { 'SUM::123': 'SVI/181', 'TWM::130': 'PRE/073' } });
 const MASTER = JSON.stringify({ items: [{ uid: 'Dragapult ex::PRE::073' }, { uid: 'Dragapult ex::TWM::130' }] });
+const FILES: Record<string, string> = {
+  [ROUTES_KEY]: TABLE,
+  [MASTER_KEY]: MASTER,
+  'assets/card-prints.json': JSON.stringify({ 'Rare Candy::PAF::089': [] }),
+  'reports/prices.json': JSON.stringify({ 'Pidgeot::DF::060': 1 })
+};
 
 type Read = (key: string) => string | null | Promise<string | null>;
 
@@ -43,19 +49,20 @@ function bucket(read: Read) {
   return { REPORTS, reads };
 }
 
-const published = (table: string) => bucket(key => ({ [ROUTES_KEY]: table, [MASTER_KEY]: MASTER })[key] ?? null);
+const published = (table: string) => bucket(key => (key === ROUTES_KEY ? table : (FILES[key] ?? null)));
 
 async function visit(
   REPORTS: { get: ReturnType<typeof bucket>['REPORTS']['get'] },
   path: string,
-  release: ReleaseManifest | null = null
+  release: ReleaseManifest | null = null,
+  waitUntil: (work: Promise<unknown>) => void = () => undefined
 ) {
   const [, , set, number] = path.split('?')[0].split('/');
   const response = await createCardPage(release)({
     request: new Request(`https://ciphermaniac.com${path}`),
     env: { REPORTS },
     params: { set, number },
-    waitUntil: () => undefined,
+    waitUntil,
     next: async () => new Response('<!--page--><!--/page-->')
   });
   const title = /<title>(.*) \| /.exec(await response.text())?.[1];
@@ -113,9 +120,9 @@ test('the table read as text agrees with the index it was solved from', () => {
 test('a missing or broken table serves the named page, never solves one, and is read again', async () => {
   for (const bad of [null, '{broken', '[]']) {
     let table: string | null = bad;
-    const { REPORTS, reads } = bucket(key => (key === ROUTES_KEY ? table : key === MASTER_KEY ? MASTER : null));
+    const { REPORTS, reads } = bucket(key => (key === ROUTES_KEY ? table : (FILES[key] ?? null)));
     assert.equal((await visit(REPORTS, '/cards/TWM/130')).title, NAMED);
-    assert.deepEqual(reads, [ROUTES_KEY, MASTER_KEY]);
+    assert.deepEqual(reads, Object.keys(FILES));
     table = TABLE;
     assert.deepEqual(await visit(REPORTS, '/cards/TWM/130'), MAIN);
   }
@@ -132,15 +139,39 @@ test('the redirect reads the deployed release, not a newer table staged beside i
   };
   const { REPORTS, reads } = bucket(key => (key === 'releases/v1/assets/aaaaaaaaaaaa/card-routes.json' ? TABLE : null));
   assert.deepEqual(await visit(REPORTS, '/cards/TWM/130', release as unknown as ReleaseManifest), MAIN);
-  assert.deepEqual(reads, ['releases/v1/assets/aaaaaaaaaaaa/card-routes.json']);
+  assert.ok(reads.every(key => /^releases\/v1\/[a-z]+\/a{12}\//.test(key)));
 });
 
-test('concurrent and later visits share one read of the table', async () => {
+test('concurrent and later visits share one read of each file', async () => {
   const { REPORTS, reads } = published(TABLE);
   const visits = await Promise.all(Array.from({ length: 100 }, () => visit(REPORTS, '/cards/TWM/130')));
   visits.push(await visit(REPORTS, '/cards/TWM/130'));
   assert.ok(visits.every(({ location }) => location === MAIN.location));
-  assert.deepEqual(reads, [ROUTES_KEY]);
+  assert.deepEqual(reads, Object.keys(FILES));
+});
+
+test('a redirect goes out before the names are read, and the server stays to finish them', async () => {
+  let finish = (_: string | null) => {};
+  const { REPORTS } = bucket(key =>
+    key === MASTER_KEY
+      ? new Promise(resolve => {
+          finish = resolve;
+        })
+      : (FILES[key] ?? null)
+  );
+  let working = 0;
+  const waitUntil = (work: Promise<unknown>) => {
+    working += 1;
+    void work.then(() => {
+      working -= 1;
+    });
+  };
+  assert.deepEqual(await visit(REPORTS, '/cards/TWM/130', null, waitUntil), MAIN);
+  await tick();
+  assert.equal(working, 1);
+  finish(MASTER);
+  await tick();
+  assert.equal(working, 0);
 });
 
 test('one half-second covers the redirect and the name, and a cut-off lookup is not an answer', async t => {
@@ -150,7 +181,7 @@ test('one half-second covers the redirect and the name, and a cut-off lookup is 
       await new Promise<void>(resolve => {
         setTimeout(resolve, ms[key] ?? 0);
       });
-      return ({ [ROUTES_KEY]: TABLE, [MASTER_KEY]: MASTER } as Record<string, string>)[key] ?? null;
+      return FILES[key] ?? null;
     }).REPORTS;
   const pass = async (ms: number) => {
     await tick();
@@ -166,11 +197,11 @@ test('one half-second covers the redirect and the name, and a cut-off lookup is 
   await pass(250);
   assert.deepEqual(await visit(late, '/cards/TWM/130'), MAIN);
 
-  // Each read fits, but not both.
-  const both = visit(slow({ [ROUTES_KEY]: 300, [MASTER_KEY]: 300 }), '/cards/PRE/073');
-  await pass(300);
-  await pass(200);
-  assert.equal((await both).title, 'PRE 073');
+  // An older card is named in the last of four files. They are read side by side, so each has the whole half second.
+  const older = visit(slow(Object.fromEntries(Object.keys(FILES).map(key => [key, 400]))), '/cards/DF/60');
+  await pass(400);
+  await pass(100);
+  assert.equal((await older).title, 'Pidgeot (DF 060) play rate and decks');
 
   // A redirect in time is still a redirect.
   const inTime = visit(slow({ [ROUTES_KEY]: 400 }), '/cards/TWM/130');
