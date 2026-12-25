@@ -46,25 +46,20 @@ test('gaugeWidth: |WR-50|/30 as a percentage, clamped 0..100', () => {
   approx(gaugeWidth(200), 100); // clamped
 });
 
-test('summarizeMatchups: counts by bucket, mirror counts as even, low-sample excluded', () => {
+test('summarizeMatchups: counts by bucket, mirror counts as even', () => {
   const rows: MatchupStat[] = [
     stat({ opponentLabel: 'Gardevoir ex', winRate: 63, matches: 196 }),
     stat({ opponentLabel: 'Dragapult Dusknoir', winRate: 57, matches: 271 }),
     stat({ opponentLabel: 'Gholdengo', winRate: 52, matches: 133 }), // even (52 inclusive)
     stat({ opponentLabel: 'Dragapult', winRate: 50, matches: 191, isMirror: true }), // even
     stat({ opponentLabel: 'Slowking', winRate: 45, matches: 208 }),
-    stat({ opponentLabel: 'Regidrago VSTAR', winRate: 39, matches: 121 }),
-    stat({ opponentLabel: 'Iron Thorns', winRate: 40, matches: 15 }) // low-sample, excluded
+    stat({ opponentLabel: 'Regidrago VSTAR', winRate: 39, matches: 121 })
   ];
   const s = summarizeMatchups(rows);
   assert.equal(s.favored, 2);
   assert.equal(s.even, 2);
   assert.equal(s.unfavored, 2);
   assert.equal(s.tracked, 6);
-  assert.equal(s.best?.label, 'Gardevoir ex');
-  assert.equal(s.best?.winRate, 63);
-  assert.equal(s.toughest?.label, 'Regidrago VSTAR');
-  assert.equal(s.toughest?.winRate, 39);
 });
 
 test('summarizeMatchups: accumulates field share per bucket for popularity weighting', () => {
@@ -79,13 +74,6 @@ test('summarizeMatchups: accumulates field share per bucket for popularity weigh
   assert.equal(s.favoredShare, 85); // 80 + 5
   assert.equal(s.evenShare, 10);
   assert.equal(s.unfavoredShare, 3); // null contributes 0
-});
-
-test('summarizeMatchups: empty when nothing meets the floor', () => {
-  const s = summarizeMatchups([stat({ opponentLabel: 'X', matches: 5 })]);
-  assert.equal(s.tracked, 0);
-  assert.equal(s.best, null);
-  assert.equal(s.toughest, null);
 });
 
 test('shownMatchups: every row at the floor shows, topped up to MIN_SHOWN by the most-played', () => {

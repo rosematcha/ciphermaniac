@@ -44,10 +44,7 @@ function MatchupsBody(props: { aggregates: CareerRoundAggregates }) {
 
   return (
     <>
-      {/* The phase splits were a 280px right rail holding two or three rows
-          beside a twenty-row table, so most of the column was empty. They read
-          as what they are — a second reading of the career record — set in the
-          same ruled band the hero uses for the first. */}
+      {/* A second reading of the career record, in the same ruled band the hero uses for the first. */}
       <Show when={phases().length > 0}>
         <dl class='phase-band'>
           <For each={phases()}>

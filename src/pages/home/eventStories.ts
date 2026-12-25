@@ -10,6 +10,7 @@
  */
 
 import { parseCardUid } from '../../../shared/data/cardIdentity';
+import type { LegacyConversionIndex } from '../../../shared/data/reports/conversion';
 import type { TournamentParticipant } from '../../types';
 
 export type StoryKind = 'best' | 'worst' | 'winRate' | 'tech';
@@ -26,13 +27,6 @@ export interface EventStory {
   field: number;
   /** The card a tech story is about. */
   card?: { set: string; number: string };
-}
-
-/** Per-card Day 1 and Day 2 list counts (`conversion.json`). */
-export interface ConversionCounts {
-  day1Total: number;
-  day2Total: number;
-  cards: Record<string, { day1: number; day2: number }>;
 }
 
 /** Pilots a deck needs before it can be the best Day 2 rate or best win rate. */
@@ -136,7 +130,7 @@ function bestWinRate(decks: DeckTally[], skip: string | undefined, field: number
   };
 }
 
-function techStory(conversion: ConversionCounts | null): EventStory | null {
+function techStory(conversion: LegacyConversionIndex | null): EventStory | null {
   if (!conversion || conversion.day1Total === 0 || conversion.day2Total === 0) {
     return null;
   }
@@ -164,7 +158,7 @@ function techStory(conversion: ConversionCounts | null): EventStory | null {
  */
 export function buildEventStories(
   players: readonly TournamentParticipant[],
-  conversion: ConversionCounts | null,
+  conversion: LegacyConversionIndex | null,
   winnerDeck: string | null
 ): EventStory[] {
   const day2 = players.filter(p => p.madePhase2).length;

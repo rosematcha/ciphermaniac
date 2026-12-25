@@ -48,8 +48,6 @@ interface CardImageProps {
   alt?: string;
   /** Optional class added to the root element. */
   class?: string;
-  /** Optional inline style on the root element. */
-  style?: string;
   /** Whether to lazy-load (default true). Set false for above-the-fold images. */
   lazy?: boolean;
   /**
@@ -111,29 +109,6 @@ function artSource(set: string, checked: Checks, options: SourceOptions): ArtSou
 }
 
 /**
- * Renders a Pokémon TCG card image. Source preference, most to least:
- *   1. Our R2 AVIF bucket (when the conversion pipeline has run) — our domain,
- *      ~25% of the PNG weight.
- *   2. The same-origin `/thumbnails/{size}/{set}/{number}` Pages Function, which
- *      proxies the LimitlessTCG CDN server-side.
- *
- * Why not hotlink the CDN directly: LimitlessTCG's CDN sits behind Cloudflare
- * bot-management, which sets a `__cf_bm` cookie scoped to the public suffix
- * `digitaloceanspaces.com`. Browsers reject that cookie, and without the
- * session it establishes, concurrent image loads get 403-challenged — so a
- * page full of card art shows placeholders. The same-origin proxy sidesteps it
- * entirely (the browser talks to us; we fetch the CDN), and its responses are
- * edge-cached so it isn't a per-view Function cost. There is deliberately no
- * direct-CDN fallback tier — those requests are doomed in real browsers.
- *
- * Falls through the size tiers (lg → sm → xs) before finally rendering a
- * styled placeholder.
- *
- * Cards with no English print yet (set codes `JP-…`) start at our R2 copy of
- * their fan-translated image and fall back to Limitless's Japanese scan; see
- * `jpAttempts` in cardImage/sources.
- */
-/**
  * Warms the browser cache for one card's art at a given tier, using the same
  * source preference the component itself would pick — so the subsequent
  * `<CardImage>` render is a cache hit rather than a fresh round trip. Settles
@@ -141,15 +116,9 @@ function artSource(set: string, checked: Checks, options: SourceOptions): ArtSou
  * @param set - Card set code.
  * @param number - Collector number.
  * @param size - Tier to warm; must match what the eventual render requests.
- * @param options - The eventual render's `skipR2` and `hotlink`.
  * @returns Resolves when the art is decoded, or when it has definitively failed.
  */
-export function preloadCardImage(
-  set: string,
-  number: string | number,
-  size: CardImageSize,
-  options: SourceOptions = {}
-): Promise<void> {
+export function preloadCardImage(set: string, number: string | number, size: CardImageSize): Promise<void> {
   // Must mirror CardImage's source choice, or the preload warms a URL the
   // render never requests and the "cache hit" is a second round trip. Before
   // the decode check answers, the render may still pick either, so warm nothing.
@@ -157,10 +126,17 @@ export function preloadCardImage(
   if (checked.avif === undefined) {
     return Promise.resolve();
   }
-  const url = buildAttempts(set, number, size, artSource(set, checked, options))[0];
+  const url = buildAttempts(set, number, size, artSource(set, checked, {}))[0];
   return url ? preloadImage(url) : Promise.resolve();
 }
 
+/**
+ * Renders a Pokémon TCG card image, trying each source in turn before a styled placeholder.
+ *
+ * Cards with no English print yet (set codes `JP-…`) start at our R2 copy of
+ * their fan-translated image and fall back to Limitless's Japanese scan; see
+ * `jpAttempts` in cardImage/sources.
+ */
 export function CardImage(props: CardImageProps) {
   // Capture the R2 decision once per requested image: an async probe flipping
   // the global signal mid-session must not re-source already-rendered images
@@ -239,7 +215,7 @@ export function CardImage(props: CardImageProps) {
     <Show
       when={!errored()}
       fallback={
-        <div class={`card-image-fallback ${props.class ?? ''}`} style={props.style} role='img' aria-label={alt()}>
+        <div class={`card-image-fallback ${props.class ?? ''}`} role='img' aria-label={alt()}>
           <div class='card-image-fallback-inner'>
             <div class='set'>{String(props.set).toUpperCase()}</div>
             <div class='number'>#{String(props.number)}</div>
@@ -264,7 +240,6 @@ export function CardImage(props: CardImageProps) {
         fetchpriority={props.lazy === false ? 'high' : undefined}
         decoding='async'
         class={`card-img ${props.class ?? ''}`}
-        style={props.style}
         // The attribute is the loading contract callers style against: absent
         // until the bitmap is decoded. `.card-img` stays hidden until then, so
         // a slow image never paints half a card and a failed attempt never
@@ -282,7 +257,7 @@ export function CardImage(props: CardImageProps) {
  * Stack of up to three card images, fanned slightly, used for archetype thumbnails.
  * Accepts a thumbnails array in the format `["SET/NUMBER", "SET/NUMBER", ...]`.
  */
-export function CardStack(props: { thumbnails: string[]; size?: CardImageSize; sizes?: string; lazy?: boolean }) {
+export function CardStack(props: { thumbnails: string[]; sizes?: string; lazy?: boolean }) {
   const cards = createMemo(() =>
     props.thumbnails
       .map(t => {
@@ -311,7 +286,7 @@ export function CardStack(props: { thumbnails: string[]; size?: CardImageSize; s
       <For each={cards()}>
         {c => (
           <div class='card-stack-slot'>
-            <CardImage set={c.set} number={c.number} size={props.size ?? 'xs'} sizes={props.sizes} lazy={props.lazy} />
+            <CardImage set={c.set} number={c.number} size='sm' sizes={props.sizes} lazy={props.lazy} />
           </div>
         )}
       </For>

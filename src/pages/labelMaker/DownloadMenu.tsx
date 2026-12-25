@@ -6,7 +6,7 @@ interface MenuItem {
 }
 
 /**
- * The one-label outputs, folded behind one button now that the queue is the
+ * The one-label outputs, folded behind one button because the queue is the
  * main path. A native popover gives light dismiss and Escape for free; it only
  * needs placing under its button, since anchor positioning isn't everywhere yet.
  * Placing it on beforetoggle means its first frame already sits there.

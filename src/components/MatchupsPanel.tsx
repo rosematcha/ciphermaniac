@@ -281,8 +281,7 @@ export function MatchupsPanel(props: MatchupsPanelProps) {
     summarizeMatchups(
       rows()
         .filter(r => r.shown)
-        .map(r => ({ ...r, fieldShare: r.prevalence })),
-      0
+        .map(r => ({ ...r, fieldShare: r.prevalence }))
     )
   );
   const visible = createMemo(() =>

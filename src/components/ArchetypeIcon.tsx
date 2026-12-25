@@ -39,8 +39,6 @@ interface ArchetypeIconsProps {
   slugs: string[];
   /** Icon edge length in px (default 22). */
   size?: number;
-  /** Optional class added to the wrapper. */
-  class?: string;
   /**
    * Reserve a fixed two-icon-wide slot — and render the wrapper even with no
    * icons — so labels in a vertical list line up in a column regardless of
@@ -74,7 +72,7 @@ export function ArchetypeIcons(props: ArchetypeIconsProps) {
   return (
     <Show when={props.placeholder || props.reserveSlot || shown().length > 0}>
       <span
-        class={`arche-icons ${props.class ?? ''}`}
+        class='arche-icons'
         style={props.reserveSlot ? { 'min-width': `${slotWidth()}px` } : undefined}
         aria-hidden='true'
       >

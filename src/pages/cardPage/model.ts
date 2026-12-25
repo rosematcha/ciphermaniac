@@ -29,7 +29,6 @@ import { type CardUsageEntry, cardUsageForCard, type CardUsagePayload } from '..
 import type { Day2CardStat } from '../../lib/data/events';
 import type { PricingEntry } from '../../lib/data/prices';
 import { ONLINE_META_NAME } from '../../lib/constants';
-import { averageCopiesValue } from '../../lib/cardStats';
 import { nameFromTournamentKey } from '../../lib/format';
 import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../../types';
 
@@ -37,8 +36,6 @@ import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../../types
 export interface ArchetypeUsageRow {
   entry: ArchetypeIndexEntry;
   item: CardItem;
-  /** Only `deckTotal` is read; the fan-out path passes a full ArchetypeReport (structurally compatible). */
-  report: { deckTotal: number };
   /** Lists running the card per finish tier ('all' included), when the usage index carries them. */
   listCounts?: Record<string, number>;
 }
@@ -69,10 +66,6 @@ export interface PriceLookup {
   selected: SelectedPrint | null;
 }
 
-// ---------------------------------------------------------------------------
-// Scope
-// ---------------------------------------------------------------------------
-
 /**
  * Whether day-2 conversion can be computed for a scope.
  *
@@ -97,10 +90,6 @@ export function emptyDescription(tournament: string): string {
   }
   return `That set/number combination doesn't appear in the ${nameFromTournamentKey(tournament)} report.`;
 }
-
-// ---------------------------------------------------------------------------
-// Price joins
-// ---------------------------------------------------------------------------
 
 /**
  * The price to show for the card or selected printing.
@@ -128,10 +117,6 @@ export function resolvePriceEntry(
   }
   return prices[cardUidOrName(card.name, card.set, card.number)] ?? prices[lookup.globalUid ?? ''] ?? null;
 }
-
-// ---------------------------------------------------------------------------
-// Report joins
-// ---------------------------------------------------------------------------
 
 /**
  * Find a card within an archetype report.
@@ -216,7 +201,6 @@ export function buildUsageRowsFromIndex(
         pct: usage.pct,
         dist: usage.dist
       },
-      report: { deckTotal },
       listCounts: listCountsOf(payload, usage)
     });
   }
@@ -252,19 +236,6 @@ export function findConversionStat(
     return stats.find(s => s.set?.toUpperCase() === setU && cardNumberIndexKey(s.number) === numKey);
   }
   return undefined;
-}
-
-// ---------------------------------------------------------------------------
-// Presentation math
-// ---------------------------------------------------------------------------
-
-/**
- * Average copies played, weighted by the number of players at each count.
- * @param card - The rendered card
- * @returns The average, or null when the card has no distribution
- */
-export function averageCopies(card: Pick<CardItem, 'dist'>): number | null {
-  return averageCopiesValue(card);
 }
 
 /**

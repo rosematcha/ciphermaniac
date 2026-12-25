@@ -189,7 +189,6 @@ export function TierBoard(props: TierBoardProps): JSX.Element {
                     </button>
                     <button
                       type='button'
-                      data-deltier={tier.id}
                       title='Delete tier'
                       aria-label={`Delete ${tier.name}`}
                       onClick={() => {
@@ -265,7 +264,7 @@ function Zone(props: {
   onEditItem: (customId: number) => void;
 }): JSX.Element {
   return (
-    <div class='tl-zone' classList={{ empty: props.items.length === 0 }} data-tier={props.tier}>
+    <div class='tl-zone' data-tier={props.tier}>
       <For each={props.items}>
         {item => <Tile item={item} held={props.held === item.id} onEdit={props.onEditItem} />}
       </For>

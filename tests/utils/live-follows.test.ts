@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parseStoredFollows, toggled } from '../../src/lib/liveFollows.ts';
+import { parseStoredFollows } from '../../src/lib/liveFollows.ts';
+import { toggled } from '../../src/lib/toggled.ts';
 
 test('only a list of strings parses as follows', () => {
   assert.deepEqual(parseStoredFollows('["ada lovelace|GB","x|US"]'), ['ada lovelace|GB', 'x|US']);

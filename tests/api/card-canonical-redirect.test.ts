@@ -12,11 +12,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createCardPage, mainPrinting } from '../../functions/cards/[set]/[number].ts';
 import { RELEASE_CONTRACT_VERSION, RELEASE_SCOPES, type ReleaseManifest } from '../../shared/data/build/release.ts';
-import {
-  buildCanonicalRouteIndex,
-  routeIndexFromJson,
-  routeIndexToJson
-} from '../../shared/data/canonicalCardRoute.ts';
+import { buildCanonicalRouteIndex, routeIndexToJson } from '../../shared/data/canonicalCardRoute.ts';
 import type { SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import { SHARE_INDEX_KEY } from '../../shared/sharePictures.ts';
 import { never } from '../__utils__/deferred.ts';
@@ -109,7 +105,6 @@ test('the table read as text agrees with the index it was solved from', () => {
   const index = buildCanonicalRouteIndex(JSON.parse(readFileSync(fixture, 'utf8')) as SynonymDatabase);
   const table = { source: 'x', routes: routeIndexToJson(index) };
   assert.ok(index.size > 0);
-  assert.deepEqual(routeIndexFromJson(table), index);
   for (const [key, route] of index) {
     const [set, number] = key.split('::');
     assert.equal(mainPrinting(JSON.stringify(table), set, number), `${route.set}/${route.number}`, key);

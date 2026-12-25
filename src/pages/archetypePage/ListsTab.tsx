@@ -8,6 +8,7 @@ import { ordinal, shortDate } from '../../lib/format';
 import type { ListRecord } from '../../lib/data/lists';
 import { fetchStandardLists } from '../../lib/data/standardLists';
 import { resolved } from '../../lib/resource';
+import { toggled } from '../../lib/toggled';
 import type { ListsState } from './listsControls';
 import {
   type ArchetypeList,
@@ -127,16 +128,7 @@ interface ListsTableProps {
 function ListsTable(props: ListsTableProps) {
   const [limit, setLimit] = createSignal(FIRST_PAGE);
   const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set());
-  const toggle = (key: string) =>
-    setOpen(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
+  const toggle = (key: string) => setOpen(prev => toggled(prev, key));
   const columns = () => (props.oneEvent ? 3 : 4);
   return (
     <div class='table-wrap lists-table' classList={{ 'is-one-event': props.oneEvent }}>

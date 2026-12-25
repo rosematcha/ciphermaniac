@@ -12,7 +12,7 @@ import {
   sanitizeForFilename,
   sanitizeForPath
 } from '../../shared/cardUtils';
-import { buildCardId, canonicalizeVariant, normalizeCardNumber } from '../../shared/data/cardIdentity';
+import { canonicalizeVariant, normalizeCardNumber } from '../../shared/data/cardIdentity';
 
 test('normalizeCardNumber pads digits to three, uppercases suffixes, and leaves prefixed numbers alone', () => {
   const cases: Array<[string | number | null | undefined, string]> = [
@@ -54,21 +54,6 @@ test('canonicalizeVariant uppercases and trims the set, and nulls what is missin
   ];
   for (const [set, number, expected] of cases) {
     assert.deepStrictEqual(canonicalizeVariant(set, number), expected, `${set}/${number}`);
-  }
-});
-
-test('buildCardId builds SET~NUMBER and keeps an empty number for callers to validate', () => {
-  const cases: Array<[string, string | number | null | undefined, string]> = [
-    ['SVI', '118', 'SVI~118'],
-    ['paldea', '5', 'PALDEA~005'],
-    ['SVI', '18a', 'SVI~018A'],
-    ['TEF', 5, 'TEF~005'],
-    ['SVI', '', 'SVI~'],
-    ['SVI', null, 'SVI~'],
-    ['SVI', undefined, 'SVI~']
-  ];
-  for (const [set, number, expected] of cases) {
-    assert.strictEqual(buildCardId(set, number), expected, `${set}/${number}`);
   }
 });
 

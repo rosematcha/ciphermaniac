@@ -23,13 +23,6 @@ const MAX_MISSING_RATIO = 0.2;
 export interface DeckCostEstimate {
   /** Summed market price in USD. */
   cost: number;
-  includedCount: number;
-  missingCount: number;
-}
-
-/** Price map key: `Name::SET::NUMBER` (matches `PricingPayload.cardPrices`). */
-function priceKey(name: string, set: string, number: string | number): string | null {
-  return cardUid(name, set, number);
 }
 
 /** The copy count the most players ran (falls back to 1 with no distribution). */
@@ -60,8 +53,9 @@ export function estimateDeckCost(items: CardItem[], prices: Record<string, Prici
   let cost = 0;
   let missing = 0;
   for (const card of included) {
+    // Keyed `Name::SET::NUMBER`, as `PricingPayload.cardPrices` is.
     const key =
-      card.set && card.number !== undefined && card.number !== null ? priceKey(card.name, card.set, card.number) : null;
+      card.set && card.number !== undefined && card.number !== null ? cardUid(card.name, card.set, card.number) : null;
     const price = key ? prices[key]?.price : undefined;
     if (price === undefined || price === null || !Number.isFinite(price)) {
       missing++;
@@ -72,5 +66,5 @@ export function estimateDeckCost(items: CardItem[], prices: Record<string, Prici
   if (missing / included.length > MAX_MISSING_RATIO) {
     return null;
   }
-  return { cost, includedCount: included.length, missingCount: missing };
+  return { cost };
 }

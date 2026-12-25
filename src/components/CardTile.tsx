@@ -47,9 +47,8 @@ function validBuckets(card: CardItem): CopyBucket[] {
  * buckets), we show only the four MOST USED counts — keeps the histogram
  * legible at small sizes and surfaces the meaningful play patterns.
  *
- * In the filtered Advanced view (`pad` false), omit the 0% padding — the
- * filtered subset constrains exact copy counts, so showing greyed-out columns
- * is visual noise that obscures the actual distribution.
+ * On /cards (`pad` false), omit the 0% padding: greyed-out columns are visual
+ * noise that obscures the actual distribution.
  */
 function histogramBuckets(valid: CopyBucket[], pad: boolean): CopyBucket[] {
   const chosen = valid.length <= 4 ? [...valid] : [...valid].sort((a, b) => b.pct - a.pct).slice(0, 4);
@@ -69,16 +68,7 @@ export function CardTileOverlay(props: { card: CardItem; hideEmptyBuckets?: bool
   // Scale the bars to the largest single-bucket value so even small-percentage
   // bars stay visible. (If every card scaled to 0–100%, low-inclusion cards
   // would have invisible bars.)
-  const peakBucketPct = createMemo(() => {
-    const b = buckets();
-    let max = 0;
-    for (const e of b) {
-      if (e.pct > max) {
-        max = e.pct;
-      }
-    }
-    return max;
-  });
+  const peak = createMemo(() => Math.max(...buckets().map(b => b.pct)));
 
   // Accessible summary + tooltip for the copy-count histogram. Reads like
   // "1 copy: 12%, 2 copies: 60%, ..." so screen readers (and hover) get the
@@ -96,24 +86,15 @@ export function CardTileOverlay(props: { card: CardItem; hideEmptyBuckets?: bool
     <div class='card-tile-overlay'>
       <div class='card-tile-hist' role='img' aria-label={histSummary()} title={histSummary()}>
         <For each={buckets()}>
-          {bucket => {
-            const heightPct = () => {
-              const peak = peakBucketPct();
-              if (peak <= 0) {
-                return 0;
-              }
-              // Map to 6–100% range so a tiny non-zero bar is still visible.
-              return Math.max(bucket.pct > 0 ? 8 : 0, (bucket.pct / peak) * 100);
-            };
-            return (
-              <div class='card-tile-hist-col' title={bucketText(bucket)}>
-                <Show when={bucket.pct > 0}>
-                  <div class='card-tile-hist-fill' style={{ height: `${heightPct()}%` }} />
-                </Show>
-                <span class='card-tile-hist-label'>{bucket.copies}</span>
-              </div>
-            );
-          }}
+          {bucket => (
+            <div class='card-tile-hist-col' title={bucketText(bucket)}>
+              <Show when={bucket.pct > 0}>
+                {/* At least 8%, so a tiny share is still visible. */}
+                <div class='card-tile-hist-fill' style={{ height: `${Math.max(8, (bucket.pct / peak()) * 100)}%` }} />
+              </Show>
+              <span class='card-tile-hist-label'>{bucket.copies}</span>
+            </div>
+          )}
         </For>
       </div>
       <div

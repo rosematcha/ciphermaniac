@@ -1,21 +1,16 @@
-import type { JSX, ParentComponent } from 'solid-js';
+import type { Component, JSX } from 'solid-js';
 
 interface EmptyStateProps {
   title: string;
   description?: string;
   actions?: JSX.Element;
-  /** Optional inline SVG mark; defaults to a generic "no results" mark */
-  mark?: JSX.Element;
 }
 
-/**
- * Locked Empty State (B from explorer): mark + heading + description + actions.
- */
-export const EmptyState: ParentComponent<EmptyStateProps> = props => {
+export const EmptyState: Component<EmptyStateProps> = props => {
   return (
     <div class='empty-state'>
       <div class='empty-state-mark' aria-hidden='true'>
-        {props.mark ?? <DefaultMark />}
+        <DefaultMark />
       </div>
       <h4>{props.title}</h4>
       {props.description ? <p>{props.description}</p> : null}

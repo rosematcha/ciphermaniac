@@ -1,10 +1,9 @@
 /**
  * Crowd-sourced deck reports as the pages read and write them.
  *
- * Pulled out of the live page because the run now opens on a career page and on
- * a seat's own page, and all three need the same four things: the archetypes a
- * report may name, the archetype published for a seat, what this device
- * reported, and a way to report.
+ * The live page, a career page and a seat's own page all need the same four
+ * things: the archetypes a report may name, the archetype published for a seat,
+ * what this device reported, and a way to report.
  * @module src/pages/live/deckReports
  */
 

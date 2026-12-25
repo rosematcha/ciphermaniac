@@ -1,6 +1,5 @@
 import {
   type ArchetypeUsageRow,
-  averageCopies,
   conversionCaveats as buildCaveats,
   buildUsageRowsFromIndex,
   emptyDescription as emptyStateDescription,
@@ -44,7 +43,7 @@ import { latestValue, resolved } from '../lib/resource';
 import type { CardItem } from '../types';
 import { Badge } from '../components/Badge';
 import { nameFromTournamentKey } from '../lib/format';
-import { categoryName } from '../lib/cardStats';
+import { averageCopiesValue, categoryName } from '../lib/cardStats';
 import { buildPrintingRows, formatPrintPrice, type PrintingRow, withPrintOrder } from '../utils/printings';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
@@ -246,7 +245,7 @@ export function CardPage() {
           if (!item) {
             return null;
           }
-          return { entry, item, report };
+          return { entry, item };
         } catch {
           return null;
         }
@@ -258,10 +257,9 @@ export function CardPage() {
 
   // The lists behind those rows. `lists.json` is one object per report, so it
   // is fetched once per tournament and decoded once per synonym DB; events
-  // built before it existed have none (null), and the block falls
-  // back to the copy split's deep links. It is the page's largest download, so
-  // when the usage index already counts the lists per finish tier, it waits
-  // until a row is opened.
+  // built before it existed have none (null), and the block shows only the copy
+  // split. It is the page's largest download, so when the usage index already
+  // counts the lists per finish tier, it waits until a row is opened.
   const [listsWanted, setListsWanted] = createSignal(false);
   const usageCountsLists = () => Boolean(resolved(cardUsage)?.tiers);
   const [listIndex] = createResource(
@@ -408,7 +406,7 @@ function CardPageBody(props: {
   const conversionCaveats = createMemo<string[]>(() => buildCaveats(props.card, props.conversion));
   const [banlist] = createResource(() => props.tournament, fetchFormatBanlist);
   const banned = () => isBannedCard(props.card, resolved(banlist) ?? [], props.db);
-  const avgCopies = createMemo(() => averageCopies(props.card));
+  const avgCopies = createMemo(() => averageCopiesValue(props.card));
   // A count picked in Copies per deck re-ranks Played in by lists at that count,
   // which needs the list index.
   const [copies, setCopies] = createSignal<number | null>(null);
@@ -584,9 +582,7 @@ function CardPageBody(props: {
                 onWantLists={props.onWantLists}
                 copies={copies()}
                 oneEvent={props.oneEvent}
-                card={props.card}
                 cardUid={props.cardUid}
-                db={props.db}
                 tournament={props.tournament}
               />
             </Show>

@@ -8,11 +8,9 @@
  */
 
 import { A, useLocation } from '@solidjs/router';
-import { For, type JSX } from 'solid-js';
+import type { JSX } from 'solid-js';
 import { prefetchRoute } from '../lib/prefetch';
 import { type Mode, mode, setMode } from '../lib/theme';
-
-const LINKS: { href: string; label: string }[] = [{ href: '/about', label: 'About' }];
 
 export function SiteFooter(): JSX.Element {
   // The button names where it goes, not where you are — so it reads as the
@@ -28,13 +26,9 @@ export function SiteFooter(): JSX.Element {
   return (
     <footer class='site-footer'>
       <nav class='site-footer-links' aria-label='Footer'>
-        <For each={LINKS}>
-          {link => (
-            <A href={link.href} onMouseEnter={() => prefetchRoute(link.href)} onFocus={() => prefetchRoute(link.href)}>
-              {link.label}
-            </A>
-          )}
-        </For>
+        <A href='/about' onMouseEnter={() => prefetchRoute('/about')} onFocus={() => prefetchRoute('/about')}>
+          About
+        </A>
         <A
           href={feedbackHref()}
           onMouseEnter={() => prefetchRoute('/feedback')}

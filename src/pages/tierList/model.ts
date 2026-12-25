@@ -18,6 +18,7 @@
  * @module pages/tierList/model
  */
 
+import { isRecord } from '../../../shared/data/validate';
 import { DEFAULT_RAMP, DEFAULT_TIER_NAMES, nextSwatchId } from './palette';
 
 /** Which subject is being ranked. */
@@ -84,7 +85,7 @@ export function makeTier(name: string, swatchId: string): Tier {
 }
 
 export function defaultTiers(): Tier[] {
-  return DEFAULT_RAMP.map((sw, i) => makeTier(DEFAULT_TIER_NAMES[i] ?? `T${i + 1}`, sw));
+  return DEFAULT_RAMP.map((sw, i) => makeTier(DEFAULT_TIER_NAMES[i]!, sw));
 }
 
 /** Appends a tier in the first colour no existing tier is using. */
@@ -310,10 +311,7 @@ export function decodeShare(encoded: string): ShareState | null {
 function parseWire(encoded: string): WireState | null {
   try {
     const parsed: unknown = JSON.parse(fromBase64Url(encoded));
-    if (!isWireState(parsed)) {
-      return null;
-    }
-    return parsed;
+    return isWireState(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -349,11 +347,9 @@ function isWireCustom(value: unknown): value is WireState['c'][number] {
 }
 
 function isWireState(value: unknown): value is WireState {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  return hasWireMetadata(candidate) && hasWireRows(candidate) && hasWireCustom(candidate) && hasWireFormats(candidate);
+  return (
+    isRecord(value) && hasWireMetadata(value) && hasWireRows(value) && hasWireCustom(value) && hasWireFormats(value)
+  );
 }
 
 function hasWireMetadata(candidate: Record<string, unknown>): boolean {

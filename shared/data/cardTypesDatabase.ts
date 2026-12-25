@@ -1,14 +1,9 @@
 /**
- * Card types database utilities for server-side (Cloudflare Workers)
- * @module lib/cardTypesDatabase
+ * The card types database's shape, and filling a card's type fields from it.
+ * @module shared/data/cardTypesDatabase
  */
 
 import { canonicalizeVariant } from './cardIdentity';
-
-interface WorkerEnv {
-  /** Only `get` is needed here; accepts an R2 bucket or any structural equivalent (e.g. the CI S3 shim). */
-  REPORTS?: { get(key: string): Promise<{ text(): Promise<string> } | null> };
-}
 
 interface CardTypeInfo {
   /** Internal parser schema marker used to backfill newly introduced metadata once. */
@@ -53,38 +48,6 @@ interface CardRecord {
   regulationMark?: string;
   evolutionInfo?: string;
   fullType?: string;
-}
-
-// Module-level cache: persists across requests within the same isolate,
-// avoiding re-fetch and re-parse of the card types JSON on every request.
-// Bounded by a 24h TTL so a long-lived warm isolate
-// doesn't serve stale card types indefinitely after an R2 update.
-const CARD_TYPES_CACHE_TTL_MS = 86400 * 1000;
-let cachedCardTypesData: CardTypesDatabase | null = null;
-let cachedAt = 0;
-
-export async function loadCardTypesDatabase(env: WorkerEnv): Promise<CardTypesDatabase> {
-  if (cachedCardTypesData && Date.now() - cachedAt < CARD_TYPES_CACHE_TTL_MS) {
-    return cachedCardTypesData;
-  }
-  try {
-    if (env.REPORTS) {
-      const object = await env.REPORTS.get('assets/data/card-types.json');
-      if (object) {
-        const text = await object.text();
-        const data = JSON.parse(text) as CardTypesDatabase;
-        cachedCardTypesData = data;
-        cachedAt = Date.now();
-        return data;
-      }
-    }
-
-    console.warn('Card types database not found');
-    return {};
-  } catch (error: unknown) {
-    console.error('Failed to load card types database:', error instanceof Error ? error.message : String(error));
-    return {};
-  }
 }
 
 /** Report fields the database fills when a card doesn't carry them already. */

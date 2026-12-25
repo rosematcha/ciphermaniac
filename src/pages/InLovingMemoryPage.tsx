@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { useSearchParams } from '@solidjs/router';
 import { CardImage } from '../components/CardImage';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
@@ -7,6 +7,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Pending } from '../components/Pending';
 import { resolved } from '../lib/resource';
 import { cardSupercategory } from '../lib/cardStats';
+import { createMediaQuery } from '../lib/mediaQuery';
 import '../styles/card-grid.css';
 import '../styles/pages/in-loving-memory.css';
 import { R2_ORIGIN } from '../lib/constants';
@@ -116,13 +117,7 @@ export function InLovingMemoryPage() {
   // picker-above-grid: the archetype list fills the screen, tapping one
   // replaces it with that archetype's cards, and a back link returns. Showing
   // both at once left a row of chips eating the viewport above every grid.
-  const narrowQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 720px)') : null;
-  const [isNarrow, setIsNarrow] = createSignal(narrowQuery?.matches ?? false);
-  onMount(() => {
-    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
-    narrowQuery?.addEventListener('change', onChange);
-    onCleanup(() => narrowQuery?.removeEventListener('change', onChange));
-  });
+  const isNarrow = createMediaQuery('(max-width: 720px)');
 
   onMount(() => {
     document.title = 'In Loving Memory: rotated Pokémon TCG decks | Ciphermaniac';
@@ -357,13 +352,6 @@ function Card(props: { item: MasterItem }) {
   return (
     <div class='grid-card'>
       <div class='grid-card-img'>
-        {/* CardImage, not a hand-rolled /thumbnails URL. The old version built
-            one proxy URL per card and latched to a permanent placeholder on the
-            first onError, with no retry — and an archetype here is 110-290
-            cards all requesting through the Function at once, so any transient
-            failure blanked that card for the rest of the session. CardImage
-            prefers the R2 WebP mirror (most cards never touch the Function at
-            all) and falls back through sm → xs before giving up. */}
         <Show
           when={props.item.set && props.item.number}
           fallback={

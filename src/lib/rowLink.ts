@@ -4,7 +4,7 @@
  * selected. Dragging across a figure to copy it, or a ctrl/cmd-click meant for
  * a new tab, leaves the page where it is.
  */
-export function isRowClick(event: MouseEvent): boolean {
+function isRowClick(event: MouseEvent): boolean {
   const modified = event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
   if (modified || globalThis.getSelection?.()?.toString()) {
     return false;

@@ -5,8 +5,7 @@
  * They have two homes. On a desktop they sit at the right of the toolbar. On a
  * phone the toolbar is two rows of what is being ranked and the actions ride
  * the dock instead, because a strip pinned to the bottom edge is the one place
- * always in reach — they used to sit under the tray, eight hundred pixels below
- * the board, which is where "there is no reset button" comes from.
+ * always in reach.
  *
  * The prompt takes the same slot rather than a bar of its own: two fixed strips
  * competing for the bottom edge means the prompt covers the buttons it is

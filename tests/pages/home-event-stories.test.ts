@@ -6,7 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildEventStories, type ConversionCounts } from '../../src/pages/home/eventStories.ts';
+import { buildEventStories } from '../../src/pages/home/eventStories.ts';
+import type { LegacyConversionIndex } from '../../shared/data/reports/conversion.ts';
 import type { TournamentParticipant } from '../../src/types/index.ts';
 
 let nextId = 0;
@@ -63,7 +64,7 @@ test('leaves the winner deck, Other, and small decks out', () => {
 });
 
 test('names the card whose lists converted best, from 50 lists up', () => {
-  const conversion: ConversionCounts = {
+  const conversion: LegacyConversionIndex = {
     day1Total: 1000,
     day2Total: 200,
     cards: {

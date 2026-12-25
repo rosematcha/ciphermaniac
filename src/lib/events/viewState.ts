@@ -188,7 +188,7 @@ function writeJson(storage: Storage | undefined, key: string, value: unknown): v
   }
 }
 
-function safeLocalStorage(): Storage | undefined {
+export function safeLocalStorage(): Storage | undefined {
   try {
     return globalThis.localStorage;
   } catch {

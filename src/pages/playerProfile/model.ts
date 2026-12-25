@@ -71,12 +71,9 @@ export function winRateWhole(wins: number, losses: number): number | null {
 export interface CareerSummary {
   record: string;
   winRate: number | null;
-  games: number;
   day2Rate: number;
   /** "Top 5%": the median of the player's finishes as a share of the field. */
   medianFinish: string;
-  /** The event they won, if exactly one title; otherwise null. */
-  titleEvent: string | null;
   span: string;
 }
 
@@ -87,14 +84,11 @@ export function careerSummary(profile: PlayerProfile): CareerSummary {
     .filter((v): v is number => v != null)
     .sort((a, b) => a - b);
   const median = shares.length ? shares[Math.floor(shares.length / 2)] : null;
-  const titles = profile.tournaments.filter(t => t.placement === 1);
   return {
     record: `${s.wins}-${s.losses}-${s.ties}`,
     winRate: winRateWhole(s.wins, s.losses),
-    games: s.wins + s.losses,
     day2Rate: s.eventCount ? Math.round((s.day2s / s.eventCount) * 100) : 0,
     medianFinish: median == null ? '—' : `Top ${Math.max(1, Math.ceil(median * 100))}%`,
-    titleEvent: titles.length === 1 ? shortTournamentName(titles[0].tournamentId) : null,
     span: `${monthYear(s.firstEventDate)} – ${monthYear(s.lastEventDate)}`
   };
 }

@@ -174,7 +174,7 @@ function Band(props: { winner: TournamentParticipant; rest: TournamentParticipan
     <div class='home-band'>
       <div class='home-champ'>
         <div class='home-champ-art'>
-          <CardStack thumbnails={entry()?.thumbnails ?? []} size='sm' sizes='180px' />
+          <CardStack thumbnails={entry()?.thumbnails ?? []} sizes='180px' />
         </div>
         <div class='home-champ-body'>
           <span class='home-label'>Winner</span>
@@ -241,7 +241,7 @@ function StoryRow(props: { story: EventStory; lookup: Lookup; eventKey: string }
   return (
     <MaybeLink class='home-story' href={href()}>
       <div class='home-story-art'>
-        <CardStack thumbnails={art()} size='sm' sizes='96px' />
+        <CardStack thumbnails={art()} sizes='96px' />
       </div>
       <div class='home-story-body'>
         <span class='home-label'>{STORY_LABEL[s().kind]}</span>

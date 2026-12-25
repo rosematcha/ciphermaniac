@@ -107,16 +107,12 @@ export function PlayersPage() {
   const profileHref = (p: PlayerIndexSlimEntry) => `/players/${encodeURIComponent(p.playerId)}`;
   const rankOf = (i: number) => (page() - 1) * PAGE_SIZE + i + 1;
   const winLabel = (p: PlayerIndexSlimEntry) => (p.wins + p.losses > 0 ? formatPercent(winPct(p) * 100) : '—');
-  /* Many of 1,500 careers have no top cut. Printing the zeros gave a column of
-     "0"; blank leaves them reading as marks against a quiet field, the same way
-     the profile's Day 2 column does. */
+  // Many careers have no top cut: a muted dash, not a column of zeros.
   const markLabel = (n: number) => (n > 0 ? n.toLocaleString() : <span class='players-nil'>—</span>);
 
   return (
     <>
       <section class='hero'>
-        {/* Compare had no entry point outside a profile, so reaching it meant
-            picking a player you didn't want first. */}
         <div class='player-ident'>
           <h1>Players</h1>
           <A href='/players/compare' class='btn btn-secondary player-compare'>

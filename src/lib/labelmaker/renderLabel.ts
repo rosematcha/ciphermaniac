@@ -738,7 +738,6 @@ function drawQr(ctx: CanvasRenderingContext2D, modules: QrModules, box: { cx: nu
   });
 }
 
-/** The ticket's tear-off stub: a dashed perforation, then the stub content centred in it. */
 interface StubGeo {
   W: number;
   H: number;
@@ -746,6 +745,7 @@ interface StubGeo {
   qr: QrModules | null;
 }
 
+/** The ticket's tear-off stub: a dashed perforation, then the stub content centred in it. */
 function drawStub(ctx: CanvasRenderingContext2D, config: LabelConfig, geo: StubGeo) {
   const { W, H, u } = geo;
   const stubW = STUB_W * u;

@@ -28,7 +28,7 @@ export interface ArchetypeList {
  * archetype's lists run it than this percentile of all its slots, so a tight
  * archetype and a loose one both mark about a quarter of what varies.
  */
-export const MARK_PERCENTILE = 25;
+const MARK_PERCENTILE = 25;
 const MIN_BAR = 5;
 const MAX_BAR = 60;
 
@@ -68,8 +68,6 @@ export function mergedCards(record: ListRecord): ListCard[] {
 export interface SlotStats {
   /** Percent of lists running the canonical identity (or fallback name) at exactly this count. */
   pairShare: (identity: string, count: number) => number;
-  /** Percent of lists running the canonical identity (or fallback name) at all. */
-  nameShare: (identity: string) => number;
   /** Slots under this percent are marked. */
   bar: number;
   /** Cards so widely run that skipping one is a slot under the bar, with a printing to show. */
@@ -98,12 +96,12 @@ function countBy(lists: readonly ArchetypeList[]): {
   return { names, pairs, faces };
 }
 
-function percentileBar(shares: number[], percentile: number): number {
+function percentileBar(shares: number[]): number {
   if (shares.length === 0) {
     return MAX_BAR;
   }
   shares.sort((a, b) => a - b);
-  const at = shares[Math.min(shares.length - 1, Math.floor((percentile / 100) * shares.length))];
+  const at = shares[Math.min(shares.length - 1, Math.floor((MARK_PERCENTILE / 100) * shares.length))];
   return Math.max(MIN_BAR, Math.min(MAX_BAR, Math.round(at)));
 }
 
@@ -112,9 +110,8 @@ function percentileBar(shares: number[], percentile: number): number {
  * slots (not distinct ones), so the cards everyone plays pull it up and the
  * marks land on what genuinely varies.
  * @param lists - Every list of the archetype, before any filter
- * @param percentile - Share of slots to mark
  */
-export function slotStats(lists: readonly ArchetypeList[], percentile = MARK_PERCENTILE): SlotStats {
+export function slotStats(lists: readonly ArchetypeList[]): SlotStats {
   const total = lists.length || 1;
   const { names, pairs, faces } = countBy(lists);
   const pairShare = (identity: string, count: number) => (100 * (pairs.get(pairKey(identity, count)) ?? 0)) / total;
@@ -127,11 +124,11 @@ export function slotStats(lists: readonly ArchetypeList[], percentile = MARK_PER
       }
     }
   }
-  const bar = percentileBar(shares, percentile);
+  const bar = percentileBar(shares);
   const staples = [...faces]
     .map(([identity, card]) => ({ identity, card, share: 100 - nameShare(identity) }))
     .filter(s => s.share > 0 && s.share < bar && !isBasicEnergy(s.card.name));
-  return { pairShare, nameShare, bar, staples };
+  return { pairShare, bar, staples };
 }
 
 /** A marked slot: the card as the list runs it and how many lists share that exact slot. */
@@ -407,7 +404,6 @@ export function creditGroup(group: Same60Group, credits: Readonly<Record<string,
 export interface TechCandidate {
   /** The card's identity (see cardIdentity), which a pick filters on. */
   key: string;
-  name: string;
   card: ListCard;
   share: number;
 }
@@ -428,8 +424,8 @@ export function techCandidates(lists: readonly ArchetypeList[]): TechCandidate[]
   }
   const total = lists.length || 1;
   return [...seen]
-    .map(([key, { card, lists: count }]) => ({ key, name: card.name, card, share: (100 * count) / total }))
-    .filter(t => t.share >= TECH_MIN_SHARE && t.share < TECH_MAX_SHARE && !isBasicEnergy(t.name) && t.card.set)
+    .map(([key, { card, lists: count }]) => ({ key, card, share: (100 * count) / total }))
+    .filter(t => t.share >= TECH_MIN_SHARE && t.share < TECH_MAX_SHARE && !isBasicEnergy(t.card.name) && t.card.set)
     .sort((a, b) => b.share - a.share)
     .slice(0, TECH_CAP);
 }

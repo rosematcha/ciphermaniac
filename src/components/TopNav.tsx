@@ -35,9 +35,6 @@ export function TopNav() {
 
   const isActive = (href: string) => {
     const path = location.pathname;
-    if (href === '/') {
-      return path === '/';
-    }
     // Match exact or child routes, but not accidental prefix overlap
     // (`/cards` should not light up on a hypothetical `/cardsXYZ`).
     return path === href || path.startsWith(`${href}/`);

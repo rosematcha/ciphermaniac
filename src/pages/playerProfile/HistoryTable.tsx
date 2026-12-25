@@ -151,11 +151,7 @@ function HistoryRow(props: HistoryRowProps) {
         <td class='num history-record'>
           {props.entry.wins}-{props.entry.losses}-{props.entry.ties}
         </td>
-        {/* A badge on every Day 2 was a pill in most rows of a long career —
-            loud, and it left nothing for the rare result to stand out with.
-            Only the top cut is badged; Day 2 is plain text, and an event that
-            reached neither is left blank rather than dashed, so the column
-            reads as marks against a quiet field instead of forty repetitions. */}
+        {/* Only the top cut is badged, so the rare result stands out; an event that reached neither stays blank. */}
         <td class='history-day2 col-secondary'>
           <Show when={props.entry.madeTopCut} fallback={<Show when={props.entry.madePhase2}>Day 2</Show>}>
             <Badge variant='regulation'>Top cut</Badge>

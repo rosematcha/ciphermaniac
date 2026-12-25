@@ -3,9 +3,7 @@
  *
  * Card names on the canvas are single-line by design — the layout is a fixed
  * 1280px composition and a wrapped name would push the hero body into the
- * image above it. Long names ("Team Rocket's Factory", "Area Zero
- * Underdepths") used to either spill outside the card or get ellipsized into
- * uselessness, so instead we scale the type down until the name fits its box.
+ * image above it, so the type scales down until a long name fits its box.
  * @module src/pages/socialGraphics/fitText
  */
 

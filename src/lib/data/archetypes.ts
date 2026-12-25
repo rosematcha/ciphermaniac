@@ -93,7 +93,6 @@ export async function fetchArchetype(tournament: string, archetypeBase: string):
   return canonicalizeReportCached(raw, db);
 }
 
-// Backwards-compatible alias (always online meta)
 export const fetchOnlineArchetypes = (): Promise<ArchetypeIndexEntry[]> => fetchArchetypes(ONLINE);
 
 /** One archetype's usage of a card, from the precomputed `cardUsage.json` index. */

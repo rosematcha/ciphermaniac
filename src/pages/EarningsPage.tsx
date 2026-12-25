@@ -9,14 +9,8 @@ import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { type SkeletonColumn, TableSkeleton } from '@ciphermaniac/design/components/TableSkeleton';
 import { EmptyState } from '../components/EmptyState';
 import { createPagination, createQueryPageSignal } from '../lib/pagination';
-import { parseISODate, shortDate } from '../lib/format';
-import {
-  eventAmount,
-  eventsInSeason,
-  ordinalPlace,
-  type SeasonSummary,
-  summarizeSeasons
-} from '../utils/earningsBreakdown';
+import { parseISODate, placementLabel, shortDate } from '../lib/format';
+import { eventAmount, eventsInSeason, type SeasonSummary, summarizeSeasons } from '../utils/earningsBreakdown';
 import type { EarningsEvent } from '../../shared/earningsTypes';
 import {
   type EarningsBasis,
@@ -117,12 +111,7 @@ export function EarningsPage() {
 
   /**
    * The line renders its full structure from the first paint, with the two
-   * counts and the stamp in reserved slots.
-   *
-   * Returning null until the payload landed left the hero a single reserved
-   * line and then filled it with two lines' worth of text on a phone, dropping
-   * the table below it 19px. The words are known up front; only the numbers
-   * are not.
+   * counts and the stamp in reserved slots, so the table below never moves.
    */
   const heroMeta = () => {
     const loaded = data();
@@ -367,7 +356,7 @@ function SeasonLines(props: { rows: SeasonSummary[]; seasonLabel: (key: string |
                 <td class='bd-meta'>
                   {season.eventCount.toLocaleString()} {season.eventCount === 1 ? 'event' : 'events'}
                 </td>
-                <td class='bd-meta'>Best {ordinalPlace(season.bestPlace)}</td>
+                <td class='bd-meta'>Best {placementLabel(season.bestPlace)}</td>
                 <td class='num bd-amount'>{formatEarnings(season.amount)}</td>
               </tr>
             )}
@@ -390,7 +379,7 @@ function EventLines(props: { events: EarningsEvent[]; basis: EarningsBasis }) {
           <For each={props.events}>
             {event => (
               <tr classList={{ 'bd-unpaid': eventAmount(event, props.basis) === 0 }}>
-                <td class='bd-place'>{ordinalPlace(event.place)}</td>
+                <td class='bd-place'>{placementLabel(event.place)}</td>
                 <td class='bd-event'>{event.name}</td>
                 <td class='num bd-amount'>
                   {eventAmount(event, props.basis) > 0 ? formatEarnings(eventAmount(event, props.basis)) : '—'}

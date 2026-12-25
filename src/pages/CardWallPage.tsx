@@ -14,6 +14,7 @@ import { describeVideoOutput, estimateGifBytes, exportGif, exportVideo, gifFrame
 import { WALL_ROSTER } from '../lib/cardWall/roster';
 import { downloadBlob } from '../lib/download';
 import { createPersistentSignal } from '../lib/persistentSignal';
+import { toggled } from '../lib/toggled';
 import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import '../styles/pages/card-wall.css';
 
@@ -53,8 +54,8 @@ const MAX_PIXEL_RATIO = 2;
 
 interface Preset {
   label: string;
-  config: Partial<WallConfig>;
-  look: Partial<WallLook>;
+  config: Pick<WallConfig, 'rows' | 'cardsPerRow' | 'loopSeconds' | 'gap' | 'cardScale'>;
+  look: Pick<WallLook, 'blur' | 'darken'>;
   directions?: ('left' | 'right')[];
 }
 
@@ -112,13 +113,7 @@ function parseKeys(raw: string): Set<string> {
 }
 
 function toggleKey(raw: string, key: string): string {
-  const keys = parseKeys(raw);
-  if (keys.has(key)) {
-    keys.delete(key);
-  } else {
-    keys.add(key);
-  }
-  return [...keys].join(',');
+  return [...toggled(parseKeys(raw), key)].join(',');
 }
 
 function defaultRowSettings(): RowSetting[] {
@@ -252,24 +247,13 @@ function useCardWall() {
   onMount(() => mountPreview({ canvas: () => canvasRef, playing, scene, images, look, painter }));
 
   function applyPreset(preset: Preset) {
-    const next = preset.config;
-    if (next.rows !== undefined) {
-      setRows(next.rows);
-    }
-    if (next.cardsPerRow !== undefined) {
-      setCardsPerRow(next.cardsPerRow);
-    }
-    if (next.loopSeconds !== undefined) {
-      setLoopSeconds(next.loopSeconds);
-    }
-    if (next.gap !== undefined) {
-      setGap(next.gap);
-    }
-    if (next.cardScale !== undefined) {
-      setCardScale(next.cardScale);
-    }
-    setBlur(preset.look.blur ?? 0);
-    setDarken(preset.look.darken ?? 0);
+    setRows(preset.config.rows);
+    setCardsPerRow(preset.config.cardsPerRow);
+    setLoopSeconds(preset.config.loopSeconds);
+    setGap(preset.config.gap);
+    setCardScale(preset.config.cardScale);
+    setBlur(preset.look.blur);
+    setDarken(preset.look.darken);
     setRowSettings(prev =>
       prev.map((row, i) => ({ ...row, direction: preset.directions?.[i] ?? (i % 2 === 0 ? 'left' : 'right') }))
     );

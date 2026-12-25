@@ -169,7 +169,6 @@ render(
       {/* The locator moved under Tools; its old addresses carry their search along. */}
       <Route path='/events' component={redirectKeepingQuery('/tools/event-locator')} />
       <Route path='/events/locator' component={redirectKeepingQuery('/tools/event-locator')} />
-      {/* /bot is the Tools route too: a route of its own adds to the app shell, which has no room for one. */}
       <Route path='/tools' component={ToolsPage} />
       <Route path='/tools/event-locator' component={EventLocatorPage} />
       <Route path='/tools/social-graphics' component={SocialGraphicsPage} />

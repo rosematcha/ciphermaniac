@@ -1,7 +1,6 @@
 import { createMemo, createSignal, Show } from 'solid-js';
 import { Key } from '@solid-primitives/keyed';
 import type { CardItem } from '../types';
-import { EmptyState } from './EmptyState';
 import { CardTile } from './CardTile';
 import { cutCards } from './cardCut';
 
@@ -11,10 +10,9 @@ const tileKey = (card: CardItem): string => card.uid ?? `${card.name}|${card.set
 export function CardList(props: {
   title: string;
   items: CardItem[];
-  emptyMessage: string;
   /** Keep cards under this inclusion % behind a cell that ends the grid until
    * the reader opens it. */
-  cutPct?: number;
+  cutPct: number;
 }) {
   const [open, setOpen] = createSignal(false);
   const cut = createMemo(() => cutCards(props.items, props.cutPct, open()));
@@ -26,7 +24,7 @@ export function CardList(props: {
       : `Show ${count.toLocaleString()} card${count === 1 ? '' : 's'} under ${props.cutPct}%`;
   };
   return (
-    <Show when={props.items.length > 0} fallback={<EmptyState title={props.emptyMessage} />}>
+    <>
       <div class='section-head'>
         <h2>{props.title}</h2>
         <span class='right'>
@@ -43,6 +41,6 @@ export function CardList(props: {
           </button>
         </Show>
       </div>
-    </Show>
+    </>
   );
 }

@@ -1,5 +1,4 @@
 import { createMemo, createSignal, For, type JSX, onMount, Show } from 'solid-js';
-import { useNavigate } from '@solidjs/router';
 import { useTournament } from '../lib/tournamentContext';
 import type { CardItem } from '../types';
 import { Section } from '../components/Section';
@@ -16,7 +15,7 @@ import { BottomSheet } from '../components/BottomSheet';
 import { createPagination } from '../lib/pagination';
 import { debounced } from '../lib/debounce';
 import { latestValue } from '../lib/resource';
-import { isRowClick } from '../lib/rowLink';
+import { followRowLink } from '../lib/rowLink';
 import { averageCopies, categoryLabel } from '../lib/cardStats';
 import { foldSearch } from '../utils/searchFold';
 import { matchesCardFilters } from '../lib/cardFilters';
@@ -77,7 +76,6 @@ export function CardsIndexPage() {
   const [panelOpen, setPanelOpen] = createSignal(false);
 
   const pageSignal = createPersistentNumberSignal('cm:cardsPage', 1, sessionStorage);
-  const navigate = useNavigate();
 
   onMount(() => {
     document.title = 'Most played Pokémon TCG cards | Ciphermaniac';
@@ -130,13 +128,6 @@ export function CardsIndexPage() {
     ],
     pageSignal
   );
-
-  function gotoCard(item: CardItem) {
-    if (!item.set || item.number === undefined) {
-      return;
-    }
-    navigate(`/cards/${item.set}/${item.number}`);
-  }
 
   return (
     <>
@@ -299,7 +290,6 @@ export function CardsIndexPage() {
                 <ListView
                   items={pageItems()}
                   priceFor={priceFor}
-                  onCardClick={gotoCard}
                   sortKey={sortKey()}
                   sortDir={sortDir()}
                   onSort={changeSort}
@@ -340,7 +330,6 @@ const LIST_COLUMNS: SkeletonColumn[] = [
 function ListView(props: {
   items: CardItem[];
   priceFor: (item: CardItem) => number | null;
-  onCardClick: (item: CardItem) => void;
   sortKey: SortKey;
   sortDir: SortDir;
   onSort: (key: SortKey) => void;
@@ -373,14 +362,7 @@ function ListView(props: {
             {item => {
               const price = createMemo(() => props.priceFor(item));
               return (
-                <tr
-                  class='is-link'
-                  onClick={e => {
-                    if (isRowClick(e)) {
-                      props.onCardClick(item);
-                    }
-                  }}
-                >
+                <tr class='is-link' onClick={followRowLink}>
                   <td class='num col-rank'>{item.rank ?? '—'}</td>
                   <th scope='row' class='col-name'>
                     <CardNameLink name={item.name} set={item.set} number={item.number} />

@@ -102,8 +102,6 @@ test('estimateDeckCost sums modal copies × price over cards in ≥50% of lists'
     'Pidgeot ex::OBF::164': { price: 4 }
   };
   const est = estimateDeckCost(items, prices)!;
-  assert.equal(est.includedCount, 2);
-  assert.equal(est.missingCount, 0);
   approx(est.cost, 10 * 2 + 4 * 1); // 24
 });
 

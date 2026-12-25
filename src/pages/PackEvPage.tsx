@@ -21,6 +21,12 @@ function settledEmpty<T>(resource: Resource<T | null>): boolean {
   return resource.state === 'errored' || (resource.state === 'ready' && resource() === null);
 }
 
+const INDEX_COLUMNS: SkeletonColumn[] = [
+  { label: 'Set', class: 'col-name', width: '55%' },
+  { label: 'Market', class: 'num', width: '44px' },
+  { label: 'Avg. return', class: 'num', width: '36px' }
+];
+
 /**
  * Pack Value Simulator (/tools/pack-ev).
  *
@@ -29,12 +35,6 @@ function settledEmpty<T>(resource: Resource<T | null>): boolean {
  * rates; this page puts the resulting per-pack value against what the sealed
  * product costs, and lets you rip packs against the same model.
  */
-const INDEX_COLUMNS: SkeletonColumn[] = [
-  { label: 'Set', class: 'col-name', width: '55%' },
-  { label: 'Market', class: 'num', width: '44px' },
-  { label: 'Avg. return', class: 'num', width: '36px' }
-];
-
 export function PackEvPage() {
   const [index] = createResource(fetchPackEvIndex);
   const [params] = useSearchParams<{ set?: string }>();

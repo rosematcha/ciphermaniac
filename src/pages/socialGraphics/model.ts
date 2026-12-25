@@ -25,7 +25,6 @@ export type CatKind = 'pokemon' | 'trainer' | 'energy-basic' | 'energy-special';
 
 /** One row in the rendered graphic. */
 export interface RenderItem {
-  rank: number;
   name: string;
   set: string;
   number: string;
@@ -35,8 +34,6 @@ export interface RenderItem {
   cat: CatKind;
   /** Rising mode: percentage-point gain over the recent-weekends baseline. */
   delta?: number;
-  /** Converting mode only: Day 1 to Day 2 conversion (0..100). */
-  conversion?: number;
   /** Converting mode only: count of Day 2 decks playing this card. */
   day2Count?: number;
   /** Converting mode only: count of all Day 1 decks playing this card. */
@@ -49,12 +46,7 @@ export function isDeckMode(mode: Mode): mode is DeckMode {
 
 /** Modes that need one event's results, which the rolling Online Meta does not have. */
 export function needsEvent(mode: Mode): boolean {
-  return needsDay2Stats(mode) || isDeckMode(mode);
-}
-
-/** Modes whose numbers come from the event's Day 1 to Day 2 cut. */
-export function needsDay2Stats(mode: Mode): boolean {
-  return mode === 'converting';
+  return mode === 'converting' || isDeckMode(mode);
 }
 
 /**
@@ -216,7 +208,6 @@ function indexByUid(items: CardItem[]): Map<string, CardItem> {
 /** A day-2 stat row as a render row, carrying its conversion as the headline. */
 function fromDay2Stat(stat: Day2CardStat, master: CardItem | undefined): RenderItem {
   return {
-    rank: 0,
     name: stat.name,
     set: stat.set,
     number: stat.number,
@@ -224,7 +215,6 @@ function fromDay2Stat(stat: Day2CardStat, master: CardItem | undefined): RenderI
     total: stat.day1Count,
     pct: stat.conversion,
     cat: master ? classify(master) : 'pokemon',
-    conversion: stat.conversion,
     day1Count: stat.day1Count,
     day2Count: stat.day2Count
   };
@@ -277,7 +267,6 @@ function risingCandidates(input: RenderModelInput, master: CardItem[], pool: num
 /** A master row as a render row, with play rate as the headline. */
 function fromMasterItem(item: CardItem): RenderItem {
   return {
-    rank: 0,
     name: item.name,
     set: item.set ?? '',
     number: String(item.number ?? ''),
@@ -316,7 +305,5 @@ export function buildRenderModel(input: RenderModelInput): RenderItem[] {
   const master = items.filter(i => !isBasicEnergy(i));
   const candidates = candidatesFor(input, master, size + POOL_SLACK);
 
-  return collapseEvolutions(candidates, input.evolutionMap, mode)
-    .slice(0, size)
-    .map((c, idx) => ({ ...c, rank: idx + 1 }));
+  return collapseEvolutions(candidates, input.evolutionMap, mode).slice(0, size);
 }

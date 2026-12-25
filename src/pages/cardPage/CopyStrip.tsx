@@ -1,5 +1,4 @@
-import { A } from '@solidjs/router';
-import { For, type JSX, Match, Switch } from 'solid-js';
+import { For, type JSX, Show } from 'solid-js';
 import { copyBucketLabel } from '../../lib/format';
 import { formatWholePct } from './model';
 import type { CopyRow } from './playedInModel';
@@ -13,8 +12,6 @@ interface CopyStripProps {
   /** The picked count, while the key filters the lists below. */
   picked?: number | null;
   onPick?: (copies: number) => void;
-  /** Where a count's lists are, when the key links out instead of filtering. */
-  href?: (copies: number) => string;
   compact?: boolean;
 }
 
@@ -50,7 +47,7 @@ export function CopyStrip(props: CopyStripProps) {
       <div class='cs-key'>
         <For each={props.rows}>
           {row => (
-            <KeyItem row={row} tip={tip(row)} picked={isPicked(row)} onPick={props.onPick} href={props.href}>
+            <KeyItem row={row} tip={tip(row)} picked={isPicked(row)} onPick={props.onPick}>
               <span class='cs-swatch' />
               <b>{row.copies}×</b>
               <span class='cs-share'>{formatWholePct(share(row))}</span>
@@ -67,39 +64,30 @@ function KeyItem(props: {
   tip: string;
   picked: boolean;
   onPick?: (copies: number) => void;
-  href?: (copies: number) => string;
   children: JSX.Element;
 }) {
   const cls = () => `cs-item ${shade(props.row.copies)}`;
   return (
-    <Switch
+    <Show
+      when={props.onPick}
       fallback={
         <span class={cls()} title={props.tip}>
           {props.children}
         </span>
       }
     >
-      <Match when={props.onPick}>
-        {onPick => (
-          <button
-            type='button'
-            class={cls()}
-            classList={{ 'is-on': props.picked }}
-            aria-pressed={props.picked}
-            title={props.tip}
-            onClick={() => onPick()(props.row.copies)}
-          >
-            {props.children}
-          </button>
-        )}
-      </Match>
-      <Match when={props.href}>
-        {href => (
-          <A class={cls()} href={href()(props.row.copies)} title={props.tip}>
-            {props.children}
-          </A>
-        )}
-      </Match>
-    </Switch>
+      {onPick => (
+        <button
+          type='button'
+          class={cls()}
+          classList={{ 'is-on': props.picked }}
+          aria-pressed={props.picked}
+          title={props.tip}
+          onClick={() => onPick()(props.row.copies)}
+        >
+          {props.children}
+        </button>
+      )}
+    </Show>
   );
 }

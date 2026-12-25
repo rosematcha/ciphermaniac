@@ -2,9 +2,7 @@
  * Where a card's art comes from, and in what order to try.
  *
  * Pure URL construction, split out of CardImage so the source decision can be
- * tested without a browser — an adversarial review pointed out the component
- * had no tests at all, and the `skipR2` opt-out shipped with a gap because of
- * it.
+ * tested without a browser.
  *
  * Why not hotlink the LimitlessTCG CDN: it sits behind Cloudflare
  * bot-management, which sets a `__cf_bm` cookie scoped to the public suffix

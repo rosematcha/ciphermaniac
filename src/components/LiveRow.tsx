@@ -8,13 +8,7 @@ import { WhileEventsOn } from './LiveBanner';
  */
 const PlayerRun = lazy(() => import('../pages/live/PlayerRun').then(m => ({ default: m.PlayerRun })));
 
-/**
- * A player's run at each event that is on, on their career page.
- *
- * This is where the run lives now — the live page used to open it inline above
- * a seven-hundred-row table, which on a phone meant the list jumped out from
- * under the finger that tapped it.
- */
+/** A player's run at each event that is on, on their career page. */
 export function LivePlayerRun(props: { playerId: string; name: string; countries: readonly string[] }) {
   return <WhileEventsOn>{event => <PlayerRun event={event} {...props} />}</WhileEventsOn>;
 }

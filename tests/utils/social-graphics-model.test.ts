@@ -80,7 +80,6 @@ test('a tournament label drops its date prefix', () => {
 // ---------------------------------------------------------------------------
 
 const row = (name: string, pct: number, extra: Partial<RenderItem> = {}): RenderItem => ({
-  rank: 0,
   name,
   set: 'SVI',
   number: name === 'Rellor' ? '1' : '2',
@@ -148,10 +147,6 @@ test('standard mode ranks the master report from one, minus basic energy', () =>
   assert.deepEqual(
     out.map(r => r.name),
     ['Alpha', 'Beta']
-  );
-  assert.deepEqual(
-    out.map(r => r.rank),
-    [1, 2]
   );
 });
 

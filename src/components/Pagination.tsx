@@ -7,7 +7,7 @@ interface PaginationProps {
 }
 
 /**
- * Numbered pagination (locked Pagination A).
+ * Numbered pagination.
  * Renders: ← 1 2 3 … N →
  */
 export function Pagination(props: PaginationProps) {

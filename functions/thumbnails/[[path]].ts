@@ -39,13 +39,8 @@ interface Context {
   request: Request;
 }
 
-function normalizeCardNumber(raw: unknown): { trimmed: string | null; padded: string | null } {
-  const trimmed = String(raw ?? '').trim();
-  if (!trimmed) {
-    return { trimmed: null, padded: null };
-  }
-
-  const withoutLeadingZeros = trimmed.replace(/^0+/, '') || '0';
+function normalizeCardNumber(rawNumber: string): { trimmed: string; padded: string } {
+  const withoutLeadingZeros = rawNumber.replace(/^0+/, '') || '0';
   const parts = withoutLeadingZeros.match(/^(\d+)([A-Za-z]*)$/);
   if (parts) {
     const [, digits, suffix = ''] = parts;
@@ -126,20 +121,16 @@ function limitless(setCode: string, number: string, sizeUpper: string): Promise<
   }
 
   // Validate card number format before normalization
-  const rawNumber = String(number ?? '').trim();
+  const rawNumber = number.trim();
   if (!rawNumber || !CARD_NUMBER_PATTERN.test(rawNumber.replace(/^0+/, '') || '0')) {
     return Promise.resolve(textError('Invalid card number format.', 400));
   }
 
-  const { trimmed, padded } = normalizeCardNumber(number);
-
-  if (!trimmed) {
-    return Promise.resolve(textError('Invalid set or number', 400));
-  }
+  const { trimmed, padded } = normalizeCardNumber(rawNumber);
 
   // Limitless uses zero-padded 3-digit numbers (e.g. TEF_007), so probe the
   // padded form first — the trimmed/unpadded form 404s for any number < 100.
-  const candidateNumbers = Array.from(new Set([padded, trimmed].filter(Boolean) as string[]));
+  const candidateNumbers = [...new Set([padded, trimmed])];
   return deliver(
     candidateNumbers.map(
       cardNumber => `${LIMITLESS_CDN_BASE}/${setCode}/${setCode}_${cardNumber}_R_EN_${sizeUpper}.png`

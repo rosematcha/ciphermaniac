@@ -8,9 +8,8 @@ export function CopyDeckButton(props: { cards: PtcglEntry[] }) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
   async function copy() {
-    const { text } = buildPtcglDeck(props.cards);
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(buildPtcglDeck(props.cards));
       setCopied(true);
       clearTimeout(timer);
       timer = setTimeout(() => setCopied(false), 1500);

@@ -30,8 +30,7 @@ export type AnyCardItem = CardItem & {
  * sees one row per canonical card, regardless of how the per-tournament
  * report was canonicalized when it was originally built.
  *
- * Merges `found`, `dist` buckets (by `copies`), and any `deckInstances`
- * (archetype reports). Recomputes `pct` from `(found / deckTotal) * 100` and
+ * Merges `found` and `dist` buckets (by `copies`). Recomputes `pct` from `(found / deckTotal) * 100` and
  * each `dist[].percent` from `(players / found) * 100`. Reassigns `rank` by
  * `found` desc, and sorts that way too unless the report is in deck order
  * (`itemOrder: 'deck'`), where each merged card keeps its first printing's place.
@@ -100,9 +99,6 @@ function canonicalRow(item: AnyCardItem, uid: string, canonicalUid: string): Any
   if (item.dist) {
     next.dist = item.dist.map(d => ({ ...d }));
   }
-  if (item.deckInstances) {
-    next.deckInstances = [...item.deckInstances];
-  }
   return next;
 }
 
@@ -110,9 +106,6 @@ function canonicalRow(item: AnyCardItem, uid: string, canonicalUid: string): Any
 function mergeInto(entry: AnyCardItem, item: AnyCardItem): void {
   entry.found = (entry.found ?? 0) + (item.found ?? 0);
   entry.dist = mergeDist(entry.dist ?? [], item.dist ?? []);
-  if (item.deckInstances?.length) {
-    entry.deckInstances = [...(entry.deckInstances ?? []), ...item.deckInstances];
-  }
 }
 
 /** Sum two copy-count distributions by `copies`, ascending. */
@@ -132,40 +125,10 @@ function mergeDist(into: CardDistributionEntry[], from: CardDistributionEntry[])
   return [...distMap.values()].sort((a, b) => (a.copies ?? 0) - (b.copies ?? 0));
 }
 
-/**
- * A deck that ran two variant printings of one canonical card is counted in
- * each variant row's `found`, so naively summing double-counts it (pct can
- * exceed 100%). When per-deck identity is available (archetype reports carry
- * `deckInstances`), dedupe by deckId and recompute `found` from the distinct
- * decks.
- */
-function dedupeInstances(item: AnyCardItem): void {
-  if (!item.deckInstances?.length) {
-    return;
-  }
-  const seen = new Set<string>();
-  const deduped = item.deckInstances.filter(inst => {
-    const id = inst?.deckId;
-    if (!id) {
-      return true;
-    }
-    if (seen.has(id)) {
-      return false;
-    }
-    seen.add(id);
-    return true;
-  });
-  if (deduped.length !== item.deckInstances.length) {
-    item.deckInstances = deduped;
-    item.found = deduped.length;
-  }
-}
-
 /** Recompute derived stats now that variants are merged. */
 function recomputeStats(item: AnyCardItem, deckTotal: number): void {
-  dedupeInstances(item);
-  // Pre-aggregated master rows without deckIds can't recover the overlap, so
-  // clamp `found` to the deck total as a floor defense.
+  // A deck that ran two printings of the card counts in both rows, and the rows
+  // can't recover the overlap, so clamp `found` to the deck total.
   if (item.found !== undefined && item.found > deckTotal) {
     // A producer double-counted a canonical card. Clamp so the UI stays
     // sane, but say so — silently rendering 100% would hide the regression.

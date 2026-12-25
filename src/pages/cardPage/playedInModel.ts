@@ -34,8 +34,6 @@ export interface CardList {
 /** One archetype's row in the block. */
 export interface PlayedInGroup {
   usage: ArchetypeUsageRow;
-  /** Copy-count buckets with at least one deck, as the usage index reports them. */
-  dist: CardDistributionEntry[];
   modal: CardDistributionEntry | null;
   /** Lists in the current finish tier, best finish first. Empty without an index or before it loads. */
   lists: CardList[];
@@ -102,19 +100,11 @@ export function compareFinish(a: ListRecord, b: ListRecord): number {
 const fieldSize = (record: ListRecord): number => record.event?.players ?? 0;
 const eventDate = (record: ListRecord): string => record.event?.date ?? '';
 
-function distOf(row: ArchetypeUsageRow): { dist: CardDistributionEntry[]; modal: CardDistributionEntry | null } {
-  const dist: CardDistributionEntry[] = [];
-  let modal: CardDistributionEntry | null = null;
-  for (const entry of row.item.dist ?? []) {
-    if (entry.copies === undefined || !((entry.players ?? 0) > 0)) {
-      continue;
-    }
-    dist.push(entry);
-    if (modal === null || (entry.players ?? 0) > (modal.players ?? 0)) {
-      modal = entry;
-    }
-  }
-  return { dist, modal };
+/** The copy count most decks play; the first listed wins a tie. */
+function modalOf(row: ArchetypeUsageRow): CardDistributionEntry | null {
+  const played = (row.item.dist ?? []).filter(entry => entry.copies !== undefined && (entry.players ?? 0) > 0);
+  const most = Math.max(...played.map(entry => entry.players ?? 0));
+  return played.find(entry => entry.players === most) ?? null;
 }
 
 /** The finish tier's lists, by normalized archetype name. */
@@ -187,7 +177,7 @@ export function buildPlayedInGroups(
     const running = mine.filter(list => list.copies > 0);
     const group = {
       usage,
-      ...distOf(usage),
+      modal: modalOf(usage),
       lists: running,
       without: mine.filter(list => list.copies === 0),
       count: 0

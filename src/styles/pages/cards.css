@@ -192,15 +192,15 @@
   border: 0;
   border-radius: var(--radius-sm);
 }
-.cs-item:is(button, a) {
+button.cs-item {
   cursor: pointer;
   transition: scale var(--ms-fast) var(--ease-spring);
 }
-.cs-item:is(button, a):active {
+button.cs-item:active {
   position: relative;
   scale: 1.015 0.95;
 }
-.cs-item:is(button, a):active::before {
+button.cs-item:active::before {
   content: '';
   position: absolute;
   inset: -4px;
@@ -231,11 +231,11 @@
 .copy-strip:has(.cs-c4:hover) .cs-seg:not(.cs-c4) {
   opacity: 0.35;
 }
-.copy-strip:has(.cs-c0:hover) .cs-item.cs-c0:is(button, a),
-.copy-strip:has(.cs-c1:hover) .cs-item.cs-c1:is(button, a),
-.copy-strip:has(.cs-c2:hover) .cs-item.cs-c2:is(button, a),
-.copy-strip:has(.cs-c3:hover) .cs-item.cs-c3:is(button, a),
-.copy-strip:has(.cs-c4:hover) .cs-item.cs-c4:is(button, a) {
+.copy-strip:has(.cs-c0:hover) button.cs-item.cs-c0,
+.copy-strip:has(.cs-c1:hover) button.cs-item.cs-c1,
+.copy-strip:has(.cs-c2:hover) button.cs-item.cs-c2,
+.copy-strip:has(.cs-c3:hover) button.cs-item.cs-c3,
+.copy-strip:has(.cs-c4:hover) button.cs-item.cs-c4 {
   background: var(--row-hover);
 }
 /* A narrow column (a phone, or the tablet's two-column page) packs the key
@@ -272,7 +272,7 @@
   .copy-strip {
     padding: 14px 16px 0;
   }
-  .cs-item:is(button, a) {
+  button.cs-item {
     height: 44px;
   }
 }

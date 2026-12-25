@@ -8,8 +8,9 @@
  */
 
 import { dataClient } from './client';
-import { ONLINE, setNumberKey } from './paths';
+import { ONLINE } from './paths';
 import { type ArchivePayload, parseArchive } from '../../../shared/data/archive';
+import { cardNumberIndexKey } from '../../../shared/data/cardIdentity';
 
 /** Null when the file is missing or unreadable. */
 export async function fetchArchive(): Promise<ArchivePayload | null> {
@@ -26,8 +27,8 @@ export function findArchivedCard(
   from: string
 ): string | null {
   const setCode = print.set.toUpperCase();
-  const key = setNumberKey(print.number);
-  const card = archive.cards.find(c => c.set.toUpperCase() === setCode && setNumberKey(c.number) === key);
+  const key = cardNumberIndexKey(print.number);
+  const card = archive.cards.find(c => c.set.toUpperCase() === setCode && cardNumberIndexKey(c.number) === key);
   if (card?.online && from !== ONLINE) {
     return ONLINE;
   }
