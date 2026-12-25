@@ -96,9 +96,12 @@ export interface DeckRulesRun {
   log?: (line: string) => void;
 }
 
-/** Fetches the rules and publishes them; a short answer is logged and the copy already published stays. */
+/** Fetches the rules and publishes them; a failed or short answer is logged and the copy already published stays. */
 export async function publishDeckRules(run: DeckRulesRun): Promise<boolean> {
-  const rules = readDeckRules(await run.fetchJson('/games/PTCG/decks'));
+  const answer = await run.fetchJson('/games/PTCG/decks').catch((error: unknown) => {
+    run.log?.(`[deck-rules] ${String(error)}`);
+  });
+  const rules = readDeckRules(answer);
   if (rules.length < MIN_RULES) {
     run.log?.(`[deck-rules] Limitless sent ${rules.length} rules; keeping the published copy`);
     return false;

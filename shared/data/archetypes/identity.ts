@@ -94,8 +94,8 @@ export function canonicalizeArchetypeLabel(value: unknown): string {
 /**
  * Normalize a label for loose lookup/matching: canonicalized, lowercased,
  * apostrophes removed, any non-alphanumeric run collapsed to a single space,
- * trimmed. Looser than {@link archetypeKey} — used only for classifier rule
- * matching, never for identity keys.
+ * trimmed. Looser than {@link archetypeKey} — used only to spot labels that
+ * name no archetype, never for identity keys.
  * @param value - Raw label
  * @returns Lookup-normalized string
  */
