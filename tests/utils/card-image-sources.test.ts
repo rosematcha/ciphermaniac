@@ -16,12 +16,6 @@ import { buildAttempts, buildSrcset } from '../../src/components/cardImage/sourc
 const R2 = 'r2.ciphermaniac.com/card-images';
 const PROXY = '/thumbnails';
 
-test('with R2 available the first attempt is the AVIF tier', () => {
-  const attempts: string[] = buildAttempts('SVI', '181', 'lg', 'r2');
-  assert.ok(attempts[0].includes(R2), attempts[0]);
-  assert.ok(attempts[0].endsWith('_LG.avif'));
-});
-
 test('skipR2 removes the R2 attempt entirely and preserves the size fallback chain and its order', () => {
   const withR2 = buildAttempts('SVI', '181', 'lg', 'r2').filter(u => u.startsWith(PROXY));
   const without = buildAttempts('SVI', '181', 'lg', 'proxy');

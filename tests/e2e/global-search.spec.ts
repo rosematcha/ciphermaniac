@@ -17,8 +17,7 @@ async function gotoHome(page: Page): Promise<void> {
   await page.locator('main').first().waitFor({ state: 'attached', timeout: 15_000 });
 }
 
-test('slash focuses the box and Enter opens the top archetype', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'phones open the search sheet instead');
+test('slash focuses the box and Enter opens the top archetype', async ({ page }) => {
   const playerIndex: string[] = [];
   page.on('request', r => {
     if (r.url().includes('/players/index')) {
@@ -43,8 +42,7 @@ test('slash focuses the box and Enter opens the top archetype', async ({ page },
   await expect(page).toHaveURL(/\/archetypes\/Dragapult(\?|$)/);
 });
 
-test('Enter right after typing opens the match for the full query', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+test('Enter right after typing opens the match for the full query', async ({ page }) => {
   await gotoHome(page);
   const box = page.getByRole('combobox', { name: /Search cards/ });
   await box.click();
@@ -56,8 +54,7 @@ test('Enter right after typing opens the match for the full query', async ({ pag
   await expect(page).toHaveURL(/\/archetypes\/Dragapult(\?|$)/);
 });
 
-test('a rotated card is found through the archive and opens its page', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+test('a rotated card is found through the archive and opens its page', async ({ page }) => {
   await gotoHome(page);
   const box = page.getByRole('combobox', { name: /Search cards/ });
   await box.click();
@@ -69,8 +66,7 @@ test('a rotated card is found through the archive and opens its page', async ({ 
   await expect(page).toHaveURL(/\/cards\/SVI\/086(\?|$)/);
 });
 
-test('a tool is found by another word for it, and Enter opens it', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+test('a tool is found by another word for it, and Enter opens it', async ({ page }) => {
   await gotoHome(page);
   const box = page.getByRole('combobox', { name: /Search cards/ });
   await box.click();
@@ -80,8 +76,7 @@ test('a tool is found by another word for it, and Enter opens it', async ({ page
   await expect(page).toHaveURL(/\/tools\/earnings$/);
 });
 
-test("search's code failing to load keeps a tool's unfinished work, and search says so", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+test("search's code failing to load keeps a tool's unfinished work, and search says so", async ({ page }) => {
   let blocked = true;
   let fail = () => {};
   const edited = new Promise<void>(resolve => {
@@ -119,10 +114,7 @@ test("search's code failing to load keeps a tool's unfinished work, and search s
   await expect(status).toHaveText(/^\d+ results?$/);
 });
 
-test('search tells screen readers the outcome, and never "No matches" while it is still ranking', async ({
-  page
-}, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+test('search tells screen readers the outcome, and never "No matches" while it is still ranking', async ({ page }) => {
   await gotoHome(page);
   const box = page.getByRole('combobox', { name: /Search cards/ });
   const status = page.locator('.gsearch').getByRole('status');
@@ -147,8 +139,7 @@ test('search tells screen readers the outcome, and never "No matches" while it i
   await expect(status).toHaveText('No matches');
 });
 
-test('Escape clears and closes the results', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'desktop field only');
+test('Escape clears and closes the results', async ({ page }) => {
   await gotoHome(page);
   const box = page.getByRole('combobox', { name: /Search cards/ });
   await box.click();
@@ -159,8 +150,7 @@ test('Escape clears and closes the results', async ({ page }, testInfo) => {
   await expect(page.getByRole('listbox', { name: 'Search results' })).toHaveCount(0);
 });
 
-test('the phone nav opens search in a sheet @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'phone layout only');
+test('the phone nav opens search in a sheet @mobileOnly', async ({ page }) => {
   await gotoHome(page);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Search' });

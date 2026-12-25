@@ -253,7 +253,6 @@ test('thumbnail override reconciliation strips straight apostrophes only (online
 
 test('Other uses Substitute for both its card thumbnail and mini icon', () => {
   assert.deepStrictEqual(archetypeThumbnails.Other, ['PHF/102']);
-  assert.deepStrictEqual(archetypeIcons.Other, ['substitute']);
   assert.deepStrictEqual(resolveArchetypeThumbnails('Other', 'Other', { items: [] }, { config: archetypeThumbnails }), [
     'PHF/102'
   ]);

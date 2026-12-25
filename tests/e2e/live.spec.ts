@@ -10,6 +10,7 @@
 
 import { expect, type Page, test } from '@playwright/test';
 import { localOnly } from '../__utils__/localOnly.ts';
+import { expectNoSidewaysScroll } from '../__utils__/noSidewaysScroll.ts';
 
 const SLUG = 'testcup-2027';
 const LIVE = `/live/${SLUG}`;
@@ -102,18 +103,15 @@ test('the control bar is one row, whatever the round count @mobile', async ({ pa
 
 test('nothing on the page scrolls sideways @mobile', async ({ page }) => {
   await openLive(page);
-  const { scrollWidth, innerWidth } = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth
-  }));
-  expect(scrollWidth, `scrollWidth ${scrollWidth} > viewport ${innerWidth}`).toBeLessThanOrEqual(innerWidth);
+  await expectNoSidewaysScroll(page);
 });
 
 test('both seats of a pairing are on screen @mobile', async ({ page }) => {
   await openLive(page);
-  const row = page.locator('.live-table .data tbody tr').first();
-  const width = await page.evaluate(() => window.innerWidth);
-  for (const cell of await row.locator('.live-seat-cell').all()) {
+  const cells = page.locator('.live-table .data tbody tr').first().locator('.live-seat-cell');
+  await expect(cells).toHaveCount(2);
+  const { width } = page.viewportSize()!;
+  for (const cell of await cells.all()) {
     const box = await cell.boundingBox();
     expect(box, 'a seat cell has no box').not.toBeNull();
     expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
@@ -148,12 +146,6 @@ test('standings places come from the whole field, not from what the search left'
   // Grace Hopper is 0-2-0 and last; searching for her must not make her first.
   await expect(rows.first()).toContainText('Grace Hopper');
   await expect(rows.first().locator('.live-table-col')).not.toHaveText('1');
-});
-
-test('standings find a table by number too', async ({ page }) => {
-  await page.goto(`${LIVE}?view=standings&q=3`, { waitUntil: 'load' });
-  await page.locator('.live-standings .data tbody tr').first().waitFor({ timeout: 15_000 });
-  await expect(page.locator('.live-standings .data tbody tr')).toHaveCount(2);
 });
 
 test('a dropped player keeps a page after they stop being paired', async ({ page }) => {

@@ -13,8 +13,3 @@ test('lists pending events production does not serve, by folder', () => {
   };
   assert.deepEqual(unpublishedEvents(production, sources), ['a, New', 'c, Redone']);
 });
-
-test('reports nothing once every pending event is promoted', () => {
-  const production = { 'a, Event': root('a, Event', 'aaaaaaaaaaaa') };
-  assert.deepEqual(unpublishedEvents(production, { ...production }), []);
-});

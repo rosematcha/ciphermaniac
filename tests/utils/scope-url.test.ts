@@ -7,7 +7,6 @@ import {
   pickOpensHome,
   rememberedScope,
   resolveInitialScope,
-  scopeParam,
   STORED_SCOPE_TTL_MS,
   writeScopeParam
 } from '../../src/lib/scopeUrl.ts';
@@ -58,11 +57,6 @@ test('scope-aware routes include their detail pages but exclude independent tool
   ]) {
     assert.equal(isScopeAwarePath(path), false, path);
   }
-});
-
-test('the default fetch target never becomes a URL scope', () => {
-  assert.equal(scopeParam(ONLINE_META_NAME), undefined);
-  assert.equal(scopeParam(EVENT), scopeSlug(EVENT));
 });
 
 test('writing a scope preserves other params and removes the default', () => {

@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { beforeEach, test } from 'node:test';
+import { beforeEach, mock, test } from 'node:test';
 
 import { _resetRateLimitStore, onRequestPost } from '../../functions/api/live/report.ts';
 import { ARCHETYPE_INDEX_KEY } from '../../functions/lib/api/archetypeIndexKey.ts';
@@ -18,6 +18,9 @@ import { createVoteStore } from '../../functions/lib/live/votes.ts';
 import { type LiveBucket, publishSeats } from '../../functions/lib/live/publish.ts';
 import type { LiveReports } from '../../shared/live/reports.ts';
 import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule.ts';
+
+// The publisher waits between tries; nothing here depends on how long.
+mock.method(globalThis, 'setTimeout', (done: () => void) => setImmediate(done));
 
 const SLUG = 'test-2027';
 const SEAT = 'ada lovelace|GB';

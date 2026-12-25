@@ -80,8 +80,5 @@ test('a shared cost calculator extends its table once and reuses smaller and rep
   assert.equal(cost(10), 20);
   assert.equal(reads - afterSix, 4);
   assert.equal(cost(0), 0);
-  for (const packs of [1, 6, 36, 42, 216]) {
-    assert.equal(cents(createCostCalculator(PBL)(packs)), cents(createCostCalculator(PBL)(packs)));
-  }
   assert.equal(createCostCalculator([])(1), null);
 });

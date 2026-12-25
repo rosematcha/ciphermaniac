@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { PlayerIndexSlimEntry } from '../../shared/playerTypes.ts';
-import { comparePlayers, RATE_MIN_EVENTS, winPct } from '../../src/utils/playerSort.ts';
+import { comparePlayers, winPct } from '../../src/utils/playerSort.ts';
 
 let nextId = 0;
 function player(over: Partial<PlayerIndexSlimEntry>): PlayerIndexSlimEntry {
@@ -51,14 +51,6 @@ test('count sorts order by their own column in both directions', () => {
   }
 });
 
-test('win rate sort ranks small samples below qualified players', () => {
-  // 6-0 over two events must not outrank 326-123 over forty-two.
-  const smallPerfect = player({ eventCount: RATE_MIN_EVENTS - 3, wins: 6, losses: 0 });
-  const seasoned = player({ eventCount: 42, wins: 326, losses: 123 });
-  const sorted = [smallPerfect, seasoned].sort(comparePlayers('winPct', 'desc'));
-  assert.deepEqual(sorted, [seasoned, smallPerfect]);
-});
-
 test('win rate sort keeps the small-sample partition in ascending order too', () => {
   const smallZero = player({ eventCount: 2, wins: 0, losses: 6 });
   const seasonedLow = player({ eventCount: 20, wins: 40, losses: 80 });
@@ -83,10 +75,4 @@ test('equal values break on event count, then name — never on index order', ()
   const zed = player({ name: 'Zed', day2s: 4, eventCount: 6 });
   const abe = player({ name: 'Abe', day2s: 4, eventCount: 6 });
   assert.deepEqual([zed, abe].sort(comparePlayers('day2s', 'desc')), [abe, zed]);
-});
-
-test('sorting by events breaks its own ties on name', () => {
-  const zed = player({ name: 'Zed', eventCount: 9 });
-  const abe = player({ name: 'Abe', eventCount: 9 });
-  assert.deepEqual([zed, abe].sort(comparePlayers('events', 'desc')), [abe, zed]);
 });

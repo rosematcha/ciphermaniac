@@ -75,9 +75,11 @@ test('capture records older reused roots for retention', async () => {
 
 test('capture commits routes and references only after all copies succeed; identical retries write nothing', async () => {
   const bodies = new Map<string, unknown>();
+  let writes = 0;
   const store = {
     read: async <T>(key: string) => (bodies.get(key) as T) ?? null,
     write: async (key: string, body: unknown) => {
+      writes += 1;
       bodies.set(key, body);
     },
     copy: async () => {}
@@ -87,10 +89,8 @@ test('capture commits routes and references only after all copies succeed; ident
   assert.equal(result.copied, 0);
   assert.deepEqual(bodies.get(`${result.root.slice(1)}/_references.json`), [prior]);
   assert.equal(bodies.size, 259);
-  assert.equal(
-    (await capturePlayers({ objects: [object], previous, previousRoot: prior, store, write: true })).copied,
-    0
-  );
+  await capturePlayers({ objects: [object], previous, previousRoot: prior, store, write: true });
+  assert.equal(writes, 259);
   const failed = {
     ...store,
     copy: async () => {

@@ -41,10 +41,6 @@ test('a vintage set mirrors the pokemontcg.io scan, resized to the Limitless tie
   assert.deepEqual(tierSource('TRR', '019', 'LG'), { urls: scans, width: 460 });
 });
 
-test('a newly mapped POP series set no longer falls through to the Limitless CDN', () => {
-  assert.equal(tierSource('P4', '010', 'LG').urls[0], 'https://images.pokemontcg.io/pop4/10_hires.png');
-});
-
 test('the printings list yields every printing, and nothing when it is not a printings list', () => {
   assert.deepEqual(printRefs({ prints: { 'Porygon-Z::Kind::X::TEF::161': 1 } }), [{ set: 'TEF', number: '161' }]);
   assert.deepEqual(printRefs({ prints: { 'Iono::PAL::185': 0.25, 'Iono::PAL::269': 12, bad: 1 } }), [

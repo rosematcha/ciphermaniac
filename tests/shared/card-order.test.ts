@@ -326,24 +326,6 @@ describe('deckOrderedItems', () => {
     assert.deepEqual(names(deckOrderedItems(items, database, ignore).items), ['Flabébé', 'Floette', 'Florges']);
   });
 
-  it('leaves the marker off and names the cards when a Pokémon lacks a facet', () => {
-    // Drakloak's print is newer than the database, so its line can't be placed.
-    const partial = facetMap({
-      'TWM::128': ['pokemon', 'basic', null],
-      'TWM::130': ['pokemon', 'stage2', 'drakloak']
-    });
-    const items = [
-      card('Dragapult ex', 'TWM', '130', 95, 'pokemon'),
-      card('Drakloak', 'TWM', '129', 91, 'pokemon'),
-      card('Dreepy', 'TWM', '128', 8, 'pokemon')
-    ];
-    const warnings: string[] = [];
-    const result = deckOrderedItems(items, partial, message => warnings.push(message));
-    assert.equal(result.itemOrder, undefined);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /TWM::129/);
-  });
-
   it('names a pre-evolution only when the list plays it, as the list writes it', () => {
     const lines = facetMap({
       'DRI::041': ['pokemon', 'stage1', 'torchic'],

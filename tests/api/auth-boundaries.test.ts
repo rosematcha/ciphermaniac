@@ -24,10 +24,12 @@ test('sign-in return paths stay on-site after browser normalization', () => {
   ]) {
     assert.equal(safeNext(path), '/', String(path));
   }
-  for (const path of ['/ok/path', '/ok?next=//evil.com#part', '/a/../ok']) {
-    const safe = safeNext(path);
-    assert.equal(new URL(safe, ORIGIN).origin, ORIGIN);
-    assert.equal(safeNext(safe), safe);
+  for (const [path, kept] of [
+    ['/ok/path', '/ok/path'],
+    ['/ok?next=//evil.com#part', '/ok?next=//evil.com#part'],
+    ['/a/../ok', '/ok']
+  ]) {
+    assert.equal(safeNext(path), kept);
   }
 });
 
