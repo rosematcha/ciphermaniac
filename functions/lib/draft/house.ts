@@ -76,7 +76,7 @@ import {
 } from './db.js';
 
 export interface DraftBucket {
-  get: (key: string) => Promise<{ text: () => Promise<string> } | null>;
+  get: (key: string) => Promise<{ etag?: string; text: () => Promise<string> } | null>;
 }
 
 export interface DraftEnv {
@@ -96,17 +96,16 @@ const CATCH_UP = 3;
 /** Settled at most this many picks a request, so a busy event can't run a request out of time; the rest go next. */
 const SETTLE_BATCH = 500;
 
-export async function readJson(bucket: DraftBucket, key: string): Promise<unknown> {
-  const object = await bucket.get(key);
-  if (!object) {
-    return null;
-  }
+/** A bucket file's JSON; null for none, or one that isn't JSON. */
+async function parsed(object: { text: () => Promise<string> } | null): Promise<unknown> {
   try {
-    return JSON.parse(await object.text()) as unknown;
+    return object && (JSON.parse(await object.text()) as unknown);
   } catch {
     return null;
   }
 }
+
+export const readJson = async (bucket: DraftBucket, key: string): Promise<unknown> => parsed(await bucket.get(key));
 
 /** The Play! Pokémon season an event belongs to: RK9 titles, and so slugs, carry its year. */
 export function seasonOf(slug: string): string {
@@ -126,20 +125,34 @@ export async function scheduledBoard(bucket: DraftBucket, now: number): Promise<
   return nextBoard(events, now);
 }
 
-/** The card books of every event on a board, as one; null until each event has its own. */
+/** The board's card books as this isolate last read them, and their files' ETags. */
+let held: { files: string; book: CardBook } | undefined;
+
+/**
+ * The card books of every event on a board, as one; null until each event has its own. Parsed again
+ * only once a file changes, since a book is about 180 KB and every deck or card pick reads it. A
+ * read that fails isn't kept.
+ */
 export async function readBoardBook(
   bucket: DraftBucket,
   board: readonly Pick<LiveEvent, 'slug' | 'kind'>[]
 ): Promise<CardBook | null> {
-  const books = await Promise.all(
-    board.map(async event => readCardBook(await readJson(bucket, draftCardsKey(event.slug))))
-  );
-  return books.every(book => book !== null)
+  const objects = await Promise.all(board.map(event => bucket.get(draftCardsKey(event.slug))));
+  const files = objects.every(o => o?.etag) ? board.map(({ slug }, i) => `${slug}@${objects[i]?.etag}`).join() : '';
+  if (files && held?.files === files) {
+    return held.book;
+  }
+  const books = await Promise.all(objects.map(async object => readCardBook(await parsed(object))));
+  const book = books.every(b => b !== null)
     ? boardBook(
-        books as CardBook[],
+        books,
         board.map(event => event.kind)
       )
     : null;
+  if (book) {
+    held = { files, book };
+  }
+  return book;
 }
 
 function initialState(event: LiveEvent): EventState {

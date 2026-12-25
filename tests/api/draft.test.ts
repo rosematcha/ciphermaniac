@@ -24,7 +24,7 @@ import {
   settlePicks,
   writeStep
 } from '../../functions/lib/draft/db.ts';
-import { type DraftEnv, step } from '../../functions/lib/draft/house.ts';
+import { type DraftEnv, readBoardBook, step } from '../../functions/lib/draft/house.ts';
 import { readyOf } from '../../functions/lib/draft/request.ts';
 import {
   cardRevision,
@@ -1141,4 +1141,31 @@ test('the leaderboard catches up every pending event in turn, not always the sam
 test('reading My picks catches up every pending event in turn, not always the same three', async () => {
   const cookie = await signIn('pat');
   await catchesUpEveryEvent(() => mine(cookie));
+});
+
+test('the card book is parsed once, and again once its file changes', async () => {
+  let etag = 'a';
+  let parses = 0;
+  let fails = false;
+  const text = () => {
+    if (fails) {
+      return Promise.reject(new Error('cut off'));
+    }
+    parses += 1;
+    return Promise.resolve(JSON.stringify(TIERED));
+  };
+  const book = () => readBoardBook({ get: () => Promise.resolve({ etag, text }) }, [{ slug: SLUG, kind: 'regional' }]);
+  const first = await book();
+  assert.ok(first);
+  assert.equal(await book(), first);
+  assert.equal(parses, 1);
+  etag = 'b';
+  assert.notEqual(await book(), first);
+  assert.equal(parses, 2);
+  // A read cut off is tried again, not kept as no book.
+  etag = 'c';
+  fails = true;
+  assert.equal(await book(), null);
+  fails = false;
+  assert.ok(await book());
 });
