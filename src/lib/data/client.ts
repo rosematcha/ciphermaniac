@@ -12,6 +12,7 @@
  * @module src/lib/data/client
  */
 
+import { plainAddress } from '../../../shared/data/build/packed';
 import { isReleasePath, recoverFromMissingReleaseBody, resolveDataPath } from '../releaseClient';
 
 import { R2_ORIGIN as R2_BASE } from '../constants';
@@ -191,6 +192,32 @@ export function createDataClient(options: DataClientOptions = {}): DataClient {
     return `${baseUrl}${resolvePath(path)}`;
   }
 
+  function download<T>(url: string, pauses = retryMs): Promise<readonly [Response, T | null]> {
+    return persist(async (signal, arrived) => {
+      const answer = listen(await fetchImpl(url, { mode: 'cors', signal }), arrived);
+      if (!answer.ok) {
+        // An unread body holds the request open, and with it the page's
+        // network idle.
+        void answer.body?.cancel();
+        return [answer, null] as const;
+      }
+      return [answer, (await answer.json()) as T] as const;
+    }, pauses);
+  }
+
+  /**
+   * A packed twin, or its plain file when the twin is missing or can't be read. The twin gets one try, so a
+   * visitor who is offline and holds only the plain file sees it at once.
+   */
+  async function downloadEither<T>(url: string): Promise<readonly [Response, T | null]> {
+    const plain = plainAddress(url);
+    if (!plain) {
+      return download<T>(url);
+    }
+    const [response, value] = await download<T>(url, []).catch(() => [null, null]);
+    return response?.ok ? [response, value] : download<T>(plain);
+  }
+
   async function fetchJsonCore<T>(path: string, optional: boolean): Promise<T | null> {
     // Release-aware resolution: a no-op when no manifest is embedded (production
     // default), else rewrites scope paths to their immutable release roots.
@@ -201,16 +228,7 @@ export function createDataClient(options: DataClientOptions = {}): DataClient {
       return hit as Promise<T | null>;
     }
     const promise = (async () => {
-      const [response, body] = await persist(async (signal, arrived) => {
-        const answer = listen(await fetchImpl(url, { mode: 'cors', signal }), arrived);
-        if (!answer.ok) {
-          // An unread body holds the request open, and with it the page's
-          // network idle.
-          void answer.body?.cancel();
-          return [answer, null] as const;
-        }
-        return [answer, (await answer.json()) as T] as const;
-      }, retryMs);
+      const [response, body] = await downloadEither<T>(url);
       // A 404 on an IMMUTABLE release body is corruption, not an optional miss:
       // recover with one controlled reload (adopt a newer release) rather than
       // mixing a legacy generation into this document. recoverFromMissingBody

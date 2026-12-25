@@ -96,8 +96,14 @@ export function formatPrintPrice(price: number | null): string {
   return price === null ? '—' : `$${price.toFixed(2)}`;
 }
 
-/** Every clustered print in release order: aliases as written, each canonical at its `canonicalAt`. */
-function releaseOrder(synonyms: Record<string, string>, canonicalAt: Record<string, number>): string[] {
+/** Per-print prices: by print, or listed in the synonym database's release order. */
+export type PrintPrices = Record<string, number | null> | (number | null)[];
+
+/**
+ * Every clustered print in release order: aliases as written, each canonical at its `canonicalAt`. Stored
+ * price lists follow it, so raise the version in shared/data/build/packed.ts with any change.
+ */
+export function releaseOrder(synonyms: Record<string, string>, canonicalAt: Record<string, number>): string[] {
   const clusters = new Map<string, string[]>();
   for (const [alias, canonical] of Object.entries(synonyms)) {
     const aliases = clusters.get(canonical) ?? [];
@@ -114,18 +120,23 @@ function releaseOrder(synonyms: Record<string, string>, canonicalAt: Record<stri
  * The database the printings strip reads, with `prints` keyed in release order.
  * A slim database orders each cluster from its own synonyms and `canonicalAt`,
  * so the order is set before the prices load and holds when they do; `prices`
- * only fills in the values. A database without that order keeps its own map.
+ * only fills in the values, by print or as a list in that same order. A database
+ * without that order keeps its own map.
  * @param database - Synonym database, or null before load
  * @param prices - Per-print prices, once loaded
  * @returns The database with an ordered `prints` map, or null
  */
 export function withPrintOrder(
   database: SynonymDatabase | null,
-  prices: Record<string, number | null> | null | undefined
+  prices: PrintPrices | null | undefined
 ): SynonymDatabase | null {
+  const inOrder = Array.isArray(prices);
   if (!database?.canonicalAt) {
-    return database && { ...database, prints: prices ?? database.prints ?? {} };
+    return database && { ...database, prints: (inOrder ? null : prices) ?? database.prints ?? {} };
   }
   const order = releaseOrder(database.synonyms, database.canonicalAt);
-  return { ...database, prints: Object.fromEntries(order.map(uid => [uid, prices?.[uid] ?? null])) };
+  return {
+    ...database,
+    prints: Object.fromEntries(order.map((uid, i) => [uid, (inOrder ? prices[i] : prices?.[uid]) ?? null]))
+  };
 }

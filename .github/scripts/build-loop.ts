@@ -19,13 +19,16 @@ import { requireEnv } from './lib/env.ts';
 import { appendFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { CopyObjectCommand, HeadObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import { isPacked, PACKED_DIR, PACKED_RELEASE } from '../../shared/data/build/packed.ts';
 import { composeRelease, type ReleaseRoots, type ReleaseScope } from '../../shared/data/build/release.ts';
+import type { SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import { canonicalStringify } from '../../shared/data/canonicalJson.ts';
 import { sha256HexString } from '../../shared/data/hash.ts';
 import { isRecord } from '../../shared/data/validate.ts';
 import { buildTournamentCatalog } from './event-cli.ts';
 import { majorTournaments } from '../../shared/data/tournamentKeys.ts';
-import { createR2Client, getJsonResult, putJson, readJson, runR2Batch, withR2Retry } from './lib/r2.mjs';
+import { releaseOrder } from '../../src/utils/printings.ts';
+import { createR2Client, getJsonResult, putJson, putPackedCopy, readJson, runR2Batch, withR2Retry } from './lib/r2.mjs';
 import { listR2Objects } from './lib/r2Inventory.mjs';
 import { decimalBoundaries, listR2ObjectsInRanges } from './lib/build/rangedListing';
 import { loadEventSources, productionScopeRoot } from './lib/build/productionRelease.ts';
@@ -42,6 +45,8 @@ import {
 } from './lib/build/capturedScope';
 
 const CACHE = 'public, max-age=31536000, immutable';
+/** How long packing may hold up a release. The next run carries on from where it stopped. */
+const PACKING_MS = 15 * 60_000;
 /** Server-side copies are pure latency; R2 throttling is absorbed by withR2Retry. */
 const COPY_CONCURRENCY = 48;
 
@@ -190,6 +195,95 @@ export async function captureScope(options: {
   return `/${root}`;
 }
 
+/** Print prices without their prints: the synonym database beside them already lists every print in order. */
+async function printPriceWriter(client: S3Client, bucket: string, root: string): Promise<(text: string) => string> {
+  const slim = await readJson<Partial<SynonymDatabase>>(client, bucket, `${root}/card-synonyms-slim.json`);
+  if (!slim?.synonyms || !slim.canonicalAt) {
+    return text => text;
+  }
+  const order = releaseOrder(slim.synonyms, slim.canonicalAt);
+  return text => {
+    const { prints } = JSON.parse(text) as { prints: Record<string, number | null> };
+    return JSON.stringify({ prints: order.map(uid => prints[uid] ?? null) });
+  };
+}
+
+/**
+ * Store the packed twin of every file browsers read whole (shared/data/build/packed.ts). A root packed by
+ * an earlier release is left alone, so the first release packs them all and each later one a few. A run
+ * that stops partway leaves its twins for the next to add to.
+ */
+export async function packRoot(client: S3Client, bucket: string, path: string, end = Infinity): Promise<number> {
+  const root = path.replace(/^\/+/, '');
+  const markerKey = `${root}/${PACKED_DIR}_complete.json`;
+  if ((await readJson(withDeadline(client), bucket, markerKey)) !== null) {
+    return 0;
+  }
+  // Player files are too many to list, and only the rankings are read whole.
+  const objects = root.startsWith('releases/v1/players/')
+    ? await Promise.all(
+        ['index.json', 'index-slim.json', 'top.json'].map(key => describeObject(client, bucket, `${root}/${key}`, key))
+      )
+    : await listJsonObjects({ client: withDeadline(client), bucket, prefix: `${root}/`, relativeTo: `${root}/` });
+  const keys = objects.flatMap(object => object?.relativeKey ?? []);
+  const packed = keys.filter(isPacked);
+  const stored = new Set(keys);
+  for (const key of packed.filter(name => !stored.has(PACKED_DIR + name))) {
+    if (Date.now() > end) {
+      throw new Error('Packing ran out of time');
+    }
+    const rewrite = key === 'card-prints.json' ? await printPriceWriter(client, bucket, root) : (text: string) => text;
+    // No no-transform: with it, a client that can't read brotli gets the file unpacked, and so does everyone after it.
+    const copy = { from: `${root}/${key}`, to: `${root}/${PACKED_DIR}${key}`, cacheControl: CACHE, rewrite };
+    await putPackedCopy(withDeadline(client), bucket, copy);
+  }
+  // An event without decklists says so in the twin, or its page would ask for the plain file as well.
+  if (root.startsWith('releases/v1/events/') && !stored.has('lists.json')) {
+    await putJson(client, bucket, `${root}/${PACKED_DIR}lists.json`, null, { cacheControl: CACHE });
+  }
+  await putJson(client, bucket, markerKey, { objectCount: packed.length }, { cacheControl: CACHE });
+  return packed.length;
+}
+
+/** What a release's dependencies say about packing. */
+const packingOf = (dependencies: Record<string, string>): Record<string, string> =>
+  dependencies.packing === PACKED_RELEASE.packing ? PACKED_RELEASE : {};
+
+/** Log a failure that leaves the release good but short of something, and have the run end red. */
+async function reportStale(message: string, error: unknown): Promise<void> {
+  console.error(`::error::${message}`, error);
+  if (process.env.GITHUB_ENV) {
+    await appendFile(process.env.GITHUB_ENV, 'EXTRAS_STALE=true\n');
+  }
+}
+
+/**
+ * Pack every root, and say so in the release. If any can't be, the release does as the served one did: going
+ * back to plain addresses would lose visitors their offline copies, and a missing twin has its plain file.
+ */
+export async function packRoots(
+  client: S3Client,
+  bucket: string,
+  roots: string[],
+  served: Record<string, string>
+): Promise<Record<string, string>> {
+  const end = Date.now() + PACKING_MS;
+  let packing: Record<string, string> = PACKED_RELEASE;
+  await runConcurrent(
+    roots,
+    async root => {
+      try {
+        await packRoot(client, bucket, root, end);
+      } catch (error) {
+        packing = packingOf(served);
+        await reportStale(`Could not pack every file of ${root}.`, error);
+      }
+    },
+    4
+  );
+  return packing;
+}
+
 /** The online deck files run-deck-files.ts adds. Without them pages read the full files. */
 const isDeckFile = ({ relativeKey }: ScopeObject) => /^archetypes\/[^/]+\/(?:matchups|lists)\.json$/.test(relativeKey);
 
@@ -210,10 +304,7 @@ async function captureWithExtras(options: Parameters<typeof captureScope>[0] & {
       const files = await read(client, options.bucket, options.served);
       return await captureScope({ ...needed, client, objects: [...needed.objects, ...files] });
     } catch (error) {
-      console.error(`::error::Could not publish every optional file with ${options.scope}.`, error);
-      if (process.env.GITHUB_ENV) {
-        await appendFile(process.env.GITHUB_ENV, 'EXTRAS_STALE=true\n');
-      }
+      await reportStale(`Could not publish every optional file with ${options.scope}.`, error);
     }
   }
   return captureScope(needed);
@@ -698,6 +789,11 @@ export async function main(): Promise<void> {
     );
   }
 
+  const packable = [...Object.values(roots), ...Object.values(events)];
+  const packing = write
+    ? await packRoots(client, bucket, packable, release.dependencies)
+    : packingOf(release.dependencies);
+
   // ---- Compose + validate manifest ----
   const releaseId = `release-${gen({ roots, events })}`;
   const manifest = composeRelease({
@@ -705,7 +801,7 @@ export async function main(): Promise<void> {
     publishedAt: '1970-01-01T00:00:00Z',
     roots: roots as ReleaseRoots,
     events,
-    dependencies: { playerLayout: 'routes-v1' }
+    dependencies: { playerLayout: 'routes-v1', ...packing }
   });
 
   await emitPlan({ argv, roots: roots as ReleaseRoots, events, manifest, release, written });

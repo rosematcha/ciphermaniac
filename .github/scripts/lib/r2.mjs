@@ -22,6 +22,8 @@ import {
   S3Client
 } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+import { brotliCompress } from 'node:zlib';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -282,6 +284,34 @@ export async function putJson(client, bucket, key, value, options = {}) {
       ),
     options.retry
   );
+}
+
+const brotli = promisify(brotliCompress);
+
+/**
+ * Store a rewritten copy of a JSON object at full brotli strength. Cloudflare passes it to browsers as it
+ * is, and unpacks it for a reader that can't take brotli.
+ *
+ * @param {S3Client} client
+ * @param {string} bucket
+ * @param {{ from: string, to: string, cacheControl: string, rewrite: (text: string) => string }} copy
+ * @returns {Promise<void>}
+ */
+export async function putPackedCopy(client, bucket, { from, to, cacheControl, rewrite }) {
+  await withR2Retry(async () => {
+    const { Body } = await client.send(new GetObjectCommand({ Bucket: bucket, Key: from }));
+    const text = rewrite(await Body.transformToString());
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: to,
+        Body: await brotli(text),
+        ContentType: 'application/json',
+        ContentEncoding: 'br',
+        CacheControl: cacheControl
+      })
+    );
+  });
 }
 
 /** Write JSON only when its exact serialized body differs from the stored object. */

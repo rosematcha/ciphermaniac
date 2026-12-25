@@ -99,14 +99,14 @@ export function resolvePathWith(withResolver: ReleaseResolver, path: string): st
   );
   const classified = classify(normalized);
   if (classified) {
-    const resolved = withResolver.scopePath(classified.scope, classified.rel);
+    const resolved = withResolver.scopePath(classified.scope, withResolver.browserPath(classified.rel));
     return resolved.startsWith('/') ? resolved : `/${resolved}`;
   }
   // Event-folder path: /reports/{YYYY-MM-DD, Name}/{rel}. Resolve via the
   // embedded event map, keyed by the folder name the UI already uses.
   const event = classifyEvent(normalized);
   if (event) {
-    const resolved = withResolver.eventPath(event.folder, event.rel);
+    const resolved = withResolver.eventPath(event.folder, withResolver.browserPath(event.rel));
     if (resolved) {
       return resolved.startsWith('/') ? resolved : `/${resolved}`;
     }

@@ -7,6 +7,7 @@
  * @module src/lib/data/prices
  */
 
+import type { PrintPrices } from '../../utils/printings';
 import { dataClient } from './client';
 import { isRecord } from '../../../shared/data/validate';
 import { ONLINE } from './paths';
@@ -73,11 +74,13 @@ export async function fetchPricesFor(tournament: string, uids: PriceUids): Promi
 
 /**
  * Limitless per-print prices for the card page's printings strip, in release
- * order, or null in releases where they still ride in the synonym database.
+ * order, or null in releases where they still ride in the synonym database. A packed release lists
+ * them in the order the synonym database beside it gives (build-loop.ts).
  */
-export async function fetchPrintPrices(): Promise<Record<string, number | null> | null> {
+export async function fetchPrintPrices(): Promise<PrintPrices | null> {
   const payload = await fetchJsonOptional<unknown>('/assets/card-prints.json');
-  return isRecord(payload) && isRecord(payload.prints) ? (payload.prints as Record<string, number | null>) : null;
+  const prints = isRecord(payload) ? payload.prints : null;
+  return isRecord(prints) || Array.isArray(prints) ? (prints as PrintPrices) : null;
 }
 
 /** One row of a pre-computed price-movers list. */
