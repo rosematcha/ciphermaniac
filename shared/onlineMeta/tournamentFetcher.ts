@@ -41,12 +41,14 @@ import type {
 const PAGE_SIZE = 100;
 const MAX_TOURNAMENT_PAGES = 10;
 const DEFAULT_FORMATS: readonly string[] = ['STANDARD'];
-const DEFAULT_DETAILS_CONCURRENCY = 5;
-const DEFAULT_STANDINGS_CONCURRENCY = 4;
+const DETAILS_CONCURRENCY = 5;
+const STANDINGS_CONCURRENCY = 4;
 /** Smallest field (players with a placing) that contributes decks. */
 export const DEFAULT_MIN_FIELD_PLAYERS = 8;
-const DEFAULT_FAILURE_RATIO = 0.25;
-const DEFAULT_FAILURE_ALLOWANCE = 2;
+/** Share of an event list's fetches that may fail before the run aborts. */
+const FAILURE_RATIO = 0.25;
+/** Failures always tolerated, whatever the share, so a tiny window can still publish. */
+const FAILURE_ALLOWANCE = 2;
 
 export async function runWithConcurrency<T, R>(
   items: readonly T[],
@@ -89,16 +91,8 @@ export async function runWithConcurrency<T, R>(
  * Abort when transient fetch failures exceed the budget. Publishing a window
  * built from an arbitrary subset of the field silently distorts every share.
  */
-function enforceFailureBudget(
-  what: string,
-  failures: number,
-  attempted: number,
-  ratio: number | undefined,
-  allowance: number | undefined
-): void {
-  const maxRatio = typeof ratio === 'number' ? ratio : DEFAULT_FAILURE_RATIO;
-  const minAllowance = typeof allowance === 'number' ? allowance : DEFAULT_FAILURE_ALLOWANCE;
-  const budget = Math.max(minAllowance, Math.ceil(attempted * maxRatio));
+function enforceFailureBudget(what: string, failures: number, attempted: number): void {
+  const budget = Math.max(FAILURE_ALLOWANCE, Math.ceil(attempted * FAILURE_RATIO));
   if (failures > budget) {
     throw new Error(
       `${what} fetch failed for ${failures}/${attempted} tournaments (budget ${budget}); refusing to publish partial data.`
@@ -177,11 +171,10 @@ async function fetchTournamentSummaries(
   return unique;
 }
 
-/** What screening a tournament's details needs, and where rejections are recorded. */
+/** What screening a tournament's details needs, and where exclusions are recorded. */
 interface DetailsScreen {
   formats: ReadonlySet<string>;
   exclusions: FetchTournamentsOptions['exclusions'];
-  diagnostics: DiagnosticsCollector | undefined;
   excluded: ExcludedTournament[];
 }
 
@@ -191,24 +184,10 @@ function detailsFormat(summary: SummaryRow, details: TournamentDetails): string 
   return (details.format || summary.format || '').toUpperCase();
 }
 
-/** True, with the reason recorded, when the details rule the tournament out before exclusions. */
-function rejectedByDetails(summary: SummaryRow, details: TournamentDetails, screen: DetailsScreen): boolean {
-  const ref = { tournamentId: summary.id, name: summary.name };
-  const { diagnostics } = screen;
-  if (details.decklists === false) {
-    diagnostics?.detailsWithoutDecklists?.push(ref);
-    return true;
-  }
-  if (details.isOnline === false) {
-    diagnostics?.detailsOffline?.push(ref);
-    return true;
-  }
+/** Whether the details rule the tournament out before exclusions. */
+function rejectedByDetails(summary: SummaryRow, details: TournamentDetails, formats: ReadonlySet<string>): boolean {
   const format = detailsFormat(summary, details);
-  if (format && !screen.formats.has(format)) {
-    diagnostics?.detailsUnsupportedFormat?.push({ ...ref, format });
-    return true;
-  }
-  return false;
+  return details.decklists === false || details.isOnline === false || Boolean(format && !formats.has(format));
 }
 
 /** The tournament as the window uses it, or null when its details or the exclusion list rule it out. */
@@ -217,7 +196,7 @@ function screenTournament(
   details: TournamentDetails,
   screen: DetailsScreen
 ): OnlineTournamentSummary | null {
-  if (rejectedByDetails(summary, details, screen)) {
+  if (rejectedByDetails(summary, details, screen.formats)) {
     return null;
   }
   const organizer = details.organizer?.name || null;
@@ -247,20 +226,18 @@ export async function fetchRecentOnlineTournaments(
 ): Promise<OnlineTournamentSummary[]> {
   const { diagnostics } = options;
   const fetchJson = options.fetchJson || fetchLimitlessJson;
-  const detailsConcurrency = options.detailsConcurrency || DEFAULT_DETAILS_CONCURRENCY;
   const summaries = Array.from((await fetchTournamentSummaries(env, since, options)).values());
 
   const detailsFetchFailures: Array<{ tournamentId: string; name: string; message: string }> = [];
   const screen: DetailsScreen = {
     formats: new Set(options.formats ?? DEFAULT_FORMATS),
     exclusions: options.exclusions,
-    diagnostics,
     excluded: []
   };
   const { excluded } = screen;
   const detailed = await runWithConcurrency(
     summaries,
-    detailsConcurrency,
+    DETAILS_CONCURRENCY,
     async (summary): Promise<OnlineTournamentSummary | null> => {
       try {
         const details = decodeTournamentDetails(await fetchJson(`/tournaments/${summary.id}/details`, { env }));
@@ -278,13 +255,7 @@ export async function fetchRecentOnlineTournaments(
     diagnostics.detailsFetchFailures = detailsFetchFailures;
     diagnostics.excludedTournaments = excluded;
   }
-  enforceFailureBudget(
-    'Tournament details',
-    detailsFetchFailures.length,
-    summaries.length,
-    options.maxDetailsFailureRatio,
-    options.detailsFailureAllowance
-  );
+  enforceFailureBudget('Tournament details', detailsFetchFailures.length, summaries.length);
 
   return detailed
     .filter((entry): entry is OnlineTournamentSummary => Boolean(entry))
@@ -360,7 +331,8 @@ function toCardEntries(decklist: unknown, cardTypesDb: CardTypesDatabase | null 
   return cards;
 }
 
-async function hashDeck(cards: CardEntry[], fallbackKey = '') {
+/** A deck's id. Every source hashes with this, so equal lists share an id across them. */
+export async function hashDeck(cards: CardEntry[], fallbackKey = '') {
   const cryptoImpl = globalThis.crypto;
   if (!cryptoImpl?.subtle) {
     throw new Error('Web Crypto API not available for hashing decks');
@@ -399,13 +371,9 @@ export function countField(rows: StandingsRow[], registered: number | null | und
 
 /** Diagnostics fields that collect one row per occurrence. */
 const DIAGNOSTIC_LISTS = [
-  'detailsWithoutDecklists',
-  'detailsOffline',
-  'detailsUnsupportedFormat',
   'detailsFetchFailures',
   'excludedTournaments',
   'standingsFetchFailures',
-  'entriesWithoutDecklists',
   'entriesWithoutPlacing',
   'tournamentsBelowMinimum'
 ] as const;
@@ -553,13 +521,10 @@ function fallbackDeckKey(entry: StandingsRow, tournamentId: string, archetype: {
 }
 
 function buildPendingDeck(entry: StandingsRow, context: StandingsContext): PendingDeck | null {
-  const { tournament, fieldSize, diag } = context;
+  const { tournament, fieldSize } = context;
   const cards = toCardEntries(entry.decklist, context.cardTypesDb);
-  if (!cards.length) {
-    diag.entriesWithoutDecklists.push({ tournamentId: tournament.id, player: playerName(entry) });
-    if (!entry.deck?.name && !entry.deck?.id) {
-      return null;
-    }
+  if (!cards.length && !entry.deck?.name && !entry.deck?.id) {
+    return null;
   }
 
   const archetype = classifyRow(entry, context);
@@ -612,14 +577,13 @@ export async function gatherDecks(
   // Mutates the caller-provided diagnostics object in place.
   const diag = initDiagnostics(diagnostics);
   const fetchJson = options.fetchJson || fetchLimitlessJson;
-  const standingsConcurrency = options.standingsConcurrency || DEFAULT_STANDINGS_CONCURRENCY;
   const minFieldPlayers = options.minFieldPlayers ?? DEFAULT_MIN_FIELD_PLAYERS;
   const cardTypesDb = options.cardTypesDb ?? null;
   const deckIndex = await loadDeckIndex(fetchJson, env);
   diag.archetypeClassification.deckRulesLoaded = Number(deckIndex?.ruleCount) || 0;
 
   let attempted = 0;
-  const perTournamentDecks = await runWithConcurrency(tournaments, standingsConcurrency, async tournament => {
+  const perTournamentDecks = await runWithConcurrency(tournaments, STANDINGS_CONCURRENCY, async tournament => {
     // Registered is an upper bound on the field, so a tiny registration list
     // can be skipped without a fetch.
     const registered = Number(tournament.players) || 0;
@@ -672,13 +636,7 @@ export async function gatherDecks(
     return pending.map((item, index): GatheredDeck => ({ id: ids[index], ...item.deck }));
   });
 
-  enforceFailureBudget(
-    'Standings',
-    diag.standingsFetchFailures.length,
-    attempted,
-    options.maxStandingsFailureRatio,
-    options.standingsFailureAllowance
-  );
+  enforceFailureBudget('Standings', diag.standingsFetchFailures.length, attempted);
 
   return perTournamentDecks.flat();
 }

@@ -40,7 +40,7 @@ function makeStore(): Record<string, string> {
     [`reports/${CANONICAL_EVENT}/players.json`]: JSON.stringify(participant(9397, 'Caitlin White')),
     [`reports/${CANONICAL_EVENT}/decks.json`]: JSON.stringify([]),
     [`reports/${CANONICAL_EVENT}/meta.json`]: JSON.stringify({ fetchedAt: '2024-12-14T00:00:00.000Z' }),
-    // The later event — and so the name pickPrimaryName would otherwise choose.
+    // The later event, whose name would otherwise win.
     [`reports/${ALIAS_EVENT}/players.json`]: JSON.stringify(participant(16920, 'Cali White')),
     [`reports/${ALIAS_EVENT}/decks.json`]: JSON.stringify([
       {
