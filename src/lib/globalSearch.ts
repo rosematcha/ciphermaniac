@@ -15,7 +15,7 @@ import { getCanonicalCardFromData, itemUid, type SynonymDatabase } from '../../s
 import type { PlayerIndexSlimEntry } from '../../shared/playerTypes';
 import { ONLINE_META_NAME, tournamentDate } from '../../shared/data/tournamentKeys';
 import { formatScopeKey, type FormatsIndexEntry } from '../../shared/formats/registry';
-import { prefixWithinEdits } from '../utils/editDistance';
+import { prefixWithinEdits, tooManyMissing } from '../utils/editDistance';
 import { foldSearch } from '../utils/searchFold';
 import { formatPercent, nameFromTournamentKey, shortDate } from './format';
 import { reportName } from './reportName';
@@ -297,7 +297,8 @@ function editBudget(word: string): number {
 
 function typoTier(entry: SearchEntry, word: string): SearchTier | null {
   const budget = editBudget(word);
-  if (!budget) {
+  // A name's words hold only its own letters; a page also answers to other words.
+  if (!budget || (entry.kind !== 'page' && tooManyMissing(word, entry.compact, budget))) {
     return null;
   }
   // Matching the start of a word covers a reader still typing it.

@@ -53,7 +53,7 @@ function lastRow(a: string, b: string, limit: number): Int32Array | null {
  * Each letter of `a` that `b` lacks needs an edit of its own, so more of them
  * than the limit rules a pair out before any table is filled.
  */
-function tooManyMissing(a: string, b: string, limit: number): boolean {
+export function tooManyMissing(a: string, b: string, limit: number): boolean {
   let missing = 0;
   for (const letter of a) {
     if (!b.includes(letter) && ++missing > limit) {

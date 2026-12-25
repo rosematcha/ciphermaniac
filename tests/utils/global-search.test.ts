@@ -428,6 +428,8 @@ test('pages are found by name and by the other words people use for them', () =>
   assert.deepEqual(found('prize money'), [['page', 'Earnings', '/tools/earnings']]);
   assert.deepEqual(found('tierlist')[0], ['page', 'Tier List Maker', '/tools/tier-list']);
   assert.deepEqual(found('deck list')[0], ['page', 'Archetypes', '/archetypes']);
+  // A slip in one of those words too, whose letters the name lacks.
+  assert.deepEqual(found('colection')[0]?.[2], '/tools/meta-binder');
   assert.deepEqual(found('social graphics'), []);
 });
 
