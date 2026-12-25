@@ -60,22 +60,11 @@ export interface ArchetypeBuildOptions {
   /** Keep only this many archetypes, largest first (ties in first-seen order). */
   maxArchetypes?: number;
   /**
-   * Index `percent` representation. 'fraction' = raw deckCount/deckTotal
-   * (online + reportGenerator); 'fraction6' = rounded to 6 decimals (Python).
-   */
-  percentMode: 'fraction' | 'fraction6';
-  /**
    * Index ordering. 'deckCount' = deckCount desc, ties in first-seen order
    * (online + reportGenerator); 'deckCountThenLabel' = deckCount desc then
    * label asc (Python).
    */
   sortMode: 'deckCount' | 'deckCountThenLabel';
-  /** Display labels: 'raw' keeps the deck's label verbatim (online +
-   * reportGenerator); 'trimmed' strips surrounding whitespace (Python). */
-  displayNames?: 'raw' | 'trimmed';
-  /** Fallback slug base when sanitization empties the name. Online +
-   * reportGenerator use 'Unknown'; Python has no fallback (pass null). */
-  emptyBaseFallback?: string | null;
   /** Hand-maintained thumbnail override map. */
   thumbnailConfig?: ThumbnailConfig | null;
   /** Card-types DB for Stage 2 thumbnail inference (online + Python). */
@@ -164,15 +153,15 @@ function sanitizeForFilenameSimple(text: string): string {
 export function deriveArchetypeGrouping(
   displayName: string,
   nameCasing: ArchetypeNameCasing,
-  emptyBaseFallback: string | null = 'Unknown'
+  emptyBaseFallback = 'Unknown'
 ): { key: string; base: string } {
   if (nameCasing === 'lower') {
     const key = normalizeArchetypeName(displayName);
-    const base = sanitizeForFilename(key.replace(/ /g, '_')) || emptyBaseFallback || '';
+    const base = sanitizeForFilename(key.replace(/ /g, '_')) || emptyBaseFallback;
     return { key, base };
   }
   const key = normalizeArchetypeLabelPreservingCase(displayName);
-  const base = sanitizeForFilenameSimple(key.replace(/ /g, '_')) || emptyBaseFallback || '';
+  const base = sanitizeForFilenameSimple(key.replace(/ /g, '_')) || emptyBaseFallback;
   return { key, base };
 }
 
@@ -238,12 +227,10 @@ type DeckGroup = { base: string; displayName: string; decks: ArchetypeDeckInput[
  * @returns Groups in first-seen order
  */
 function groupDecks(decks: ArchetypeDeckInput[], options: ArchetypeBuildOptions): DeckGroup[] {
-  const { nameCasing, displayNames = 'raw', emptyBaseFallback = 'Unknown' } = options;
   const groups = new Map<string, DeckGroup>();
   for (const deck of decks) {
-    const rawLabel = deck?.archetype || 'Unknown';
-    const displayName = displayNames === 'trimmed' ? String(rawLabel).trim() || 'Unknown' : rawLabel;
-    const { key, base } = deriveArchetypeGrouping(displayName, nameCasing, emptyBaseFallback);
+    const displayName = deck?.archetype || 'Unknown';
+    const { key, base } = deriveArchetypeGrouping(displayName, options.nameCasing);
     const group = groups.get(key);
     if (group) {
       group.decks.push(deck);
@@ -295,12 +282,11 @@ function indexEntry(
     config: thumbnailConfig,
     ...lookups
   });
-  const fraction = deckTotal ? file.deckCount / deckTotal : 0;
   const entry: ArchetypeIndexEntry = {
     name: file.base,
     label: file.displayName || file.base.replace(/_/g, ' '),
     deckCount: file.deckCount,
-    percent: options.percentMode === 'fraction6' ? Math.round(fraction * 1e6) / 1e6 : fraction,
+    percent: deckTotal ? file.deckCount / deckTotal : 0,
     thumbnails
   };
   if (iconConfig) {

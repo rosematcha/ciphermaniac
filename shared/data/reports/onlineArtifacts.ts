@@ -14,7 +14,6 @@ export function onlineArchetypeOptions(
     nameCasing: 'preserve',
     minDecksFraction: 0.005,
     ...(pages ? { minDecks: pages.minDecks, maxArchetypes: pages.max } : {}),
-    percentMode: 'fraction',
     sortMode: 'deckCount',
     thumbnailConfig: (thumbnailConfig ?? {}) as never,
     cardTypesDb,

@@ -17,8 +17,7 @@ import {
   buildFromFile,
   buildTournamentCatalog,
   publishEventArtifacts,
-  publishLabsSource,
-  reindexFromDecks
+  publishLabsSource
 } from '../../.github/scripts/event-cli.ts';
 
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'data-pipeline');
@@ -169,7 +168,7 @@ test('an unreadable card-types asset still publishes the event, without the deck
 });
 
 test('the build rejects --card-types with no path', () => {
-  for (const tail of [['--card-types'], ['--card-types', '--rolling']]) {
+  for (const tail of [['--card-types'], ['--card-types', '--from']]) {
     const run = spawnSync(
       process.execPath,
       ['--import', 'tsx', cliPath, 'build', '--input', labsPath, '--out-dir', tmpdir(), ...tail],
@@ -196,6 +195,44 @@ test('a card-types entry with a numeric stage still publishes the event', async 
   assert.equal(pointer()?.events?.['2026-07-01, Src Event'], root);
 });
 
+test("a published event names each card by the print of its date, at that date's prices", async () => {
+  const boss = (print: string) => `Boss's Orders::${print}`;
+  const synonyms = {
+    synonyms: Object.fromEntries(['BRS::132', 'PAL::172', 'PAL::248'].map(print => [boss(print), boss('MEG::114')])),
+    canonicals: { "Boss's Orders": boss('MEG::114') },
+    prints: { [boss('BRS::132')]: 0.44, [boss('PAL::172')]: 0.32, [boss('PAL::248')]: 11.18, [boss('MEG::114')]: 0.25 }
+  };
+  const card = (set: string, number: string) => ({ name: "Boss's Orders", set, number, count: 1, category: 'trainer' });
+  const cases: Array<[date: string, prices: Record<string, number>, print: string]> = [
+    ['2024-09-13', {}, 'BRS::132'],
+    ['2025-09-13', {}, 'PAL::172'],
+    // Out of reach that weekend, so the other legal print stands in.
+    ['2025-09-13', { [boss('PAL::172')]: 50 }, 'PAL::248']
+  ];
+  for (const [date, prices, print] of cases) {
+    const { bodies, store } = memoryStore();
+    const source = {
+      ...LABS_SOURCE,
+      meta: { ...LABS_SOURCE.meta, date },
+      decklists: { '1': [card('PAL', '248'), card('BRS', '132')], '2': [card('PAL', '172')] }
+    };
+    const files: Record<string, unknown> = {
+      'assets/card-synonyms.json': synonyms,
+      [`assets/print-prices/${date}.json`]: { prices }
+    };
+    const root = await publishLabsSource(source, async <T>(key: string) => (files[key] ?? null) as T | null, store);
+    const master = JSON.parse(bodies.get(`${root.slice(1)}/master.json`) ?? '{}') as {
+      canonicalizedAt?: string;
+      items: { uid?: string; found: number }[];
+    };
+    assert.equal(master.canonicalizedAt, date);
+    assert.deepEqual(
+      master.items.map(item => [item.uid, item.found]),
+      [[boss(print), 2]]
+    );
+  }
+});
+
 test('the catalog keeps each dated folder once, newest first then by name', () => {
   const out = buildTournamentCatalog([
     '2026-01-16, Regional Championship Toronto',
@@ -212,46 +249,4 @@ test('the catalog keeps each dated folder once, newest first then by name', () =
     '2026-02-07, Regional Championship Sydney',
     '2026-01-16, Regional Championship Toronto'
   ]);
-});
-
-const reindexDecks = [
-  {
-    archetype: 'Gardevoir ex',
-    madePhase2: true,
-    cards: [
-      { name: 'Gardevoir ex', set: 'SVI', number: '86', count: 2 },
-      { name: 'Rare Candy', set: 'SVI', number: '191', count: 4 }
-    ]
-  },
-  {
-    archetype: 'Gardevoir ex',
-    madePhase2: false,
-    cards: [{ name: 'Gardevoir ex', set: 'SVI', number: '86', count: 3 }]
-  },
-  {
-    archetype: 'Charizard ex',
-    madePhase2: true,
-    cards: [{ name: 'Charizard ex', set: 'OBF', number: '125', count: 3 }]
-  }
-];
-
-test('reindex rebuilds cardUsage keyed by canonical uid and conversion when a Day-2 deck exists', () => {
-  const { cardUsage, conversion } = reindexFromDecks(reindexDecks, null) as {
-    cardUsage: { usage: Record<string, { slug: string; found: number }[]> };
-    conversion: { day1Total: number; day2Total: number } | null;
-  };
-  // Gardevoir appears in both Gardevoir decks under its archetype slug.
-  const gard = cardUsage.usage['Gardevoir ex::SVI::086'];
-  assert.ok(gard, 'Gardevoir usage present');
-  assert.strictEqual(gard.find(r => r.slug === 'Gardevoir_ex')?.found, 2);
-
-  assert.ok(conversion);
-  assert.strictEqual(conversion.day1Total, 3);
-  assert.strictEqual(conversion.day2Total, 2);
-  // No Day-2 decks -> null.
-  const noDay2 = reindexFromDecks(
-    reindexDecks.map(d => ({ ...d, madePhase2: false })),
-    null
-  ) as { conversion: unknown };
-  assert.strictEqual(noDay2.conversion, null);
 });

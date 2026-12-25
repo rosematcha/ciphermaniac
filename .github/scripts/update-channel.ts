@@ -33,8 +33,7 @@ export async function mirrorLegacyCatalog(
 
 export async function clearPromotedEvents(
   store: PendingEventStore,
-  manifest: { events?: Record<string, string> },
-  requireAll = true
+  manifest: { events?: Record<string, string> }
 ): Promise<number> {
   const body = await store.get('pending-events.json');
   if (body === null) {
@@ -45,11 +44,7 @@ export async function clearPromotedEvents(
     throw new Error('Pending event pointer is invalid');
   }
   const folders = Object.keys(pending.events);
-  const missing = folders.filter(folder => manifest.events?.[folder] !== pending.events?.[folder]);
-  if (missing.length > 0) {
-    if (requireAll) {
-      throw new Error(`Refusing to clear unpromoted events: ${missing.join(', ')}`);
-    }
+  if (folders.some(folder => manifest.events?.[folder] !== pending.events?.[folder])) {
     return 0;
   }
   await store.delete('pending-events.json');
@@ -69,7 +64,7 @@ export async function reconcileAndClear(
   options?: Parameters<typeof reconcileDeployment>[3]
 ): Promise<{ releaseId: string; cleared: number }> {
   const manifest = await reconcileDeployment(store, pages, expectedAttempt, options);
-  const cleared = await clearPromotedEvents(store, manifest, false);
+  const cleared = await clearPromotedEvents(store, manifest);
   await mirrorLegacyCatalog(store, manifest);
   return { releaseId: manifest.releaseId, cleared };
 }

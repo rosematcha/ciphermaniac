@@ -142,7 +142,6 @@ function onlineProfileBuild(masterReport: PresentationReport | null) {
   return buildArchetypeReports(corpusDecks(), SYNONYM_DB, {
     nameCasing: 'preserve',
     minDecksFraction: 0.005,
-    percentMode: 'fraction',
     sortMode: 'deckCount',
     thumbnailConfig: {},
     cardTypesDb: CARD_TYPES_DB,
@@ -323,82 +322,31 @@ test('icons: slugifyPokemonIcon matches Python slugify_pokemon_icon', () => {
   assert.strictEqual(slugifyPokemonIcon(''), '');
 });
 
-// ---------------------------------------------------------------------------
-// Python-profile build shape (hand-ported the retired Python builder expectations)
-// ---------------------------------------------------------------------------
-
-test('build: python profile emits icons, six-decimal percent, and (-deckCount, label) index order', () => {
+test('build: ties in the index go by label, and an icon map adds icons', () => {
   const decks: ArchetypeDeckInput[] = [
     { archetype: 'Zoroark', cards: [{ name: 'Zoroark ex', set: 'SVP', number: '204', count: 3, category: 'pokemon' }] },
     { archetype: 'Zoroark', cards: [{ name: 'Zoroark ex', set: 'SVP', number: '204', count: 3, category: 'pokemon' }] },
     { archetype: 'Blissey', cards: [{ name: 'Blissey ex', set: 'TWM', number: '134', count: 2, category: 'pokemon' }] },
     { archetype: 'Aggron', cards: [{ name: 'Aggron ex', set: 'SSP', number: '099', count: 2, category: 'pokemon' }] }
   ];
-  const masterReport = generateReportFromDecks(decks, decks.length, null);
-
-  const result = buildArchetypeReports(decks, null, {
+  const { index } = buildArchetypeReports(decks, null, {
     nameCasing: 'preserve',
-    minDecksFraction: 0, // Python has no min-deck filter
-    percentMode: 'fraction6',
+    minDecksFraction: 0,
     sortMode: 'deckCountThenLabel',
-    displayNames: 'trimmed',
-    emptyBaseFallback: null,
     thumbnailConfig: {},
-    masterReport,
+    masterReport: generateReportFromDecks(decks, decks.length, null),
     iconConfig: {}
   });
-
-  // Sort: Zoroark (2 decks) first, then the 1-deck tie broken by label asc —
-  // Python's sort(key=lambda item: (-item["deckCount"], item["label"])).
   assert.deepStrictEqual(
-    result.index.map(entry => entry.name),
-    ['Zoroark', 'Aggron', 'Blissey']
-  );
-
-  // percent: round(count/total, 6) — 2/4 and 1/4 are exact here; the rounding
-  // path is pinned by the repeating fraction below.
-  assert.deepStrictEqual(
-    result.index.map(entry => entry.percent),
-    [0.5, 0.25, 0.25]
-  );
-
-  // Index entries carry the full Python field set in Python's key order.
-  assert.deepStrictEqual(Object.keys(result.index[0]), [
-    'name',
-    'label',
-    'deckCount',
-    'percent',
-    'thumbnails',
-    'icons'
-  ]);
-
-  // Icons derived from the archetype's own face Pokemon.
-  assert.deepStrictEqual(result.index[0].icons, ['zoroark']);
-  assert.deepStrictEqual(result.index[0].thumbnails, ['SVP/204']);
-
-  // Repeating fraction rounds to 6 decimals (Python round(1/3, 6) = 0.333333).
-  const thirds = buildArchetypeReports(
+    index.map(entry => [entry.name, entry.percent]),
     [
-      { archetype: 'A', cards: [] },
-      { archetype: 'B', cards: [] },
-      { archetype: 'C', cards: [] }
-    ],
-    null,
-    {
-      nameCasing: 'preserve',
-      minDecksFraction: 0,
-      percentMode: 'fraction6',
-      sortMode: 'deckCountThenLabel',
-      displayNames: 'trimmed',
-      emptyBaseFallback: null,
-      thumbnailConfig: {},
-      iconConfig: {}
-    }
+      ['Zoroark', 0.5],
+      ['Aggron', 0.25],
+      ['Blissey', 0.25]
+    ]
   );
-  assert.deepStrictEqual(
-    thirds.index.map(entry => entry.percent),
-    [0.333333, 0.333333, 0.333333]
-  );
+  assert.deepStrictEqual(index[0].icons, ['zoroark']);
+  assert.deepStrictEqual(index[0].thumbnails, ['SVP/204']);
 });
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,4 @@
 import { resolvedAttempt } from './deploymentLifecycle';
-import ts from 'typescript';
 import { requireEnv } from '../env';
 import { type ReleaseManifest } from '../../../../shared/data/build/release';
 import { type DeploymentAttempt, type PagesDeployment, type PagesReader, validatedManifest } from './deployment';
@@ -45,74 +44,17 @@ async function responseJson(response: Response): Promise<unknown> {
   return response.json();
 }
 
-function propertyName(name: ts.PropertyName): string {
-  return ts.isStringLiteral(name) ? name.text : name.getText();
-}
-
-/** Reads literal objects only; never executes downloaded deployment JavaScript. */
-function literal(node: ts.Node): unknown {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isNumericLiteral(node)) {
-    return ts.isNumericLiteral(node) ? Number(node.text) : node.text;
-  }
-  if (!ts.isObjectLiteralExpression(node)) {
-    throw new Error('Nonliteral embedded manifest');
-  }
-  const entries = node.properties.map(property => {
-    if (!ts.isPropertyAssignment(property)) {
-      throw new Error('Nonliteral manifest property');
-    }
-    const name = propertyName(property.name);
-    return [name, literal(property.initializer)];
-  });
-  return Object.fromEntries(entries);
-}
-
-export function legacyManifest(source: string): ReleaseManifest | null {
-  const file = ts.createSourceFile('release.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  let found: ReleaseManifest | null = null;
-  function visit(node: ts.Node): void {
-    if (
-      ts.isObjectLiteralExpression(node) &&
-      node.properties.some(property => property.name && propertyName(property.name) === 'contractVersion')
-    ) {
-      found = validatedManifest(literal(node));
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(file);
-  return found;
-}
-
 async function deployedManifest(deployed: PagesDeployment, request: typeof fetch): Promise<ReleaseManifest> {
   const response = await request(`${deployed.url}/deployment-release.json`, { cache: 'no-store' });
-  // Old deployments have no marker (Pages may return the SPA HTML with HTTP 200).
-  if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
-    const marker = (await response.json()) as { manifest?: unknown; attemptId?: unknown };
-    if (marker.attemptId !== deployed.attemptId || typeof marker.attemptId !== 'string') {
-      throw new Error('Pages deployment marker and attempt identity disagree');
-    }
-    return validatedManifest(marker.manifest);
+  // Pages may answer for a missing marker with the app's HTML and a 200.
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error(`Cannot read the release marker: HTTP ${response.status}`);
   }
-  if (!response.ok && response.status !== 404) {
-    throw new Error(`Pages manifest read failed: HTTP ${response.status}`);
+  const marker = (await response.json()) as { manifest?: unknown; attemptId?: unknown };
+  if (marker.attemptId !== deployed.attemptId || typeof marker.attemptId !== 'string') {
+    throw new Error('Pages deployment marker and attempt identity disagree');
   }
-  const htmlResponse = await request(`${deployed.url}/`, { cache: 'no-store' });
-  if (!htmlResponse.ok) {
-    throw new Error('Cannot inspect legacy Pages application');
-  }
-  const html = await htmlResponse.text();
-  const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[\w-]+\.js)"/g)].map(match => match[1]))];
-  for (const asset of assets) {
-    const body = await request(`${deployed.url}${asset}`, { cache: 'no-store' });
-    if (!body.ok) {
-      throw new Error('Cannot read legacy Pages bundle');
-    }
-    const manifest = legacyManifest(await body.text());
-    if (manifest) {
-      return manifest;
-    }
-  }
-  throw new Error('Cannot reconcile deployed release');
+  return validatedManifest(marker.manifest);
 }
 
 type PagesApi = (path: string) => Promise<{ result: unknown; result_info?: { total_pages?: number } }>;
