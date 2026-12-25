@@ -155,18 +155,17 @@ export function points(record: Tally): number {
 /** Every player's record after the given rounds. */
 export function records(players: readonly Player[], rounds: readonly Match[][]): Tally[] {
   const out = players.map(() => ({ wins: 0, losses: 0, ties: 0 }));
-  for (const match of rounds.flat()) {
-    if (match.winner === undefined) {
-      continue;
-    }
-    for (const id of match.b === null ? [match.a] : [match.a, match.b]) {
-      const r = out[id];
-      if (match.winner === null) {
-        r.ties += 1;
-      } else if (match.winner === id) {
-        r.wins += 1;
-      } else {
-        r.losses += 1;
+  const count = (id: number, winner: number | null) => {
+    out[id][winner === null ? 'ties' : winner === id ? 'wins' : 'losses'] += 1;
+  };
+  for (const round of rounds) {
+    for (const { a, b, winner } of round) {
+      if (winner === undefined) {
+        continue;
+      }
+      count(a, winner);
+      if (b !== null) {
+        count(b, winner);
       }
     }
   }
@@ -187,8 +186,10 @@ export function day2Field(players: readonly Player[], rounds: readonly Match[][]
 /** Pairs the given players top-down by standing, shuffling within each points group. */
 export function pair(ids: readonly number[], recs: readonly Tally[], rng: () => number): Match[] {
   // A random key per player, drawn once, keeps the comparator consistent while shuffling each points group.
-  const key = new Map(ids.map(id => [id, rng()]));
-  const order = [...ids].sort((x, y) => points(recs[y]) - points(recs[x]) || (key.get(x) ?? 0) - (key.get(y) ?? 0));
+  const order = ids
+    .map(id => ({ id, key: rng(), points: points(recs[id]) }))
+    .sort((x, y) => y.points - x.points || x.key - y.key)
+    .map(p => p.id);
   const matches: Match[] = [];
   for (let i = 0; i < order.length; i += 2) {
     matches.push({ table: matches.length + 1, a: order[i], b: order[i + 1] ?? null });

@@ -92,6 +92,16 @@ function scannableSource(text: string): string {
   return text.split('\n').map(codeOnly).join(' ').replace(/\s+/g, ' ');
 }
 
+/**
+ * Whether joined source builds a card UID. The exemption applies to the expression itself: testing the
+ * whole file let any mention of a player or a path excuse everything in it.
+ */
+function buildsCardUid(joined: string): boolean {
+  return UID_PATTERNS.some(re =>
+    [...joined.matchAll(new RegExp(re, 'g'))].some(([expression]) => !NON_CARD_KEY.test(expression))
+  );
+}
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     if (entry === 'node_modules' || entry === '__pycache__' || entry.startsWith('.')) {
@@ -128,11 +138,8 @@ test('no source file assembles a card UID by hand', () => {
         reported = true;
       });
       // Then the whole-file scan, which catches expressions split across lines.
-      if (!reported) {
-        const joined = scannableSource(text);
-        if (UID_PATTERNS.some(re => re.test(joined)) && !NON_CARD_KEY.test(joined)) {
-          offenders.push(`${rel}  (card UID assembled across multiple lines)`);
-        }
+      if (!reported && buildsCardUid(scannableSource(text))) {
+        offenders.push(`${rel}  (card UID assembled across multiple lines)`);
       }
     }
   }
@@ -179,11 +186,8 @@ test('the guard catches the evasions an adversarial review found, on one line or
     "const uid = name + '::' +\n  set + '::' + number;"
   ];
   for (const sample of multiline) {
-    const joined = scannableSource(sample);
-    assert.ok(
-      UID_PATTERNS.some(re => re.test(joined)),
-      `guard misses across lines: ${JSON.stringify(sample)}`
-    );
+    const joined = scannableSource(`const player = 1;\n${sample}`);
+    assert.ok(buildsCardUid(joined), `guard misses across lines: ${JSON.stringify(sample)}`);
   }
 });
 

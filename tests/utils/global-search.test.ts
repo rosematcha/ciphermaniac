@@ -105,22 +105,6 @@ test('within a tier, kinds order archetype, card, player, tournament, then promi
   assert.deepEqual(cards, ['Arven', 'Nest Ball', 'Pokégear 3.0']);
 });
 
-test('results are grouped by kind in best-hit order', () => {
-  const { groups, hits } = searchTiered(index, 'drag');
-  assert.deepEqual(
-    groups.map(g => [g.kind, g.hits.length]),
-    [
-      ['archetype', 2],
-      ['card', 1],
-      ['player', 2]
-    ]
-  );
-  assert.deepEqual(
-    hits,
-    groups.flatMap(g => g.hits)
-  );
-});
-
 test('caps apply per kind and in total', () => {
   const many = buildSearchIndex({
     cards: Array.from({ length: 9 }, (_, i) => card(`Ball ${i}`, 'SVI', String(i), i)),

@@ -47,7 +47,14 @@ test('a multi-byte character split across chunks survives', async () => {
   assert.deepEqual(await readJsonBody(request, 64), { ok: true, value: 'あ' });
 });
 
-test('malformed JSON and an empty body are unparseable', async () => {
+test('malformed JSON, an empty body and a stream that fails are unparseable', async () => {
   assert.deepEqual(await readJsonBody(post('{nope'), 64), { ok: false, reason: 'unparseable' });
   assert.deepEqual(await readJsonBody(new Request(URL, { method: 'POST' }), 64), { ok: false, reason: 'unparseable' });
+  const failing = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.error(new Error('connection reset'));
+    }
+  });
+  const request = new Request(URL, { method: 'POST', body: failing, duplex: 'half' } as RequestInit);
+  assert.deepEqual(await readJsonBody(request, 64), { ok: false, reason: 'unparseable' });
 });

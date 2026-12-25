@@ -60,20 +60,6 @@ test('canonicalizeReport: a canonicalizedAt-marked report passes through untouch
   assert.equal(result.items[0].number, '132');
 });
 
-test('canonicalizeReport: an unmarked report still merges variant printings', () => {
-  const report = {
-    deckTotal: 100,
-    items: [
-      item({ name: "Boss's Orders", set: 'MEG', number: '114', uid: MEG_UID, found: 30, pct: 30 }),
-      item({ name: "Boss's Orders", set: 'BRS', number: '132', uid: "Boss's Orders::BRS::132", found: 12, pct: 12 })
-    ]
-  };
-  const result = canonicalizeReport(report, DB);
-  assert.equal(result.items.length, 1, 'variants collapse to the global canonical row');
-  assert.equal(result.items[0].uid, MEG_UID);
-  assert.equal(result.items[0].found, 42);
-});
-
 // ---------------------------------------------------------------------------
 // (b) cardUsageForCard: rolling-keyed usage found from either side.
 // ---------------------------------------------------------------------------

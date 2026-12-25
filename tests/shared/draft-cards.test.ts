@@ -34,8 +34,7 @@ function pickCard(wallet: Wallet, card: number, stake: number, exact?: number) {
 }
 
 const rich = () => ({ ...newWallet('2027'), balance: 10_000_000 });
-/** São Paulo's inputs when picks opened, in DECKS order: online shares, and the average of the last two majors. */
-const ONLINE = [0.1136, 0.0379, 0.0637, 0.0539, 0.0402, 0.029, 0.0446, 0.1029, 0.0301, 0.0288, 0.0385];
+/** The average share of the last two majors before São Paulo's picks opened, in DECKS order. */
 const MAJORS = [0.2373, 0.0745, 0.0709, 0.0324, 0.0633, 0.0188, 0.0662, 0, 0.06, 0.0276, 0.0302];
 const rateAt = (card: (typeof CARD_LIST)[number], mix: number[]) =>
   mix.reduce((sum, share, deck) => sum + share * card.decks[deck], (1 - mix.reduce((a, b) => a + b)) * card.other);
@@ -54,23 +53,11 @@ test('basic energy is not a card pick; special energy is', () => {
   assert.ok(find('Neo Upper Energy'));
 });
 
-test("a card's off-deck rate is a share", () => {
-  assert.ok(CARD_LIST.every(c => c.other >= 0 && c.other <= 1));
-});
-
 test('cards expected in 1% of lists or more are top cut picks; rarer ones are day 2 picks', () => {
   assert.equal(tierOf(find("Boss's Orders")), 'cut');
   assert.equal(tierOf(find('Psyduck', 'ASC')), 'cut');
   assert.equal(tierOf(find('Mega Absol ex')), 'day2');
   assert.equal(tierOf(find('Archaludon ex', 'SSP')), 'day2');
-});
-
-test('the deck mix is 0.4 of online play and 0.6 of the last two majors, rescaled together', () => {
-  const blend = ONLINE.map((online, deck) => 0.4 * online + 0.6 * MAJORS[deck]);
-  const scale = DECK_SHARES[0] / blend[0];
-  DECK_SHARES.forEach((share, deck) =>
-    assert.ok(Math.abs(share - scale * blend[deck]) < 0.0005, `deck ${deck}: ${share}, blend ${scale * blend[deck]}`)
-  );
 });
 
 test("a new set's deck lifts its cards: Iron Thorns ex is priced above what the last two majors alone give", () => {

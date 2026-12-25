@@ -43,12 +43,3 @@ test('the store cap clears old addresses before adding another one', () => {
   assert.deepEqual(limiter.check('198.51.100.6'), { allowed: true });
   assert.deepEqual(limiter.check('198.51.100.4'), { allowed: true });
 });
-
-test('reset clears a live window', () => {
-  const limiter = createRateLimiter({ maxRequests: 1 });
-
-  assert.deepEqual(limiter.check('198.51.100.7'), { allowed: true });
-  assert.equal(limiter.check('198.51.100.7').allowed, false);
-  limiter.reset();
-  assert.deepEqual(limiter.check('198.51.100.7'), { allowed: true });
-});

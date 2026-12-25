@@ -92,7 +92,7 @@ test('paused card wall sleeps, redraws controls and resize, and restarts once @m
   expect(await pixels(page)).not.toBe(beforePlay);
 });
 
-test('hidden card wall cancels frames and resumes without advancing hidden time @mobile', async ({ page }) => {
+test('hidden card wall cancels frames and resumes without advancing hidden time', async ({ page }) => {
   await mount(page);
   await step(page);
   await step(page, 100);
@@ -110,7 +110,7 @@ test('hidden card wall cancels frames and resumes without advancing hidden time 
   expect(await pixels(page)).not.toBe(visible);
 });
 
-test('hidden paused card wall defers changes until one visible redraw @mobile', async ({ page }) => {
+test('hidden paused card wall defers changes until one visible redraw', async ({ page }) => {
   await mount(page);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   expect(await step(page)).toBe(0);
@@ -125,7 +125,7 @@ test('hidden paused card wall defers changes until one visible redraw @mobile', 
   expect(await pixels(page)).not.toBe(visible);
 });
 
-test('reduced motion paints once and navigation cancels the wall loop @mobile', async ({ page }) => {
+test('reduced motion paints once and navigation cancels the wall loop', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page);
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
@@ -140,7 +140,7 @@ test('reduced motion paints once and navigation cancels the wall loop @mobile', 
   expect(await pending(page)).toBe(0);
 });
 
-test('a wall mounted hidden waits for visibility before its first frame @mobile', async ({ page }) => {
+test('a wall mounted hidden waits for visibility before its first frame', async ({ page }) => {
   await page.addInitScript(() => {
     window.cardWallFrames.hidden = true;
   });
@@ -151,7 +151,7 @@ test('a wall mounted hidden waits for visibility before its first frame @mobile'
   expect(await step(page)).toBe(1);
 });
 
-test('images arriving while paused trigger one redraw @mobile', async ({ page }) => {
+test('images arriving while paused trigger one redraw', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>(resolve => {
     release = resolve;

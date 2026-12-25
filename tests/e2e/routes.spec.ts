@@ -16,6 +16,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { localOnly } from '../__utils__/localOnly.ts';
 import { deferred } from '../__utils__/deferred.ts';
+import { expectNoSidewaysScroll } from '../__utils__/noSidewaysScroll.ts';
 import { PAGES, staticPage, withPageMeta } from '../../shared/pageMeta.ts';
 
 /** Fail loudly if a page reaches production R2 — the fixture wiring is broken. */
@@ -42,13 +43,7 @@ async function gotoClean(page: import('@playwright/test').Page, path: string): P
   expect(errors, `uncaught page errors on ${path}`).toEqual([]);
 }
 
-test('home renders its meta summary @mobile', async ({ page }) => {
-  await gotoClean(page, '/');
-  await expect(page.locator('main')).toBeVisible();
-  await expect(page.locator('body')).toContainText(/Ciphermaniac|meta|deck/i);
-});
-
-test('home reads the published upcoming schedule without invoking the API @mobile', async ({ page }) => {
+test('home reads the published upcoming schedule without invoking the API', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
@@ -119,20 +114,27 @@ async function headOf(page: import('@playwright/test').Page) {
   }));
 }
 
-for (const [path, { title }] of Object.entries(PAGES)) {
-  test(`${path} is served as its own file, and takes the same title in the app`, async ({ page }) => {
-    const file = await (await page.request.get(path)).text();
-    expect(file === withPageMeta(file, staticPage(path)), 'served with its own tags').toBe(true);
-    await gotoClean(page, path === '/about' ? '/feedback' : '/about');
+test('every page is served as its own file', async ({ request }) => {
+  for (const path of Object.keys(PAGES)) {
+    const file = await (await request.get(path)).text();
+    expect.soft(file === withPageMeta(file, staticPage(path)), `${path} served with its own tags`).toBe(true);
+  }
+});
+
+test('every page takes the title its file was served with', async ({ page }) => {
+  await gotoClean(page, '/about');
+  // /about last, so every page is arrived at from another.
+  const paths = Object.keys(PAGES).filter(path => path !== '/about');
+  for (const path of [...paths, '/about']) {
     // A link of our own, since some pages have none; the router takes any click on one.
     await page.evaluate(href => {
       const link = Object.assign(document.createElement('a'), { href });
       document.body.append(link);
       link.click();
     }, path);
-    await expect(page).toHaveTitle(title);
-  });
-}
+    await expect.soft(page, path).toHaveTitle(PAGES[path].title);
+  }
+});
 
 test('an old address is served with the tags of the page it leads to, and keeps them there', async ({ page }) => {
   await gotoClean(page, '/events?near=78205');
@@ -207,15 +209,10 @@ test("this week's online share arrows stay off an event's tiles", async ({ page 
   await expect(page.locator('.top-archetypes .trend')).toHaveCount(0);
 });
 
-test('cards index lists cards from the fixture master report @mobile', async ({ page }) => {
+test('cards index lists cards from the fixture master report', async ({ page }) => {
   await gotoClean(page, '/cards');
   // The fixture's top card. If the index rendered from real data this would be
   // whatever is hot today instead.
-  await expect(page.locator('body')).toContainText("Boss's Orders");
-});
-
-test('a card page renders usage for its card', async ({ page }) => {
-  await gotoClean(page, '/cards/MEG/114');
   await expect(page.locator('body')).toContainText("Boss's Orders");
 });
 
@@ -326,7 +323,7 @@ const BOSS_RELEASE_ORDER = [
   'ASC 256'
 ];
 
-test('printings show in release order whether or not their prices have landed @mobile', async ({ page }) => {
+test('printings show in release order whether or not their prices have landed', async ({ page }) => {
   await gotoClean(page, '/cards/MEG/114');
   const frames = page.locator('.ps-frame');
   await expect(frames.last()).toHaveAttribute('title', /\$\d/);
@@ -440,7 +437,7 @@ test('card art already in memory shows at once instead of fading in again', asyn
   expect(await page.evaluate(() => (window as unknown as { heroSeen: boolean[] }).heroSeen)).toEqual([true]);
 });
 
-test('archetypes index lists archetypes @mobile', async ({ page }) => {
+test('archetypes index lists archetypes', async ({ page }) => {
   const icons = page.waitForResponse(response =>
     new URL(response.url()).pathname.endsWith('/assets/aaaaaaaaaaaa/archetype-icons.json')
   );
@@ -453,7 +450,7 @@ for (const [path, view, link] of [
   ['/archetypes', 'cm:archetypesView', /^\/archetypes\/[^/]+$/],
   ['/cards', 'cm:cardsView', /^\/cards\/[^/]+\/[^/]+$/]
 ] as const) {
-  test(`a ${path} list row names itself with a link and a plain click on it follows it @mobile`, async ({ page }) => {
+  test(`a ${path} list row names itself with a link and a plain click on it follows it`, async ({ page }) => {
     await page.addInitScript(key => localStorage.setItem(key, 'list'), view);
     await gotoClean(page, path);
     const row = page.locator('main table.data tbody tr').first();
@@ -505,12 +502,6 @@ test.describe('on a 3x phone', () => {
   test('archetype thumbnails still take XS', async ({ page }) => {
     await expectXsArchetypeArt(page);
   });
-});
-
-test('an archetype page renders its card list', async ({ page }) => {
-  await gotoClean(page, '/archetypes/Dragapult');
-  await expect(page.locator('body')).toContainText('Dragapult');
-  await expect(page.locator('.card-tile, .card-row, [data-card]').first()).toBeVisible({ timeout: 10_000 });
 });
 
 test('an archetype page keeps the deck order its report was written in', async ({ page }) => {
@@ -623,11 +614,6 @@ test('a legacy archetype tournament link is adopted and rewritten', async ({ pag
   expect(new URL(page.url()).searchParams.has('tour')).toBe(false);
 });
 
-test('archetype matchups show a 95% range for each row', async ({ page }) => {
-  await gotoClean(page, '/archetypes/Dragapult?tab=matchups');
-  await expect(page.locator('.mx-wr[title*="95% interval"]').first()).toBeVisible();
-});
-
 /** Hold every request matching `pattern` until the returned release is called. */
 async function holdRequests(page: import('@playwright/test').Page, pattern: string): Promise<() => Promise<void>> {
   const held: Route[] = [];
@@ -713,9 +699,9 @@ test('a card filter narrows All cards and carries over to Lists', async ({ page 
 test('a finish picked from its menu narrows the lists, with no venue menu for one venue', async ({ page }) => {
   await routeOnlineLists(page);
   await gotoClean(page, '/archetypes/Dragapult?tab=lists');
-  await expect(page.getByRole('combobox', { name: 'Venue', exact: true })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Finish', exact: true }).selectOption({ label: 'Top 4' });
   await expect(page.locator('.lists-head h2')).toContainText('3 of 4');
+  await expect(page.getByRole('combobox', { name: 'Venue', exact: true })).toHaveCount(0);
 });
 
 test('Back from a card returns to the Lists tab at the same place', async ({ page }) => {
@@ -888,7 +874,6 @@ test('trends renders its chart and preserves vertical touch scrolling @mobile', 
 
 test('players index ranks the fixture players with a rank switch', async ({ page }) => {
   await gotoClean(page, '/players');
-  await expect(page.locator('body')).toContainText(/Gabriel|player/i);
   const bar = page.locator('.players-bar');
   await expect(bar.getByRole('radio', { name: 'Day 2s' })).toHaveAttribute('aria-checked', 'true');
   // Rank, player, events, Day 2s, top cuts, win rate. Top cuts is hidden by CSS
@@ -901,7 +886,7 @@ test('players index ranks the fixture players with a rank switch', async ({ page
   await expect(table.locator('th[aria-sort="descending"]')).toHaveText(/Win %/);
 });
 
-test('a player profile renders their history as the first tab @mobile', async ({ page }) => {
+test('a player profile renders their history as the first tab', async ({ page }) => {
   await gotoClean(page, '/players/1272');
   await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.history-table thead th')).toHaveCount(6);
@@ -1098,8 +1083,7 @@ test('another spelling or printing of an address moves to the main one, keeping 
   }
 });
 
-test('the locator lights the Tools tab, and Events waits for its launch', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'the nav links are hidden below 900px');
+test('the locator lights the Tools tab, and Events waits for its launch', async ({ page }) => {
   await gotoClean(page, '/tools/event-locator');
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByRole('link', { name: 'Tools', exact: true })).toHaveClass(/active/);
@@ -1112,7 +1096,7 @@ test('the tools index links to the card wall', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Card Wall/i })).toHaveAttribute('href', '/tools/card-wall');
 });
 
-test('the tools index leads each group with one large tool and lists the rest @mobile', async ({ page }) => {
+test('the tools index leads each group with one large tool and lists the rest', async ({ page }) => {
   await gotoClean(page, '/tools');
   await expect(page.locator('.tools-groups h2')).toHaveText(['Make', 'Events', 'Data']);
   await expect(page.locator('.tool-lead .tool-name')).toHaveText(['Tier List Maker', 'Event Locator', 'Pack EV']);
@@ -1183,11 +1167,13 @@ test('set impact opens a picked set in the panel @mobile', async ({ page }) => {
   await expect(page.locator('.set-impact-card:visible').first()).toBeVisible();
 });
 
-test('pack EV sets a pack opened against a pack sealed, and opens packs @mobile', async ({ page }) => {
+test('pack EV sets a pack opened against a pack sealed, and opens packs', async ({ page }) => {
   await gotoClean(page, '/tools/pack-ev');
+  const firstSet = page.locator('.packev-index tbody tr').first();
+  await expect(firstSet).toBeVisible();
   // Nothing is open until a set is picked.
   await expect(page.locator('.packev-band')).toHaveCount(0);
-  await page.locator('.packev-index tbody tr').first().click();
+  await firstSet.click();
   const band = page.locator('.packev-band').first();
   // Fixture: a trimmed Twilight Masquerade, whose $9.09 single undercuts the box's $9.89 a pack.
   await expect(band).toContainText('$9.09');
@@ -1226,7 +1212,7 @@ test('pack EV warms hit art before a rip, at the URLs the hit tiles request', as
   expect(sources.filter(source => !warmed.includes(source))).toEqual([]);
 });
 
-test('a tier list tile carries a placeholder until its art paints @mobile', async ({ page }) => {
+test('a tier list tile carries a placeholder until its art paints', async ({ page }) => {
   // Switching view rebuilds every tile, so its art starts from nothing. Holding
   // the thumbnails open is what makes that window observable: `vite preview`
   // runs no /thumbnails Function, so the art has to be served from here anyway.
@@ -1234,10 +1220,9 @@ test('a tier list tile carries a placeholder until its art paints @mobile', asyn
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     'base64'
   );
+  const { promise: held, resolve: release } = deferred<void>();
   await page.route('**/thumbnails/**', async route => {
-    await new Promise(resolve => {
-      setTimeout(resolve, 700);
-    });
+    await held;
     await route.fulfill({ status: 200, contentType: 'image/png', body: pixel });
   });
   await gotoClean(page, '/tools/tier-list');
@@ -1249,14 +1234,14 @@ test('a tier list tile carries a placeholder until its art paints @mobile', asyn
   expect(await art.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
   expect(await art.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   await expect(art).toHaveCSS('opacity', '1');
+  release();
   // And the placeholder gets out of the way the moment the bitmap lands.
   await expect(art).toHaveAttribute('data-loaded', '', { timeout: 10_000 });
   expect(await art.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
 });
 
-test('hovering the Tools nav item reveals the headline tools, the event locator first', async ({ page }, testInfo) => {
+test('hovering the Tools nav item reveals the headline tools, the event locator first', async ({ page }) => {
   // Desktop affordance only — compact headers get the /tools page instead.
-  test.skip(testInfo.project.name === 'mobile', 'the nav menu is hidden below 900px');
   await gotoClean(page, '/');
   const menu = page.locator('.topnav-item', { has: page.locator('a[href="/tools"]') }).locator('.topnav-menu');
   await expect(menu).toBeHidden();
@@ -1272,8 +1257,7 @@ test('hovering the Tools nav item reveals the headline tools, the event locator 
   await expect(menu.getByRole('link', { name: 'Pack EV' })).toHaveAttribute('href', '/tools/pack-ev');
 });
 
-test('a narrow desktop viewport uses the compact two-tier header', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'this covers desktop browsers resized below the header breakpoint');
+test('a narrow desktop viewport uses the compact two-tier header', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 800 });
   await gotoClean(page, '/');
 
@@ -1307,12 +1291,9 @@ test('the top archetypes grid stops at two rows @mobile', async ({ page }) => {
   expect(layout.shown).toBe(Math.min(layout.rendered, layout.columns * 2));
 });
 
-test('the footer keeps its links on their own row without overflowing narrow viewports @mobile', async ({
+test('the footer keeps its links on their own row without overflowing narrow viewports @mobileOnly', async ({
   page
-}, testInfo) => {
-  if (testInfo.project.name !== 'mobile') {
-    await page.setViewportSize({ width: 600, height: 800 });
-  }
+}) => {
   await gotoClean(page, '/');
 
   const footer = await page.locator('.site-footer').evaluate(element => {
@@ -1338,8 +1319,7 @@ test('the footer keeps its links on their own row without overflowing narrow vie
   expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
 });
 
-test('the footer spans the page content instead of shrinking to its content @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'the wide row only exists above 640px');
+test('the footer spans the page content instead of shrinking to its content', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoClean(page, '/about');
 
@@ -1354,15 +1334,15 @@ test('the footer spans the page content instead of shrinking to its content @mob
   expect(widths.footer).toBe(widths.page);
 });
 
-test('short pages fill one viewport without adding empty scroll space @mobile', async ({ page }) => {
-  for (const viewport of [
-    { width: 1440, height: 1000 },
-    { width: 390, height: 844 }
-  ]) {
-    await page.setViewportSize(viewport);
-    for (const path of ['/feedback', '/not-a-real-route']) {
-      await gotoClean(page, path);
-      const footer = page.locator('.site-footer');
+test('short pages fill one viewport without adding empty scroll space', async ({ page }) => {
+  for (const path of ['/feedback', '/not-a-real-route']) {
+    await gotoClean(page, path);
+    const footer = page.locator('.site-footer');
+    for (const viewport of [
+      { width: 1440, height: 1000 },
+      { width: 390, height: 844 }
+    ]) {
+      await page.setViewportSize(viewport);
       await expect(footer).toBeInViewport();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBe(viewport.height);
       await expect
@@ -1372,8 +1352,7 @@ test('short pages fill one viewport without adding empty scroll space @mobile', 
   }
 });
 
-test('the Tools menu closes once the pointer leaves, even after a click', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'the nav menu is hidden below 900px');
+test('the Tools menu closes once the pointer leaves, even after a click', async ({ page }) => {
   await gotoClean(page, '/');
   const menu = page.locator('.topnav-item', { has: page.locator('a[href="/tools"]') }).locator('.topnav-menu');
   const tools = page.locator('.topnav').getByRole('link', { name: 'Tools', exact: true });
@@ -1385,8 +1364,7 @@ test('the Tools menu closes once the pointer leaves, even after a click', async 
   await expect(menu).toBeHidden();
 });
 
-test('keyboard focus opens the Tools menu', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'the nav menu is hidden below 900px');
+test('keyboard focus opens the Tools menu', async ({ page }) => {
   await gotoClean(page, '/');
   const menu = page.locator('.topnav-item', { has: page.locator('a[href="/tools"]') }).locator('.topnav-menu');
   // Shift-Tab back from the search box: :focus-visible only matches when the
@@ -1400,7 +1378,7 @@ test('keyboard focus opens the Tools menu', async ({ page }, testInfo) => {
   await expect(menu).toBeVisible();
 });
 
-test('the card wall mounts and paints its loop @mobile', async ({ page }) => {
+test('the card wall mounts and paints its loop', async ({ page }) => {
   // No card art here: /thumbnails is a Pages Function and `vite preview` does
   // not run one, so every scan 404s and the wall draws its placeholder slots.
   // That is exactly the case worth smoke-testing — the animation loop has to
@@ -1461,10 +1439,9 @@ test('an earnings row expands into its own breakdown', async ({ page }) => {
   await expect(page.locator('.row-expansion')).toHaveCount(1);
 });
 
-test('social graphics fits long card names inside their cards @mobile', async ({ page }, testInfo) => {
+test('social graphics fits long card names inside their cards', async ({ page }) => {
   // The canvas is a fixed 1280px desktop composition; the mobile project gets
   // the "built for desktop" note instead, so there is nothing to measure.
-  test.skip(testInfo.project.name !== 'desktop', 'canvas only renders on desktop');
   await gotoClean(page, '/tools/social-graphics');
   await page.locator('#sg-canvas').waitFor({ timeout: 15_000 });
   await page.evaluate(() => document.fonts.ready);
@@ -1683,7 +1660,7 @@ test('a tier list link can open straight onto Formats, and the tabs keep the URL
   await expect(page).toHaveURL(/[?&]view=arts/);
 });
 
-test('a tier-list tile always has artwork, even with no sprite to show @mobile', async ({ page }) => {
+test('a tier-list tile always has artwork, even with no sprite to show @mobileOnly', async ({ page }) => {
   // Both sprite sources cut off, which is the worst case and the one the
   // fixture run is already in: every chip has to fall through to the committed
   // Substitute doll rather than render an empty box nobody can identify or,
@@ -1734,8 +1711,7 @@ test('previews survive a format change and draw the cards of the new one', async
   await expect(page.locator('.tl-tray .tl-prev').first()).toBeAttached({ timeout: 15_000 });
 
   await page.locator('.tl-conf select.select').selectOption('ex');
-  // A vintage format's art comes off pokemontcg.io rather than the Limitless
-  // CDN, so this is also the check that that source is wired up at all.
+  await expect(page.locator('.tl-tray')).toContainText('Synthetic Vintage Deck');
   await expect(page.locator('.tl-tray .tl-prev').first()).toBeAttached({ timeout: 15_000 });
   await expect(page.locator('.tl-tray .tl-noart')).toHaveCount(0);
 });
@@ -1774,11 +1750,6 @@ test('the card picker is one box: the current card idle, a search once focused',
   await expect(page.locator('.tl-tray .tl-item')).toHaveCount(4);
 });
 
-test('an unknown route renders the not-found page rather than erroring', async ({ page }) => {
-  await gotoClean(page, '/this-route-does-not-exist');
-  await expect(page.locator('body')).toContainText(/not found|404/i);
-});
-
 test('the exported board carries tier names, not the tier controls', async ({ page }) => {
   // The JPG is a rasterise of this very node, so anything on screen at export
   // time lands in the image. The controls sit ON the plate and are merely
@@ -1804,7 +1775,7 @@ test.describe('theme', () => {
   // Nothing stored, and an OS asking for dark.
   test.use({ colorScheme: 'dark' });
 
-  test('a first visit follows the system, and the footer toggle overrides it @mobile', async ({ page }) => {
+  test('a first visit follows the system, and the footer toggle overrides it', async ({ page }) => {
     await gotoClean(page, '/tools');
     await expect(page.locator('body')).toHaveAttribute('data-mode', 'dark');
 
@@ -1850,8 +1821,7 @@ async function touchOnly(page: import('@playwright/test').Page): Promise<void> {
   });
 }
 
-test('on a touch pointer a tier shows its tools on tap, and hides them again @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'the touch affordance, on the touch project');
+test('on a touch pointer a tier shows its tools on tap, and hides them again @mobileOnly', async ({ page }) => {
   await touchOnly(page);
   await gotoClean(page, '/tools/tier-list');
 
@@ -1883,10 +1853,9 @@ test('on a touch pointer a tier shows its tools on tap, and hides them again @mo
   await expect.poll(names).toEqual([before[1], before[0], ...before.slice(2)]);
 });
 
-test('on a touch pointer the second tap opens the tier editor, and a rename lands on the plate @mobile', async ({
+test('on a touch pointer the second tap opens the tier editor, and a rename lands on the plate @mobileOnly', async ({
   page
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'the touch affordance, on the touch project');
+}) => {
   await touchOnly(page);
   await gotoClean(page, '/tools/tier-list');
 
@@ -1904,10 +1873,7 @@ test('on a touch pointer the second tap opens the tier editor, and a rename land
   await expect(plate.locator('.tl-tools')).toHaveCSS('opacity', '0');
 });
 
-test('on a touch pointer the export is shown on screen rather than navigated to @mobile', async ({
-  page
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'the touch affordance, on the touch project');
+test('on a touch pointer the export is shown on screen rather than navigated to @mobileOnly', async ({ page }) => {
   // A download link in an in-app browser navigates to the file — the report
   // was "I click the button and the page just reloads itself".
   await touchOnly(page);
@@ -1937,8 +1903,7 @@ test('on a touch pointer the export is shown on screen rather than navigated to 
    most of a 2,200px document with the target off screen for most of it.
    --------------------------------------------------------------------------- */
 
-test('on a phone the tray docks to the bottom edge and carries the actions @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'the phone layout, on the phone project');
+test('on a phone the tray docks to the bottom edge and carries the actions @mobileOnly', async ({ page }) => {
   await gotoClean(page, '/tools/tier-list');
   await expect(page.locator('.tl-tray .tl-item').first()).toBeVisible();
 
@@ -1974,8 +1939,7 @@ test('on a phone the tray docks to the bottom edge and carries the actions @mobi
   await expect.poll(async () => (await zone.boundingBox())!.y).toBeGreaterThanOrEqual(page.viewportSize()!.height - 1);
 });
 
-test('on a phone a tap picks a tile up and a tap on a tier places it @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'the phone layout, on the phone project');
+test('on a phone a tap picks a tile up and a tap on a tier places it @mobileOnly', async ({ page }) => {
   await gotoClean(page, '/tools/tier-list');
   const tile = page.locator('.tl-tray .tl-item').first();
   await expect(tile).toBeVisible();
@@ -2003,10 +1967,7 @@ test('on a phone a tap picks a tile up and a tap on a tier places it @mobile', a
   await expect(unranked).toHaveText(String(before - 1));
 });
 
-test('the export inlines card art at the size it is drawn, not the size of its file @mobile', async ({
-  page
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'tap-to-place, on the phone project');
+test('the export inlines card art at the size it is drawn, not the size of its file @mobileOnly', async ({ page }) => {
   // The rasteriser inlines every image into one SVG the phone has to decode,
   // and a vintage card is a 180 KB file drawn 46px wide. A Formats board put
   // 5 MB into that SVG, and an Android phone went down exporting one.
@@ -2050,8 +2011,7 @@ test('the export inlines card art at the size it is drawn, not the size of its f
   expect(Math.max(...images)).toBeLessThan(20_000);
 });
 
-test('on a phone quick rank empties the pile one archetype at a time @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'the phone layout, on the phone project');
+test('on a phone quick rank empties the pile one archetype at a time @mobileOnly', async ({ page }) => {
   await gotoClean(page, '/tools/tier-list');
   await expect(page.locator('.tl-tray .tl-item').first()).toBeVisible();
   const unranked = page.locator('.tl-tray h4 span').first();
@@ -2077,8 +2037,7 @@ test('on a phone quick rank empties the pile one archetype at a time @mobile', a
   await expect(page.locator('.tl-board .tl-row[data-row]').first().locator('.tl-item')).toHaveCount(1);
 });
 
-test('on a desktop a click on a tile is not a placement', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'the pointer that drags, on the desktop project');
+test('on a desktop a click on a tile is not a placement', async ({ page }) => {
   // Tap-to-place exists because dragging on a phone is expensive. With a mouse
   // it would mean a stray click arms a placement the user never asked for.
   await gotoClean(page, '/tools/tier-list');
@@ -2093,16 +2052,18 @@ test('on a desktop a click on a tile is not a placement', async ({ page }, testI
   await expect(page.locator('.tl-rank')).toHaveCount(0);
 });
 
-test('feedback shows its fields once a type is picked, and sends what was asked @mobile', async ({ page }) => {
+test('feedback shows its fields once a type is picked, and sends what was asked', async ({ page }) => {
   let sent: Record<string, unknown> | null = null;
   await page.route('**/api/feedback', async route => {
     sent = route.request().postDataJSON() as Record<string, unknown>;
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' });
   });
   await gotoClean(page, '/feedback?from=%2Fcards');
+  const wrong = page.getByRole('radio', { name: /Something’s wrong/ });
+  await expect(wrong).toBeVisible();
   await expect(page.locator('#feedback-message')).toHaveCount(0);
 
-  await page.getByRole('radio', { name: /Something’s wrong/ }).check();
+  await wrong.check();
   await expect(page.locator('#feedback-page')).toHaveValue('');
   await page.getByRole('button', { name: 'Use /cards' }).click();
   await expect(page.locator('#feedback-page')).toHaveValue('/cards');
@@ -2225,34 +2186,34 @@ test('archetype hero reads an embedded win rate without matchup downloads', asyn
   expect(matchupRequests).toEqual([]);
 });
 
-for (const path of [
-  '/host',
-  '/host?tab=organizing#events',
-  '/host/ABC123?tab=players',
-  '/t/ABC123?screen=1',
-  '/settings',
-  '/account',
-  '/history',
-  '/u/reese',
-  '/apply',
-  '/privacy',
-  '/terms',
-  '/admin',
-  '/stores/store-1',
-  '/stores/store-1/settings',
-  '/stores/join?invite=example'
-]) {
-  test(`legacy event route redirects to the events site: ${path}`, async ({ page }) => {
-    await page.route('https://events.ciphermaniac.com/**', route =>
-      route.fulfill({ contentType: 'text/html', body: '<title>Events</title>' })
-    );
+test('legacy event routes redirect to the events site', async ({ page }) => {
+  await page.route('https://events.ciphermaniac.com/**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Events</title>' })
+  );
+  for (const path of [
+    '/host',
+    '/host?tab=organizing#events',
+    '/host/ABC123?tab=players',
+    '/t/ABC123?screen=1',
+    '/settings',
+    '/account',
+    '/history',
+    '/u/reese',
+    '/apply',
+    '/privacy',
+    '/terms',
+    '/admin',
+    '/stores/store-1',
+    '/stores/store-1/settings',
+    '/stores/join?invite=example'
+  ]) {
     await page.goto(path);
     const destination = path.replace(/^\/host(?=[?#]|$)/, '/');
-    await expect(page).toHaveURL(`https://events.ciphermaniac.com${destination}`);
-  });
-}
+    await expect.soft(page, path).toHaveURL(`https://events.ciphermaniac.com${destination}`);
+  }
+});
 
-test('Run an Event opens the extracted events site @mobile', async ({ page }) => {
+test('Run an Event opens the extracted events site', async ({ page }) => {
   await page.route('https://events.ciphermaniac.com/**', route =>
     route.fulfill({ contentType: 'text/html', body: '<title>Events</title>' })
   );
@@ -2341,9 +2302,11 @@ const A11Y_KNOWN = new Set([
 ]);
 
 for (const path of A11Y_PATHS) {
-  test(`${path} meets WCAG 2.2 AA and fits the screen @mobile`, async ({ page }) => {
+  test(`${path} meets WCAG 2.2 AA and fits the screen @mobile`, async ({ page, isMobile }) => {
     // Late content fades in on arrival; without motion, colours are judged as they settle.
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
     await gotoClean(page, path);
     if (path.startsWith('/archetypes/')) {
       // axe names a node by its shortest unique selector, so a stat label scanned while
@@ -2354,8 +2317,11 @@ for (const path of A11Y_PATHS) {
     const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
     const found = violations.flatMap(v => v.nodes.map(n => `${path}|${v.id}|${n.target.join(' ')}`));
     expect(found.filter(key => !A11Y_KNOWN.has(key))).toEqual([]);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow, 'horizontal overflow in px').toBeLessThanOrEqual(0);
+    if (isMobile) {
+      await page.setViewportSize({ width: 384, height: 832 });
+    }
+    await expectNoSidewaysScroll(page);
+    expect(errors, `page errors on ${path}, late ones included`).toEqual([]);
   });
 }
 

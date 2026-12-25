@@ -245,11 +245,9 @@ test('coordinates are rounded to five places and whitespace in names is collapse
 test('store descriptions keep paragraphs and are capped near 600 characters', () => {
   assert.equal(details('One\r\n\r\n\r\nTwo  words'), 'One\n\nTwo words');
   assert.equal(details(12), undefined);
-  const long = details('word '.repeat(200));
-  assert.ok(long);
+  const long = details('lesson '.repeat(100)) ?? '';
   assert.ok(long.length <= 601, `length ${long.length}`);
-  assert.ok(long.endsWith('…'));
-  assert.ok(!long.includes('wor…'), 'cuts at a word boundary');
+  assert.ok(long.endsWith('lesson…'), 'cuts at a word boundary');
 });
 
 test('sanctioned listings without Display_id use GUIDs and retain their official URL', () => {

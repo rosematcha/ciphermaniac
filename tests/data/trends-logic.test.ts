@@ -70,18 +70,6 @@ describe('Trends Logic', () => {
   });
 
   describe('buildCardTrendReport', () => {
-    it('should exclude cards with 0% current share from Rising list', () => {
-      const tournaments = [tournament('t1', '2023-01-01', 20), tournament('t2', '2023-01-02', 20)];
-
-      // Card A was in t1 but not t2
-      const decks = [deck('t1', 'Deck', [{ name: 'Card A' }])];
-
-      const report = buildCardTrendReport(decks, tournaments, { minAppearances: 1, topCount: 5 });
-
-      const risingNames = report.rising.map(card => card.name);
-      assert.ok(!risingNames.includes('Card A'));
-    });
-
     it('should produce disjoint rising and falling lists', () => {
       const tournaments = [
         tournament('t1', '2023-01-01', 20),

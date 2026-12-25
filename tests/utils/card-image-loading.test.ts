@@ -174,9 +174,12 @@ test('a missing marker is remembered for the session, unlike a WebP-era one', as
     sessionStorage: { getItem: () => null, setItem: (_key: string, value: string) => writes.push(value) }
   });
   t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
-  createReadinessProbe(() => assert.fail('not ready'))();
+  // Counted, not thrown: the probe swallows what its callback throws.
+  const ready = t.mock.fn();
+  createReadinessProbe(ready)();
   await flush();
   await flush();
+  assert.equal(ready.mock.callCount(), 0);
   assert.deepEqual(writes, ['0']);
 });
 

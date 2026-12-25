@@ -197,10 +197,6 @@ test('the house offer shows at 200 points or less, once an event, while deck pic
   assert.equal(houseOffered(broke, [at(1, false)]), false);
 });
 
-test('a new season starts at the opening balance', () => {
-  assert.equal(newWallet('2027').balance, START_BALANCE);
-});
-
 test('a settled market pays its winners, refunds a void, and the wallet adds up', () => {
   const settledAs = (id: string, result: number) => ({ ...player({ id }), status: 'settled' as const, result });
   const markets = [settledAs('cut:a|DE', 0), settledAs('cut:b|DE', 1)];

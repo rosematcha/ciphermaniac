@@ -1,37 +1,20 @@
 import { expect, test } from '@playwright/test';
 import { encodeSlimIndex } from '../../shared/playerTypes';
-
-const ROUTES = [
-  '/',
-  '/cards',
-  '/archetypes',
-  '/archetypes/Dragapult',
-  '/trends',
-  '/players',
-  '/tools',
-  '/tools/tier-list',
-  '/about'
-];
+import { expectNoSidewaysScroll } from '../__utils__/noSidewaysScroll.ts';
 
 test.describe('narrow mobile viewport @mobileOnly', () => {
   test.describe.configure({ mode: 'parallel' });
   test.use({ viewport: { width: 384, height: 832 }, hasTouch: true });
 
-  for (const route of ROUTES) {
-    test(`${route} stays inside the viewport`, async ({ page }) => {
-      const errors: string[] = [];
-      page.on('pageerror', error => errors.push(error.message));
-      await page.goto(route, { waitUntil: 'load' });
-      await expect(page.locator('main').first()).toBeVisible();
-      await page.waitForTimeout(800);
-      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth
-      }));
-      expect(scrollWidth, `${route} scrolls past ${innerWidth}px`).toBeLessThanOrEqual(innerWidth);
-      expect(errors).toEqual([]);
-    });
-  }
+  // The other main pages are measured with their accessibility checks in routes.spec.ts.
+  test('/tools/tier-list stays inside the viewport', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('/tools/tier-list', { waitUntil: 'load' });
+    await expect(page.locator('.tl-item').first()).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    expect(errors).toEqual([]);
+  });
 
   test('archetype tabs signal hidden content', async ({ page }) => {
     await page.goto('/archetypes/Dragapult', { waitUntil: 'load' });

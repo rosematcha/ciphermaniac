@@ -60,17 +60,9 @@ test('sitemap cache key ignores query string (nonce cannot bypass cache)', async
     });
     assert.strictEqual(second.status, 200);
 
-    // Every cache key used must be the normalized URL, regardless of the query.
+    // One normalized key whatever the query, and the second request finds what the first stored.
     const normalized = 'https://ciphermaniac.com/sitemap.xml?release=local';
-    for (const k of keys) {
-      const url = k.split(':').slice(1).join(':');
-      assert.strictEqual(url, normalized, `cache key should be normalized, got ${url}`);
-    }
-
-    // The second request must have been served from cache (a match hit), proving
-    // the differing nonce did not bypass it.
-    assert.ok(keys.includes(`match:${normalized}`));
-    assert.ok(keys.includes(`put:${normalized}`));
+    assert.deepEqual(keys, [`match:${normalized}`, `put:${normalized}`, `match:${normalized}`]);
   } finally {
     restore();
   }

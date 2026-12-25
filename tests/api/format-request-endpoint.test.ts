@@ -1,23 +1,9 @@
+/* eslint-disable camelcase -- the table's column names */
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { _resetRateLimitStore, onRequestPost } from '../../functions/api/format-request.js';
-import type { D1Like, D1Statement } from '../../functions/lib/types.js';
-
-/** A D1 stand-in that records every bound write. */
-function recordingDb(): { db: D1Like; writes: unknown[][] } {
-  const writes: unknown[][] = [];
-  const statement = (values: unknown[] = []): D1Statement => ({
-    bind: (...next: unknown[]) => statement(next),
-    first: async () => null,
-    all: async () => ({ results: [] }),
-    run: async () => {
-      writes.push(values);
-      return {};
-    }
-  });
-  return { db: { prepare: () => statement(), batch: async () => [] }, writes };
-}
+import { sqliteD1 } from '../__utils__/sqliteD1.ts';
 
 function post(body: unknown): Request {
   return new Request('https://ciphermaniac.test/api/format-request', {
@@ -30,22 +16,22 @@ function post(body: unknown): Request {
 beforeEach(() => _resetRateLimitStore());
 
 test('a typed format is counted under its folded name and nothing about the sender', async () => {
-  const { db, writes } = recordingDb();
-  const response = await onRequestPost({ request: post({ name: '  Gym   Neo ' }), env: { LIVE_DB: db } });
-  assert.equal(response.status, 204);
-  assert.equal(writes.length, 1);
-  const [key, name, seen] = writes[0]!;
-  assert.equal(key, 'gym neo');
-  assert.equal(name, 'Gym Neo');
-  assert.equal(typeof seen, 'number');
-  assert.equal(writes[0]!.length, 3);
+  const db = sqliteD1('live.sql');
+  for (const name of ['  Gym   Neo ', 'gym neo']) {
+    const response = await onRequestPost({ request: post({ name }), env: { LIVE_DB: db } });
+    assert.equal(response.status, 204);
+  }
+  const [{ first_seen, last_seen, ...row }, ...others] = db.raw.prepare('SELECT * FROM format_requests').all();
+  assert.deepEqual({ ...row }, { name_key: 'gym neo', name: 'Gym Neo', count: 2 });
+  assert.ok(typeof first_seen === 'number' && typeof last_seen === 'number');
+  assert.equal(others.length, 0);
 });
 
 test('anything that is not a short name is answered the same and written nowhere', async () => {
-  const { db, writes } = recordingDb();
+  const db = sqliteD1('live.sql');
   for (const body of [{}, { name: '' }, { name: 'x'.repeat(25) }, { name: 'a\u0007b' }, { name: 42 }]) {
     const response = await onRequestPost({ request: post(body), env: { LIVE_DB: db } });
     assert.equal(response.status, 204);
   }
-  assert.equal(writes.length, 0);
+  assert.deepEqual(db.raw.prepare('SELECT * FROM format_requests').all(), []);
 });

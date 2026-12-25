@@ -56,8 +56,8 @@ test('a short name is rendered at the design size', () => {
 });
 
 test('a name that overflows after the proportional step keeps stepping down', () => {
-  // The fudge makes the linear estimate land one pixel too wide.
-  const target = fakeTarget(400, 0.5, 30, 3);
+  // The fudge leaves the linear estimate too wide, so only the step-down loop makes it fit.
+  const target = fakeTarget(400, 0.5, 30, 15);
   const size = fitToWidth(target, HERO);
   assert.ok(size < 42, `expected a shrink, got ${size}`);
   assert.ok(target.scrollWidth <= target.clientWidth, 'the fitted name should no longer overflow');

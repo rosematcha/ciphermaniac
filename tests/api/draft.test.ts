@@ -281,9 +281,16 @@ async function openedUnpicked(count: number): Promise<string[]> {
   const { state, sync } = (await readEvent(live, SLUG))!.row;
   const opened = fieldMarket(state, FIELD, PLAYER)!;
   const ids = Array.from({ length: count }, (_, i) => `cut:player ${i}|US`);
-  for (const id of ids) {
-    await openStored(live, SLUG, sync, { ...opened, id, keys: [id.slice(4)] });
+  const [first, ...rest] = ids;
+  const insert = live.raw.prepare(
+    "INSERT INTO draft_markets (slug, id, body, version, status) VALUES (?, ?, ?, 0, 'open')"
+  );
+  for (const id of rest) {
+    insert.run(SLUG, id, JSON.stringify({ ...opened, id, keys: [id.slice(4)], unpicked: true }));
   }
+  // An event row without its lists has them rebuilt from the rows by the next opening.
+  live.raw.exec("UPDATE draft_events SET state = json_remove(state, '$.markets', '$.open')");
+  await openStored(live, SLUG, sync, { ...opened, id: first, keys: [first.slice(4)] });
   return ids;
 }
 

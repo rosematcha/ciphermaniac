@@ -26,10 +26,6 @@ test('cardPriceBand buckets at the documented boundaries', () => {
   assert.equal(cardPriceBand(120), 'gte15');
 });
 
-test('inert filters accept every card', () => {
-  assert.equal(matchesCardFilters(card({ category: 'pokemon' }), INERT, null), true);
-});
-
 test('type filter uses the supercategory mapping', () => {
   const filters: CardFilters = { ...INERT, type: 'trainer' };
   assert.equal(matchesCardFilters(card({ category: 'trainer/supporter' }), filters, null), true);

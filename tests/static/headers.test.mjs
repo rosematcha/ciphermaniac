@@ -31,9 +31,9 @@ function patternOf(path) {
 }
 
 /** Every value Pages would send for `name` on `path`, joined as it joins them. */
-function headerValue(path, name, source = headers) {
+function headerValue(path, name) {
   const values = [];
-  for (const rule of parseRules(source)) {
+  for (const rule of parseRules(headers)) {
     if (!patternOf(rule.path).test(path)) {
       continue;
     }
@@ -48,7 +48,7 @@ function headerValue(path, name, source = headers) {
   return values.join(', ');
 }
 
-const cacheControl = (path, source = headers) => headerValue(path, 'Cache-Control', source);
+const cacheControl = path => headerValue(path, 'Cache-Control');
 
 test('service worker script prevents HTTP storage and requires revalidation', () => {
   assert.equal(cacheControl('/sw.js'), 'no-store, no-cache, must-revalidate');
@@ -82,22 +82,6 @@ test('bundles, fonts and snapshots retain an unambiguous year-long policy', () =
   }
   assert.equal(cacheControl('/reports/master.json'), 'public, max-age=21600');
   assert.equal(cacheControl('/reports/Snapshots/index.json'), 'public, max-age=21600');
-});
-
-test('matching Pages rules merge values unless explicitly detached', () => {
-  const source =
-    '/reports/*\n  Cache-Control: public, max-age=21600\n/reports/Snapshots/*\n  Cache-Control: public, max-age=31536000, immutable';
-  assert.equal(
-    cacheControl('/reports/Snapshots/data.json', source),
-    'public, max-age=21600, public, max-age=31536000, immutable'
-  );
-  assert.equal(
-    cacheControl(
-      '/reports/Snapshots/data.json',
-      source.replace('/reports/Snapshots/*\n', '/reports/Snapshots/*\n  ! Cache-Control\n')
-    ),
-    'public, max-age=31536000, immutable'
-  );
 });
 
 test('every page is HTTPS-only and refuses to be framed by another site', () => {

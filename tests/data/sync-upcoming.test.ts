@@ -50,11 +50,16 @@ test('scheduled builder preserves existing data on upstream and parser failures'
 });
 
 test('scheduled builder permits a legitimately empty schedule and surfaces upload failures', async () => {
+  const published: UpcomingPayload[] = [];
   await syncUpcoming(
     async payload => {
-      assert.deepEqual(payload.events, []);
+      published.push(payload);
     },
     async () => new Response(await fixture('empty'))
+  );
+  assert.deepEqual(
+    published.map(payload => payload.events),
+    [[]]
   );
   await assert.rejects(
     syncUpcoming(

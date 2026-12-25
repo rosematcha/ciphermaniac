@@ -7,6 +7,7 @@
  */
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expectNoSidewaysScroll } from '../__utils__/noSidewaysScroll.ts';
 
 const AUSTIN = { lat: 30.27, lon: -97.74, city: 'Austin', region: 'Texas', regionCode: 'TX', cc: 'US' };
 
@@ -149,8 +150,7 @@ test('a store that runs its events on Ciphermaniac is marked after the event nam
   );
 });
 
-test('the desktop workspace grows fluidly on a wide display', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'desktop workspace behavior');
+test('the desktop workspace grows fluidly on a wide display', async ({ page }) => {
   await page.setViewportSize({ width: 2000, height: 1000 });
   await openLocator(page);
 
@@ -194,9 +194,9 @@ test('while the location prompt is open it shows loading, never an empty result'
   await expect(page.locator('.empty-state')).toHaveCount(0);
 });
 
-test('on a phone every row shows its distance in full @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'phones only');
+test('on a phone every row shows its distance in full @mobileOnly', async ({ page }) => {
   await openLocator(page);
+  await expect(page.locator('.el-dist')).toHaveCount(5);
   const hidden = await page.$$eval(
     '.el-dist',
     cells =>
@@ -205,7 +205,7 @@ test('on a phone every row shows its distance in full @mobile', async ({ page },
   expect(hidden).toBe(0);
 });
 
-test('the Locals setting adds casual weekly events and is remembered @mobile', async ({ page }) => {
+test('the Locals setting adds casual weekly events and is remembered', async ({ page }) => {
   await openLocator(page);
   const locals = (await filters(page)).getByRole('button', { name: 'Locals' });
   await expect(locals).toHaveAttribute('aria-pressed', 'false');
@@ -277,7 +277,7 @@ test("the visitor's own position never goes into the link", async ({ page }) => 
   expect(new URL(page.url()).searchParams.get('lat')).toBeNull();
 });
 
-test('League Cups alone narrows the list and the map @mobile', async ({ page }) => {
+test('League Cups alone narrows the list and the map', async ({ page }) => {
   await openLocator(page);
   await (await filters(page)).getByRole('button', { name: 'Challenges' }).click();
   await expect(page.locator('.el-row')).toHaveCount(2);
@@ -285,15 +285,14 @@ test('League Cups alone narrows the list and the map @mobile', async ({ page }) 
   await expect(page.locator('.el-count')).toHaveText('2 events, 2 Cups');
 });
 
-test('a shared link opens on its place and radius @mobile', async ({ page }) => {
+test('a shared link opens on its place and radius', async ({ page }) => {
   await openLocator(page, '/tools/event-locator?near=San%20Antonio%2C%20TX&lat=29.424&lon=-98.494&cc=US&r=25&u=mi');
   await expect(search(page)).toHaveAttribute('placeholder', 'San Antonio, TX');
   await expect(page.locator('.el-row')).toHaveCount(1);
   await expect(page.locator('.el-row')).toContainText('San Antonio Challenge');
 });
 
-test('a country with no listed events says so', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile', 'covered on desktop; the phone search is the same component');
+test('a country with no listed events says so', async ({ page }) => {
   await openLocator(page);
   await page.getByRole('combobox', { name: /Search a place/ }).fill('tokyo');
   await expect(page.getByRole('option').first()).toContainText('None listed');
@@ -301,8 +300,7 @@ test('a country with no listed events says so', async ({ page }, testInfo) => {
   await expect(page.locator('.empty-state')).toContainText('No events listed in Japan.');
 });
 
-test('on a phone the map and list split the screen, and only the list scrolls @mobile', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'phones only');
+test('on a phone the map and list split the screen, and only the list scrolls @mobileOnly', async ({ page }) => {
   await openLocator(page);
   const height = page.viewportSize()?.height ?? 0;
   const map = await boxOf(page, '.el-map-slot');
@@ -313,14 +311,10 @@ test('on a phone the map and list split the screen, and only the list scrolls @m
   await page.locator('.el-results').evaluate(el => el.scrollTo(0, 400));
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(await boxOf(page, '.el-map-slot')).toEqual(map);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  await expectNoSidewaysScroll(page);
 });
 
-test('on a phone the filter sheet holds the controls and the seam states the result @mobile', async ({
-  page
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'phones only');
+test('on a phone the filter sheet holds the controls and the seam states the result @mobileOnly', async ({ page }) => {
   await openLocator(page);
   const seam = page.locator('.el-seam');
   await expect(seam).toContainText('5 events, 2 Cups');
@@ -336,10 +330,9 @@ test('on a phone the filter sheet holds the controls and the seam states the res
   await expect(seam).toContainText('2 events, 2 Cups');
 });
 
-test('on a phone the map swallows long presses and a tapped dot opens its event below @mobile', async ({
+test('on a phone the map swallows long presses and a tapped dot opens its event below @mobileOnly', async ({
   page
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'phones only');
+}) => {
   await openLocator(page);
   const prevented = await page.evaluate(() => {
     const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
@@ -355,10 +348,7 @@ test('on a phone the map swallows long presses and a tapped dot opens its event 
   expect(await boxOf(page, '.el-map-slot')).toEqual(map);
 });
 
-test('a phone on its side puts the map beside the list, with its controls clear @mobile', async ({
-  page
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'phones only');
+test('a phone on its side puts the map beside the list, with its controls clear @mobileOnly', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await openLocator(page);
   const map = await boxOf(page, '.el-map-slot');
@@ -371,30 +361,4 @@ test('a phone on its side puts the map beside the list, with its controls clear 
     y: zoom.y + zoom.height / 2
   });
   expect(hit).toBe('Zoom in');
-});
-
-test('conflicting local times appear once and cannot export a guessed calendar start', async ({ page }) => {
-  await page.route('**/events/locals/v1/cells/*.json*', async route => {
-    const response = await route.fetch();
-    const cell = await response.json();
-    for (const venue of cell.venues) {
-      for (const slot of venue.slots) {
-        slot.time = '';
-        slot.reportedTimes = ['13:00', '14:30'];
-      }
-    }
-    await route.fulfill({ json: cell });
-  });
-  await openLocator(page);
-  const dialog = await filters(page);
-  await dialog.getByRole('button', { name: 'Locals' }).click();
-  await page.keyboard.press('Escape');
-  const locals = page.locator('.el-item', { hasText: 'Weekly local' });
-  await expect(locals).toHaveCount(3);
-  const first = locals.first();
-  await expect(first.locator('.el-time')).toHaveText('Unclear');
-  await first.locator('.el-row').click();
-  await expect(first.locator('.el-facts')).toContainText('Conflicting times');
-  await expect(first.locator('.el-facts')).toContainText('1:00 pm / 2:30 pm');
-  await expect(first.getByRole('button', { name: 'Add to calendar' })).toBeDisabled();
 });

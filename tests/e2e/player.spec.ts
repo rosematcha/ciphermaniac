@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { encodeSlimIndex, type PlayerIndexSlimEntry } from '../../shared/playerTypes';
 
-test('player searches prioritize prefixes and preserve the selected ranking @mobile', async ({ page }) => {
+test('player searches prioritize prefixes and preserve the selected ranking', async ({ page }) => {
   const players: PlayerIndexSlimEntry[] = ['Joanna', 'Ánna Zed', 'Anna Abe', 'Hannah', 'Annabelle'].map((name, i) => ({
     playerId: String(i),
     name,
@@ -80,38 +80,22 @@ test('a players index that fails shows its error, not the first page as the whol
   await expect(page.locator('.players-name .cardname')).toHaveCount(0);
 });
 
-const lone = {
-  playerId: '\ud800',
-  name: 'Lone',
-  eventCount: 1,
-  day2s: 1,
-  wins: 0,
-  losses: 0,
-  topCuts: 0,
-  tournamentWins: 0
-};
-
-for (const [label, top] of [
-  ['an empty row', [{}]],
-  ['an ID no link can encode', [lone]]
-] as const) {
-  test(`a first page with ${label} is ignored and the players table paints from the full index`, async ({ page }) => {
-    await page.route('**/top.json', route => route.fulfill({ json: top }));
-    await page.route('**/index-slim.json', async route => {
-      await new Promise(resolve => {
-        setTimeout(resolve, 300);
-      });
-      await route.fulfill({
-        json: encodeSlimIndex([
-          { playerId: 'Ash', name: 'Ash', eventCount: 10, day2s: 9, wins: 0, losses: 0, topCuts: 0, tournamentWins: 0 }
-        ])
-      });
+test('a first page with an empty row is ignored and the players table paints from the full index', async ({ page }) => {
+  await page.route('**/top.json', route => route.fulfill({ json: [{}] }));
+  await page.route('**/index-slim.json', async route => {
+    await new Promise(resolve => {
+      setTimeout(resolve, 300);
     });
-    await page.goto('/players');
-    await expect(page.locator('.players-name .cardname')).toHaveText(['Ash']);
-    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+    await route.fulfill({
+      json: encodeSlimIndex([
+        { playerId: 'Ash', name: 'Ash', eventCount: 10, day2s: 9, wins: 0, losses: 0, topCuts: 0, tournamentWins: 0 }
+      ])
+    });
   });
-}
+  await page.goto('/players');
+  await expect(page.locator('.players-name .cardname')).toHaveText(['Ash']);
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+});
 
 test('a first page longer than a page, from a tie at the cutoff, offers no pages until the index arrives', async ({
   page

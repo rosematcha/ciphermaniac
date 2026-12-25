@@ -130,8 +130,8 @@ class SourceValidatesThroughTsAdapterTest(unittest.TestCase):
     """The emitted source must validate through the real TS adapter + contract."""
 
     def test_roundtrip_through_event_cli(self):
-        if subprocess.run(["npx", "--no-install", "tsx", "--version"], cwd=REPO_ROOT,
-                          capture_output=True).returncode != 0:
+        tsx = REPO_ROOT / "node_modules" / ".bin" / "tsx"
+        if not tsx.exists():
             self.skipTest("tsx not available")
         event = labs_source.build_labs_source_event("0555", _metadata(), _participants(), _decklists(), _matches())
         with tempfile.TemporaryDirectory() as tmp:
@@ -139,7 +139,7 @@ class SourceValidatesThroughTsAdapterTest(unittest.TestCase):
             out_dir = Path(tmp) / "out"
             src_path.write_text(json.dumps(event))
             result = subprocess.run(
-                ["npx", "--no-install", "tsx", ".github/scripts/event-cli.ts", "build",
+                [str(tsx), ".github/scripts/event-cli.ts", "build",
                  "--from", "labs-source", "--input", str(src_path), "--out-dir", str(out_dir)],
                 cwd=REPO_ROOT, capture_output=True, text=True,
             )

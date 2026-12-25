@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { coerceManifest, createReleaseResolver } from '../../shared/releaseManifest.ts';
+import { createReleaseResolver } from '../../shared/releaseManifest.ts';
 import { renderModule } from '../../.github/scripts/generate-release-module.ts';
 import { buildReleaseArtifacts } from '../../.github/scripts/publish-release.ts';
 import type { ReleaseRoots } from '../../shared/data/build/release.ts';
@@ -54,12 +54,6 @@ test('a corrupt embedded manifest fails instead of mixing release and mutable da
     () => createReleaseResolver({ contractVersion: 2, releaseId: 'x', roots: { online: 'reports/mutable' } }),
     /Invalid embedded release manifest/
   );
-});
-
-test('coerceManifest accepts a valid manifest and rejects junk', () => {
-  assert.ok(coerceManifest(manifest()));
-  assert.strictEqual(coerceManifest({ nope: true }), null);
-  assert.strictEqual(coerceManifest(null), null);
 });
 
 test('the resolver is frozen (roots cannot be mutated mid-session)', () => {

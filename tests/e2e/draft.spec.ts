@@ -690,7 +690,7 @@ test('signed in, your own place shows under the top rows after a gap', async ({ 
   await page.getByRole('tab', { name: 'Leaderboard' }).click();
   await expect(page.getByRole('row', { name: '14 pat 1,240' })).toBeVisible();
   await expect(page.getByRole('row', { name: '…' })).toBeVisible();
-  await expect(page.getByText("You're not signed in")).toHaveCount(0);
+  await expect(page.getByText('to sync your picks across multiple devices')).toHaveCount(0);
 });
 
 test('signed in among the top rows, your own row is marked', async ({ page }) => {
@@ -1134,13 +1134,6 @@ test('the notice leads to open picks: from it, a card pick places at the same in
   await dialog.getByRole('spinbutton', { name: 'Stake' }).fill('100');
   await dialog.getByRole('button', { name: 'Place pick' }).click();
   await expect(dialog.getByRole('heading', { name: 'Picked' })).toBeVisible();
-});
-
-test('before round 1 pairs, Players is locked as Matches is', async ({ page }) => {
-  await open(page);
-  await expect(page.getByRole('tab', { name: 'Players' })).toHaveAttribute('aria-disabled', 'true');
-  await open(page, new Server(season({ round: 1, markets: featured() })));
-  await expect(page.getByRole('tab', { name: 'Players' })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 test('the roster says it grows until round 1 pairs, and not after', async ({ page }) => {

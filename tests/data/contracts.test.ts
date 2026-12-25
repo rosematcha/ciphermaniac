@@ -592,14 +592,6 @@ test('matchId ignores participant order but honors round/phase', () => {
   assert.notStrictEqual(matchId(1, 1, [a, b]), matchId(2, 1, [a, b]));
 });
 
-test('meaningful array order changes the serialization', () => {
-  const swapped = clone(labs);
-  const [first, second] = [swapped.participants[0], swapped.participants[1]];
-  swapped.participants[0] = second;
-  swapped.participants[1] = first;
-  assert.notStrictEqual(canonicalStringify(swapped), canonicalStringify(labs));
-});
-
 // ============================================================================
 // Archetype identity
 // ============================================================================

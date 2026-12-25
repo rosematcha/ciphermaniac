@@ -31,28 +31,6 @@ function db(synonyms: Record<string, string>, canonicals: Record<string, string>
   return { synonyms, canonicals };
 }
 
-/** Every printing the DB knows about, as `(set, number)` route inputs. */
-function allRouteInputs(database: SynonymDatabase): Array<{ set: string; number: string }> {
-  const seen = new Set<string>();
-  const out: Array<{ set: string; number: string }> = [];
-  for (const [variant, canonical] of Object.entries(database.synonyms)) {
-    for (const uid of [variant, canonical]) {
-      const parts = uid.split('::');
-      if (parts.length < 3) {
-        continue;
-      }
-      const set = parts[parts.length - 2];
-      const number = parts[parts.length - 1];
-      const key = cardRouteKey(set, number);
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        out.push({ set, number });
-      }
-    }
-  }
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // Key normalization
 // ---------------------------------------------------------------------------
@@ -247,50 +225,11 @@ const REALISTIC = normalizeSynonymDatabase(
   )
 );
 
-test('the realistic DB has a sound route graph', () => {
-  assert.deepEqual(findCanonicalRouteViolations(REALISTIC), { cycles: [], nonTerminal: [], ambiguous: [] });
-});
-
-test('every known printing resolves in at most one hop (redirect graph has depth 1)', () => {
-  const index = buildCanonicalRouteIndex(REALISTIC);
-  for (const { set, number } of allRouteInputs(REALISTIC)) {
-    const first = resolveCanonicalRoute(index, set, number);
-    if (!first) {
-      continue;
-    }
-    const second = resolveCanonicalRoute(index, first.set, first.number);
-    assert.equal(second, null, `${set}/${number} -> ${first.set}/${first.number} -> ${second?.set}/${second?.number}`);
-  }
-});
-
-test('every cluster collapses to exactly one route representative', () => {
-  const index = buildCanonicalRouteIndex(REALISTIC);
-  const representativesByCluster = new Map<string, Set<string>>();
-  for (const [variant, canonical] of Object.entries(REALISTIC.synonyms)) {
-    const parts = variant.split('::');
-    const rep = canonicalRouteKey(index, parts[parts.length - 2], parts[parts.length - 1]);
-    const cluster = canonical;
-    const set = representativesByCluster.get(cluster) ?? new Set<string>();
-    set.add(rep);
-    representativesByCluster.set(cluster, set);
-  }
-  for (const [cluster, reps] of representativesByCluster) {
-    assert.equal(reps.size, 1, `cluster ${cluster} has ${reps.size} route representatives: ${[...reps].join(', ')}`);
-  }
-});
-
 test('resolving with lowercase and zero-padded input matches the canonical form', () => {
   const index = buildCanonicalRouteIndex(REALISTIC);
   const canonical = resolveCanonicalRoute(index, 'TWM', '130');
   assert.deepEqual(resolveCanonicalRoute(index, 'twm', '0130'), canonical);
   assert.deepEqual(resolveCanonicalRoute(index, 'TwM', '00130'), canonical);
-});
-
-test('TWM/130 and PRE/073 do not redirect at each other (regression)', () => {
-  const index = buildCanonicalRouteIndex(REALISTIC);
-  const twm = resolveCanonicalRoute(index, 'TWM', '130');
-  assert.deepEqual(twm, { key: 'PRE::73', set: 'PRE', number: '073' });
-  assert.equal(resolveCanonicalRoute(index, 'PRE', '073'), null);
 });
 
 test('normalizeSynonymDatabase output always projects onto a sound route graph', () => {

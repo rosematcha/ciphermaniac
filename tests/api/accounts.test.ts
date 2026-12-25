@@ -124,14 +124,14 @@ test('a callback without the state this browser was given signs no one in and as
   const { state, cookie } = await start('google');
   const other = await start('google');
   const tries = {
-    'no cookie': returnFrom('google', state, ''),
-    "another sign-in's state": returnFrom('google', state, other.cookie),
-    'no state': returnFrom('google', '', cookie),
-    'no code': returnFrom('google', state, cookie, ''),
-    'the dev provider': returnFrom('dev', state, cookie)
+    'no cookie': () => returnFrom('google', state, ''),
+    "another sign-in's state": () => returnFrom('google', state, other.cookie),
+    'no state': () => returnFrom('google', '', cookie),
+    'no code': () => returnFrom('google', state, cookie, ''),
+    'the dev provider': () => returnFrom('dev', state, cookie)
   };
   for (const [why, attempt] of Object.entries(tries)) {
-    const { result, asked } = await asProvider(GOOGLE, () => attempt);
+    const { result, asked } = await asProvider(GOOGLE, attempt);
     assert.equal(result.status, 302, why);
     assert.equal(result.headers.get('location'), '/tools/draft?signin=failed', why);
     assert.match(setCookie(result, 'cm_oauth'), /Max-Age=0/u, why);

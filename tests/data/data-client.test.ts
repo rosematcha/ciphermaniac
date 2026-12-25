@@ -178,7 +178,7 @@ test('a rejected request is evicted so a retry hits the network', async () => {
 });
 
 test('eviction on failure does not remove a newer entry for the same URL', async () => {
-  // A slow failing request must not evict the successful retry that replaced it.
+  // A slow failing request must not evict the one that replaced it once the cache was cleared.
   let releaseFirst: (v: Response) => void = () => {};
   const first = new Promise<Response>(resolve => {
     releaseFirst = resolve;
@@ -189,16 +189,16 @@ test('eviction on failure does not remove a newer entry for the same URL', async
     return call === 1 ? first : json({ ok: 2 });
   }) as typeof globalThis.fetch;
 
-  const clock = makeClock();
-  const c = client({ fetch: impl, now: clock.now });
+  const c = client({ fetch: impl });
 
   const failing = c.fetchJson('/reports/x.json');
-  // Push the in-flight entry past its expiry so the retry starts a new one.
-  clock.advance(FETCH_TTL_MS + 1);
+  c.clearCache();
+  assert.deepEqual(await c.fetchJson('/reports/x.json'), { ok: 2 });
   releaseFirst(new Response('boom', { status: 500 }));
   await assert.rejects(failing);
 
   assert.deepEqual(await c.fetchJson('/reports/x.json'), { ok: 2 });
+  assert.equal(call, 2, 'the newer entry is still cached');
 });
 
 test('expired entries are swept on insert rather than accumulating', async () => {

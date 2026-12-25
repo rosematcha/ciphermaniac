@@ -137,7 +137,6 @@ test('a whole run of decks is picked in the panel and sent as one request', asyn
   await page.goto(`/live/${SLUG}?player=${encodeURIComponent(RUNNER)}&cc=US`, { waitUntil: 'load' });
 
   const panel = page.locator('.live-run-actions');
-  test.skip(test.info().project.name === 'mobile', 'Run reporting remains available on desktop only.');
   await expect(panel.getByRole('button', { name: 'Report run' })).toBeVisible({ timeout: 15_000 });
   await panel.getByRole('button', { name: 'Report run' }).click();
 
@@ -176,7 +175,6 @@ test('a deck named for two Pokémon is typed into one box and sent in the order 
 }) => {
   const { posted } = await stubEvent(page);
   await page.goto(`/live/${SLUG}?player=${encodeURIComponent(RUNNER)}&cc=US`, { waitUntil: 'load' });
-  test.skip(test.info().project.name === 'mobile', 'Run reporting remains available on desktop only.');
   const panel = page.locator('.live-run-actions');
   await expect(panel.getByRole('button', { name: 'Report run' })).toBeVisible({ timeout: 15_000 });
   await panel.getByRole('button', { name: 'Report run' }).click();
@@ -197,11 +195,13 @@ test('a deck named for two Pokémon is typed into one box and sent in the order 
   expect(batch.reports.map(report => report.archetype)).toEqual(['Barbaracle Tyrantrum']);
 });
 
-test('reporting a whole run is hidden on mobile @mobile', async ({ page }) => {
-  test.skip(test.info().project.name !== 'mobile', 'This visibility check applies to mobile.');
+test('reporting a whole run is hidden on mobile @mobileOnly', async ({ page }) => {
   await stubEvent(page);
   await page.goto(`/live/${SLUG}?player=${encodeURIComponent(RUNNER)}&cc=US`, { waitUntil: 'load' });
-  await expect(page.locator('.live-run-actions').getByRole('button', { name: 'Report run' })).toBeHidden();
+  // Waited for by class: a role query can't see a hidden button, and none is there until the decks load.
+  const report = page.locator('.live-run-fill');
+  await expect(report).toBeAttached({ timeout: 15_000 });
+  await expect(report).toBeHidden();
 });
 
 test('a player who dropped still has the live event on their profile', async ({ page }) => {

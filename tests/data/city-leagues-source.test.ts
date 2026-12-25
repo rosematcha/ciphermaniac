@@ -43,6 +43,16 @@ function memoryStore(): CityLeagueStore & { data: Map<string, unknown> } {
   };
 }
 
+/** The 76771 list with its Japanese cards and one English card, enough to catch a mix-up between the two. */
+const JP_LIST_PAGE = (() => {
+  const $ = cheerio.load(fixture('decklist-76771.html'));
+  $('[data-text-decklist] .decklist-card')
+    .filter((_, card) => !$(card).find('a[href*="/cards/jp/"]').length)
+    .slice(1)
+    .remove();
+  return $.html('[data-text-decklist]');
+})();
+
 /** The listing fixture cut down to its first `rows` events. */
 function listingWith(rows: number): string {
   const $ = cheerio.load(fixture('listing.html'));
@@ -72,7 +82,7 @@ function fixtureSite(listing: string, eventPage = fixture('event-5150.html')) {
       return pages[url];
     }
     if (url.startsWith(`${LIMITLESS}/decks/list/jp/`)) {
-      return fixture('decklist-76771.html');
+      return JP_LIST_PAGE;
     }
     throw new NotFoundError(url);
   };
@@ -340,7 +350,7 @@ test('a placing becomes a deck shaped like the online producer’s', async () =>
     set: 'JP-M6',
     number: '64',
     category: 'trainer',
-    trainerType: lantern?.trainerType
+    trainerType: 'item'
   });
 });
 

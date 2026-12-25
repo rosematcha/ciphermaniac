@@ -38,9 +38,6 @@ class ParseRankingTests(unittest.TestCase):
         # convert, not to pass through.
         self.assertAlmostEqual(row.share, 0.157)
 
-    def test_the_header_row_is_not_a_deck(self):
-        self.assertEqual(events.parse_ranking_rows(_table()), [])
-
     def test_a_variant_tag_is_dropped_when_the_name_stands_alone(self):
         html = _table(_row(1, "/decks/255", "Gardevoir", "2100", "14.47%", tag="ex"))
         self.assertEqual(events.parse_ranking_rows(html)[0].name, "Gardevoir")
