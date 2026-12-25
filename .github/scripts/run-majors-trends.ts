@@ -22,7 +22,7 @@
  *   DRY_RUN=1 MAJORS_TRENDS_OUT=/tmp/majors-trends.json npx tsx .github/scripts/run-majors-trends.ts
  */
 
-import { requireEnv } from './lib/env.ts';
+import { boolEnv, requireEnv } from './lib/env.ts';
 import process from 'node:process';
 import { writeFile } from 'node:fs/promises';
 import { createR2Client, putJsonIfChanged, readJson } from './lib/r2.mjs';
@@ -36,7 +36,12 @@ import {
   type MajorsWindowResult
 } from '../../src/lib/majorsTrends.ts';
 import type { ArchetypeIndexEntry } from '../../src/types/index.ts';
-import { requireSynonymDatabase, type SynonymDatabase } from '../../shared/data/cardIdentity.ts';
+import {
+  getCanonicalCardFromData,
+  itemUid,
+  requireSynonymDatabase,
+  type SynonymDatabase
+} from '../../shared/data/cardIdentity.ts';
 import { loadEventSources } from './lib/build/productionRelease.ts';
 import { buildTournamentCatalog } from './event-cli.ts';
 
@@ -133,7 +138,9 @@ async function main() {
     const slice = snapshots.slice(0, w.count);
     // sampleCount mirrors the page's sample().length: the number of events
     // actually available for the window (may be < w.count).
-    windows[w.key] = computeMajorsWindowResult(slice, slice.length);
+    windows[w.key] = computeMajorsWindowResult(slice, slice.length, item =>
+      getCanonicalCardFromData(db, itemUid(item))
+    );
   }
 
   const payload: MajorsTrendsPayload = {
@@ -153,7 +160,7 @@ async function main() {
   }
   console.log(`[majors-trends] Artifact size: ${body.length} bytes`);
 
-  if (process.env.DRY_RUN) {
+  if (boolEnv('DRY_RUN')) {
     const out = process.env.MAJORS_TRENDS_OUT;
     if (out) {
       await writeFile(out, body);

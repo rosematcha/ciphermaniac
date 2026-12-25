@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { findByClusterUid, findCardBySetNumberCanonical } from '../../src/lib/data.ts';
 import { type CardUsageEntry, cardUsageForCard, type CardUsagePayload } from '../../src/lib/data/cards.ts';
 import { canonicalizeReport } from '../../src/lib/data/compat.ts';
-import { computeMajorsMovers, type EventSnapshot } from '../../src/lib/majorsTrends.ts';
+import { computeMajorsMovers, computeMajorsWindowResult, type EventSnapshot } from '../../src/lib/majorsTrends.ts';
 import { getCanonicalCardFromData, type SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import type { CardItem } from '../../src/types';
 
@@ -178,9 +178,9 @@ test('computeMajorsMovers: without a resolver, rolling and global keys split the
   assert.ok(keys.size >= 2, 'default set::number keying splits the card across events');
 });
 
-test('computeMajorsMovers: a global-canonical resolver joins the card into one rising mover', () => {
+test('computeMajorsWindowResult: a global-canonical resolver joins the card into one rising mover', () => {
   const resolve = (i: CardItem) => getCanonicalCardFromData(DB, i.uid ?? `${i.name}::${i.set}::${i.number}`);
-  const movers = computeMajorsMovers(SNAPSHOTS, 10, resolve);
+  const { movers } = computeMajorsWindowResult(SNAPSHOTS, SNAPSHOTS.length, resolve);
   const bossRising = movers.rising.filter(m => m.name === "Boss's Orders");
   assert.equal(bossRising.length, 1, 'the card joins to a single mover row across all four events');
   // Display comes from the newest event's entry (global MEG print).

@@ -355,11 +355,10 @@ export function computeMajorsArchetypeSeries(snapshots: EventSnapshot[]): {
 export function computeMajorsWindowResult(
   snapshots: EventSnapshot[],
   sampleCount: number,
-  newcomerMin = NEWCOMER_MIN_SHARE,
-  resolveKey: CardKeyResolver = defaultCardKey
+  resolveKey: CardKeyResolver
 ): MajorsWindowResult {
   const { series, days } = computeMajorsArchetypeSeries(snapshots);
-  const movers = computeMajorsMovers(snapshots, newcomerMin, resolveKey);
+  const movers = computeMajorsMovers(snapshots, NEWCOMER_MIN_SHARE, resolveKey);
   return {
     sampleCount,
     dayKeys: days.map(d => d.key),
