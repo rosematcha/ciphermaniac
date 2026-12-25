@@ -50,6 +50,7 @@ interface ScopeObject {
   relativeKey: string;
   etag: string;
   size: number;
+  modified?: Date;
   /** The content, for a file staged inside another object; the rest are copied. */
   body?: string;
 }
@@ -89,7 +90,8 @@ async function describeObject(
 ): Promise<ScopeObject | null> {
   try {
     const object = await withR2Retry(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: sourceKey })));
-    return object.ETag ? { sourceKey, relativeKey, etag: object.ETag, size: object.ContentLength ?? 0 } : null;
+    const { ETag: etag, ContentLength: size = 0, LastModified: modified } = object;
+    return etag ? { sourceKey, relativeKey, etag, size, modified } : null;
   } catch (error) {
     if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) {
       return null;
@@ -363,9 +365,23 @@ export async function validateEventSources(
   return { ...sources };
 }
 
+/**
+ * Whether the served player root holds the current player files, so their 200,000 keys needn't be
+ * listed. The builder writes its manifest last, and it and a capture take turns on the bucket lock,
+ * so a root completed after the manifest has every file it covers.
+ */
+export async function playersCaptured(client: S3Client, bucket: string, root: string): Promise<boolean> {
+  const [built, captured] = await Promise.all(
+    ['players/_manifest.json', `${root.slice(1)}/_complete.json`].map(key => describeObject(client, bucket, key, key))
+  );
+  return Boolean(built?.modified && captured?.modified && captured.modified > built.modified);
+}
+
+/** What each scope would publish; without the players when the served root already holds them. */
 async function discoverCapturedScopes(
   client: S3Client,
-  bucket: string
+  bucket: string,
+  servedPlayers: string
 ): Promise<
   Array<{
     scope: ReleaseScope;
@@ -373,7 +389,8 @@ async function discoverCapturedScopes(
   }>
 > {
   const started = Date.now();
-  console.log('[build-loop] listing captured scopes from R2');
+  const keepPlayers = await playersCaptured(client, bucket, servedPlayers);
+  console.log(`[build-loop] listing captured scopes from R2${keepPlayers ? ', keeping the served players' : ''}`);
   const list = (
     prefix: string,
     relativeTo: string,
@@ -388,7 +405,7 @@ async function discoverCapturedScopes(
       )
     ).then(objects => objects.filter((object): object is ScopeObject => object !== null)),
     // Over 200,000 keys: one page at a time took a minute, so list decimal id ranges side by side.
-    list('players/', 'players/', key => !key.startsWith('players/_'), decimalBoundaries('players/')),
+    keepPlayers ? [] : list('players/', 'players/', key => !key.startsWith('players/_'), decimalBoundaries('players/')),
     list('reports/Snapshots/', 'reports/Snapshots/', key => !staleCapturedReport(key)),
     list('assets/', 'assets/', key => !key.startsWith('assets/print-prices/')),
     list('reports/price-history/', 'reports/'),
@@ -408,7 +425,7 @@ async function discoverCapturedScopes(
   const captures: Array<{ scope: ReleaseScope; objects: ScopeObject[] }> = [
     { scope: 'online', objects: online },
     { scope: 'trends', objects: trends },
-    { scope: 'players', objects: players },
+    ...(keepPlayers ? [] : [{ scope: 'players' as const, objects: players }]),
     {
       scope: 'prices',
       objects: [...priceGlobals.filter((item): item is ScopeObject => item !== null), ...priceShards]
@@ -528,13 +545,13 @@ async function selectCurrentPlayerScope(
   captures: Array<{ scope: ReleaseScope; objects: ScopeObject[] }>,
   load: <T>(key: string) => Promise<T | null>
 ): Promise<void> {
+  const playerScope = captures.find(capture => capture.scope === 'players');
+  if (!playerScope) {
+    return;
+  }
   const playerManifest = await load<PlayerAggregateManifest>('players/_manifest.json');
   if (!playerManifest || !playerManifest.players || typeof playerManifest.players !== 'object') {
     throw new Error('Player producer manifest is missing or invalid');
-  }
-  const playerScope = captures.find(capture => capture.scope === 'players');
-  if (!playerScope) {
-    throw new Error('Player scope is missing');
   }
   const listed = playerScope.objects.length;
   playerScope.objects = currentPlayerObjects(playerScope.objects, playerManifest.players);
@@ -638,7 +655,8 @@ export async function main(): Promise<void> {
     await assertNoEventRegression(eventFolders, load);
   }
 
-  const roots: Partial<Record<ReleaseScope, string>> = {};
+  // The served players stay unless a capture below replaces them.
+  const roots: Partial<Record<ReleaseScope, string>> = { players: release.roots.players };
   const selectedSources = Object.fromEntries(eventFolders.map(folder => [folder, sources[folder]]));
   const events = await validateEventSources(selectedSources, load, servedEvents(client, bucket, release.events));
   if (!argv.includes('--allow-shrink') && limit === Infinity) {
@@ -648,7 +666,7 @@ export async function main(): Promise<void> {
   roots.catalogs = await publishCatalog(events, load, publish, gen);
 
   // ---- Complete captured scopes ----
-  const captures = await discoverCapturedScopes(client, bucket);
+  const captures = await discoverCapturedScopes(client, bucket, release.roots.players);
   await Promise.all([selectCurrentPlayerScope(captures, load), dropStaleRouteTable(captures, load)]);
   assertRequiredArtifacts(captures);
   const shared = { client, bucket, write, written, gen, served: productionScopeRoot(release, 'trends') };
