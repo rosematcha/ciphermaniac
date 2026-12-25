@@ -6,85 +6,135 @@ on:
 permissions:
   contents: read
 jobs:
-  quality-gates:
-    name: quality-gates
+  # Main only takes a commit whose checks passed on a branch, so a push to main finds that run and
+  # skips the repeat. If the lookup fails, everything runs. A manual run always checks everything.
+  already-passed:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
     permissions:
-      contents: read
       actions: read
-    concurrency:
-      group: verify-${{ github.ref }}
-      cancel-in-progress: true
-    env:
-      QUALITY_BASE: ${{ github.event.before || github.sha }}
+    outputs:
+      run: ${{ steps.find.outputs.run }}
     steps:
-      # Main only takes a commit whose checks passed on a branch, so a push to main finds that run and
-      # skips the repeat. If the lookup fails, everything runs. A manual run always checks everything.
-      - id: earlier
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - id: find
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/quality-gates.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=1" --jq '.workflow_runs[0].html_url // empty') || run=
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Already passed: ${run:-no, running every check}"
-      - if: ${{ !steps.earlier.outputs.run }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+  static:
+    needs: already-passed
+    if: ${{ !cancelled() && !needs.already-passed.outputs.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: static-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup
+        with:
+          python: 'true'
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run verify:static
+      - run: npm run verify:build
+  tests:
+    needs: already-passed
+    if: ${{ !cancelled() && !needs.already-passed.outputs.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: tests-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      QUALITY_BASE: ${{ github.event.before || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
       # A task branch is checked against the main it would fast-forward; main reruns against its own
       # previous tip before deploy. Compared in the shell because a step's `if` ignores case.
-      - if: ${{ !steps.earlier.outputs.run }}
-        run: |
+      - run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             base=$(git merge-base origin/main HEAD)
             echo "QUALITY_BASE=$base" >> "$GITHUB_ENV"
           fi
       - name: Reject commits still waiting for an autosquash
-        if: ${{ !steps.earlier.outputs.run }}
         run: '! git log --format=%s "$QUALITY_BASE..HEAD" | grep -E "^(fixup|squash|amend)! "'
-      - if: ${{ !steps.earlier.outputs.run }}
-        uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup
         with:
           python: 'true'
-      - if: ${{ !steps.earlier.outputs.run }}
-        run: npx playwright install --with-deps chromium
-      - if: ${{ !steps.earlier.outputs.run }}
-        run: npm audit --omit=dev --audit-level=high
-      - if: ${{ !steps.earlier.outputs.run }}
-        run: npm run verify
-  lighthouse:
-    name: lighthouse
+      - run: npm run verify:tests
+  e2e:
+    needs: already-passed
+    if: ${{ !cancelled() && !needs.already-passed.outputs.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     concurrency:
-      group: lighthouse-${{ github.ref }}
+      group: e2e-${{ matrix.shard }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
-      # Skips the repeat on main, as above.
-      - id: earlier
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:e2e:local -- --fully-parallel --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+  lighthouse-page:
+    needs: already-passed
+    if: ${{ !cancelled() && !needs.already-passed.outputs.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        page: ['', cards, trends]
+    concurrency:
+      group: lighthouse-${{ matrix.page }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup
+      - run: npx playwright install --no-shell chromium
+      - run: npm run test:lighthouse -- --collect.url=http://localhost:4173/${{ matrix.page }}
+  # The two names main requires. GitHub counts a skipped job as passed, so these always run and fail
+  # unless every part passed here or the whole commit passed earlier.
+  quality-gates:
+    name: quality-gates
+    needs: [already-passed, static, tests, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PASSED_RUN: ${{ needs.already-passed.outputs.run }}
+          PARTS: ${{ needs.static.result }} ${{ needs.tests.result }} ${{ needs.e2e.result }}
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/quality-gates.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=1" --jq '.workflow_runs[0].html_url // empty') || run=
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "Already passed: ${run:-no, running every check}"
-      - if: ${{ !steps.earlier.outputs.run }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - if: ${{ !steps.earlier.outputs.run }}
-        uses: ./.github/actions/setup
-      - if: ${{ !steps.earlier.outputs.run }}
-        run: npx playwright install --with-deps chromium
-      - if: ${{ !steps.earlier.outputs.run }}
-        run: npm run test:lighthouse
+          echo "earlier run: ${PASSED_RUN:-none}; static, tests, e2e: $PARTS"
+          [ -n "$PASSED_RUN" ] || [ "$PARTS" = 'success success success' ]
+  lighthouse:
+    name: lighthouse
+    needs: [already-passed, lighthouse-page]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PASSED_RUN: ${{ needs.already-passed.outputs.run }}
+          PAGES: ${{ needs.lighthouse-page.result }}
+        run: |
+          echo "earlier run: ${PASSED_RUN:-none}; pages: $PAGES"
+          [ -n "$PASSED_RUN" ] || [ "$PAGES" = success ]
   deploy:
     needs: [quality-gates, lighthouse]
-    if: github.ref == 'refs/heads/main'
+    # Named results, because a skipped job further up the chain would otherwise skip this one too.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.quality-gates.result == 'success' && needs.lighthouse.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:

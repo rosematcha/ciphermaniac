@@ -40,7 +40,7 @@ try {
     ...process.env,
     VITE_DATA_ORIGIN: 'http://127.0.0.1:4320'
   });
-  run(['--yes', '@lhci/cli@0.14.0', 'autorun'], {
+  run(['--yes', '@lhci/cli@0.14.0', 'autorun', ...process.argv.slice(2)], {
     ...process.env,
     CHROME_PATH: chromium.executablePath()
   });
