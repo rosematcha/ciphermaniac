@@ -52,6 +52,7 @@ export function createCardPage(release: ReleaseManifest | null) {
   const online = scopePath('online', 'master.json');
   // Cards out of the online meta: every one with several printings, then every one with a price.
   const elsewhere = [scopePath('assets', 'card-prints.json'), scopePath('prices', 'prices.json')];
+  const files = [routes, online, ...elsewhere];
 
   async function findCard(bucket: Bucket | undefined, set: string, number: string): Promise<PageMeta | null> {
     for (const file of [online, ...elsewhere]) {
@@ -86,14 +87,17 @@ export function createCardPage(release: ReleaseManifest | null) {
     const { env, params, request } = context;
     // As ids spell them, however many zeros the address has.
     const [set, number] = canonicalizeVariant(decodeParam(params.set), cardNumberIndexKey(decodeParam(params.number)));
-    return set && number
-      ? servePage(
-          context,
-          unnamedPage(`${set} ${number}`),
-          findPage(request, env.REPORTS, set, number),
-          cardPictureId(set, number)
-        )
-      : context.next();
+    if (!set || !number) {
+      return context.next();
+    }
+    // Read side by side for the lookup to join: one after another, a cold server ran out of time to name an older card.
+    context.waitUntil(Promise.allSettled(files.map(file => readShared(env.REPORTS, file, cardsText))));
+    return servePage(
+      context,
+      unnamedPage(`${set} ${number}`),
+      findPage(request, env.REPORTS, set, number),
+      cardPictureId(set, number)
+    );
   };
 }
 
