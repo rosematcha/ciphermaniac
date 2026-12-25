@@ -14,7 +14,7 @@ import {
 } from '../../.github/scripts/lib/sharePictures';
 import { pictureUrl, SHARE_INDEX_KEY } from '../../shared/sharePictures';
 
-const DAYS = '8–21 December';
+const WINDOW = { days: '8–21 December', month: '2026-12' };
 const art = (id: string) => id.replace('_', '/');
 const mirrored = (id: string) => `card-images/${id.split('_')[0]}/${id}_R_EN_LG.avif`;
 
@@ -26,11 +26,11 @@ test('only a card in enough online decks gets the number, with its plain art beh
   // The route table spells a number without its leading zeros.
   const redirects = new Set(['PAL::172', 'ASC::16']);
   const cards = ['MEG::114', 'POR::062', 'LOR::131', 'PAL::172', 'ASC::016'];
-  const pages = cardPictures(cards, redirects, { days: DAYS, items });
+  const pages = cardPictures(cards, redirects, { window: WINDOW, items });
   assert.deepEqual(pages, [
     {
       id: 'cards/MEG_114',
-      pictures: [{ art: [art('MEG_114')], share: { percent: '91%', days: DAYS } }, { art: [art('MEG_114')] }]
+      pictures: [{ art: [art('MEG_114')], share: { percent: '91%', ...WINDOW } }, { art: [art('MEG_114')] }]
     },
     { id: 'cards/POR_062', pictures: [{ art: [art('POR_062')] }] },
     { id: 'cards/LOR_131', pictures: [{ art: [art('LOR_131')] }] }
@@ -45,19 +45,29 @@ test('a deck shows its number only for online play, and both cards when it is na
     { name: 'Other', percent: 0.3 }
   ];
   const both = [art('MEG_056'), art('TEF_129')];
-  assert.deepEqual(deckPictures(online, others, DAYS), [
+  assert.deepEqual(deckPictures(online, others, WINDOW), [
     {
       id: 'decks/alakazam_dudunsparce',
-      pictures: [{ art: both, share: { percent: '3%', days: DAYS } }, { art: both }]
+      pictures: [{ art: both, share: { percent: '3%', ...WINDOW } }, { art: both }]
     },
     { id: 'decks/gardevoir', pictures: [{ art: [art('SVI_086')] }] }
   ]);
 });
 
 test('the days shown are the first and last the report covers', () => {
-  const days = (windowStart: string, windowEnd: string) => windowDays({ windowStart, windowEnd });
-  assert.equal(days('2026-12-08T00:00:00.000Z', '2026-12-22T00:00:00.000Z'), DAYS);
+  const days = (windowStart: string, windowEnd: string) => windowDays({ windowStart, windowEnd }).days;
+  assert.equal(days('2026-12-08T00:00:00.000Z', '2026-12-22T00:00:00.000Z'), WINDOW.days);
   assert.equal(days('2026-11-25T00:00:00.000Z', '2026-12-09T00:00:00.000Z'), '25 November – 8 December');
+});
+
+test('a number that holds is drawn once a month, not each day its dates move', () => {
+  const version = (percent: string, windowEnd: string) =>
+    pictureVersion({ art: ['MEG/114'], share: { percent, ...windowDays({ windowStart: windowEnd, windowEnd }) } });
+  const first = version('6%', '2026-12-10T00:00:00Z');
+  assert.equal(version('6%', '2026-12-24T00:00:00Z'), first);
+  assert.notEqual(version('7%', '2026-12-24T00:00:00Z'), first);
+  assert.notEqual(version('6%', '2027-01-10T00:00:00Z'), first);
+  assert.notEqual(version('6%', '2027-12-10T00:00:00Z'), first, 'a year on is a new picture');
 });
 
 test('text is set in Inter, and a font that was not used is an error', async () => {
@@ -71,7 +81,7 @@ const CARD = await sharp({ create: { width: 460, height: 640, channels: 3, backg
 
 test('every picture is a 1200x630 JPEG', async () => {
   for (const cards of [[CARD], [CARD, CARD]]) {
-    for (const share of [undefined, { percent: '100%', days: '25 November – 8 December' }]) {
+    for (const share of [undefined, { percent: '100%', days: '25 November – 8 December', month: '2026-12' }]) {
       const { format, width, height } = await sharp(await drawPicture(cards, share)).metadata();
       assert.deepEqual([format, width, height], ['jpeg', 1200, 630]);
     }

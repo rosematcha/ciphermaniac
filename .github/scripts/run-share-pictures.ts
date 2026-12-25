@@ -72,7 +72,7 @@ async function discoverPages(store: Pick<Store, 'get'>): Promise<PagePictures[]>
     need<Pick<OnlineMeta, 'items'>>(productionScopeKey(release, 'online', 'master.json')),
     need<{ windowStart: string; windowEnd: string }>(productionScopeKey(release, 'online', 'meta.json'))
   ]);
-  const days = windowDays(meta);
+  const window = windowDays(meta);
   const roots = [
     productionScopeKey(release, 'online', ''),
     // Newest first: a deck's art is the latest major's.
@@ -91,8 +91,8 @@ async function discoverPages(store: Pick<Store, 'get'>): Promise<PagePictures[]>
     decks[i] = Array.isArray(index) ? index : index.archetypes;
   });
   return [
-    ...cardPictures(Object.keys(facets), new Set(Object.keys(routes)), { items, days }),
-    ...deckPictures(decks[0], decks.slice(1).flat(), days)
+    ...cardPictures(Object.keys(facets), new Set(Object.keys(routes)), { items, window }),
+    ...deckPictures(decks[0], decks.slice(1).flat(), window)
   ];
 }
 

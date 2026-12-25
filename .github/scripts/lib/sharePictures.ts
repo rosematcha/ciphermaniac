@@ -23,11 +23,17 @@ const TEXT_LEFT = ART_WIDTH + 64;
 const CARD_FLOOR = 5;
 const DECK_FLOOR = 1;
 
+/** The days a number covers, as the picture words them, and the month they end in, `2026-12`. */
+export interface Window {
+  days: string;
+  month: string;
+}
+
 export interface Picture {
   /** The cards whose art it shows, `SET/NUMBER`: one, or two side by side. */
   art: string[];
-  /** The big number and the days it covers. */
-  share?: { percent: string; days: string };
+  /** The big number, and the days it covers. */
+  share?: { percent: string } & Window;
 }
 
 /** A page's pictures in order of preference: the number when it has one, then the plain art. */
@@ -36,20 +42,23 @@ export interface PagePictures {
   pictures: Picture[];
 }
 
-export function pictureVersion(picture: Picture): string {
+/** By month, not day: the days move daily, so a picture whose number holds is redrawn once a month. */
+export function pictureVersion({ art, share }: Picture): string {
   return createHash('sha256')
-    .update(JSON.stringify([LAYOUT, picture.art, picture.share ?? null]))
+    .update(JSON.stringify([LAYOUT, art, share ? [share.percent, share.month] : null]))
     .digest('hex')
     .slice(0, 10);
 }
 
 /** `8–21 December`, or `25 November – 8 December`. The window's end is the midnight after its last day. */
-export function windowDays(meta: { windowStart: string; windowEnd: string }): string {
+export function windowDays(meta: { windowStart: string; windowEnd: string }): Window {
   const start = new Date(meta.windowStart);
   const end = new Date(Date.parse(meta.windowEnd) - 1);
   const month = (date: Date) => date.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
   const to = `${end.getUTCDate()} ${month(end)}`;
-  return month(start) === month(end) ? `${start.getUTCDate()}–${to}` : `${start.getUTCDate()} ${month(start)} – ${to}`;
+  const days =
+    month(start) === month(end) ? `${start.getUTCDate()}–${to}` : `${start.getUTCDate()} ${month(start)} – ${to}`;
+  return { days, month: end.toISOString().slice(0, 7) };
 }
 
 /** A card as our art and its sources file it. */
@@ -57,13 +66,13 @@ function artOf(set: string, number: string): string {
   return `${set.toUpperCase()}/${paddedNumber(number)}`;
 }
 
-function choose(art: string[], percent: number, floor: number, days: string): Picture[] {
+function choose(art: string[], percent: number, floor: number, window: Window): Picture[] {
   const plain = { art };
-  return percent >= floor ? [{ art, share: { percent: `${Math.round(percent)}%`, days } }, plain] : [plain];
+  return percent >= floor ? [{ art, share: { percent: `${Math.round(percent)}%`, ...window } }, plain] : [plain];
 }
 
 export interface OnlineMeta {
-  days: string;
+  window: Window;
   items: ReadonlyArray<{ set?: string; number?: string | number; pct: number }>;
 }
 
@@ -79,7 +88,7 @@ export function cardPictures(cards: string[], aliases: ReadonlySet<string>, onli
     .filter(([set, number]) => !aliases.has(cardRouteKey(set, number)))
     .map(([set, number]) => {
       const id = cardPictureId(set, number);
-      return { id, pictures: choose([artOf(set, number)], percents.get(id) ?? 0, CARD_FLOOR, online.days) };
+      return { id, pictures: choose([artOf(set, number)], percents.get(id) ?? 0, CARD_FLOOR, online.window) };
     });
 }
 
@@ -90,13 +99,13 @@ export interface DeckEntry {
 }
 
 /** Every deck any report names, pictured as the first report that has art for it does; online is first. */
-export function deckPictures(online: DeckEntry[], others: DeckEntry[], days: string): PagePictures[] {
+export function deckPictures(online: DeckEntry[], others: DeckEntry[], window: Window): PagePictures[] {
   const decks = new Map<string, PagePictures>();
   for (const [index, { name, percent, thumbnails = [] }] of [...online, ...others].entries()) {
     const id = deckPictureId(name);
     const art = thumbnails.slice(0, 2).map(card => artOf(...(card.split('/') as [string, string])));
     if (art.length > 0 && !decks.has(id)) {
-      decks.set(id, { id, pictures: choose(art, index < online.length ? percent * 100 : 0, DECK_FLOOR, days) });
+      decks.set(id, { id, pictures: choose(art, index < online.length ? percent * 100 : 0, DECK_FLOOR, window) });
     }
   }
   return [...decks.values()];
