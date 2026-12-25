@@ -20,9 +20,8 @@
     "allowJs": false,
     "checkJs": false,
     "allowImportingTsExtensions": true,
-    "baseUrl": ".",
     "paths": {
-      "~/*": ["src/*"]
+      "~/*": ["./src/*"]
     },
     "types": ["node", "vite/client"]
   },

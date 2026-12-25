@@ -21,9 +21,8 @@
     "noEmit": true,
     "allowJs": false,
     "checkJs": false,
-    "baseUrl": ".",
     "paths": {
-      "~/*": ["src/*"]
+      "~/*": ["./src/*"]
     },
     "types": ["vite/client"]
   },
