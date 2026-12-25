@@ -69,7 +69,6 @@ async function daily(): Promise<void> {
       process.env.ONLINE_FETCH_CACHE = '.cache/online-api';
       await rm(process.env.ONLINE_FETCH_CACHE, { recursive: true, force: true });
       node('run-online-meta.ts');
-      // After online meta, whose fetch of the same rules the run's cache already holds.
       node('publish-deck-rules.ts');
       node('run-trends.ts');
       // Two lanes on separate hosts and key prefixes: TCGCSV (prices, then pack EV, one request at a
