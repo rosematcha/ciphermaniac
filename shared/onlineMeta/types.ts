@@ -55,16 +55,6 @@ interface BaseOptions {
   fetchJson?: typeof fetchLimitlessJson;
 }
 
-/** Diagnostics collector for tracking issues during processing */
-interface ArchetypeClassificationDiagnostics {
-  deckRulesLoaded: number;
-  apiName: number;
-  deckId: number;
-  decklistMatch: number;
-  fallback: number;
-  unknown: number;
-}
-
 /**
  * How big a tournament's field really was. `registered` is what Limitless
  * lists (late registrations and no-shows included); `fieldSize` is the number
@@ -89,6 +79,7 @@ export interface ExcludedTournament {
   matched: string;
 }
 
+/** Diagnostics collector for tracking issues during processing */
 export interface DiagnosticsCollector {
   /** Tournaments whose /details fetch threw (transient/network/API failures). */
   detailsFetchFailures?: Array<{ tournamentId: string; name: string; message: string }>;
@@ -101,7 +92,8 @@ export interface DiagnosticsCollector {
   tournamentFields?: Record<string, TournamentFieldCounts>;
   /** Sprite slugs Limitless assigned to each archetype label, as seen in standings. */
   archetypeIcons?: Record<string, string[]>;
-  archetypeClassification?: ArchetypeClassificationDiagnostics;
+  /** Decks by where their archetype name came from. */
+  archetypeClassification?: Record<'api-name' | 'fallback' | 'unknown', number>;
 }
 
 /** Options for fetchRecentOnlineTournaments */

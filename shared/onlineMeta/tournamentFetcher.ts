@@ -21,11 +21,7 @@ import {
 } from '../api/limitlessDecoders.js';
 import { type CardTypesDatabase, enrichCardWithType } from '../data/cardTypesDatabase.js';
 import { inferEnergyType, inferTrainerType, isAceSpecName } from '../analysis/cardTypeInference.js';
-import {
-  buildArchetypeDeckIndex,
-  type DeckIndex,
-  resolveArchetypeClassification
-} from '../analysis/archetypeClassifier.js';
+import { resolveArchetypeClassification } from '../analysis/archetypeClassifier.js';
 import { matchExclusion } from './exclusions';
 import type {
   CardEntry,
@@ -386,36 +382,8 @@ function initDiagnostics(diagnostics: DiagnosticsCollector | null | undefined): 
   }
   diag.tournamentFields ??= {};
   diag.archetypeIcons ??= {};
-  diag.archetypeClassification ??= {
-    deckRulesLoaded: 0,
-    apiName: 0,
-    deckId: 0,
-    decklistMatch: 0,
-    fallback: 0,
-    unknown: 0
-  };
+  diag.archetypeClassification ??= { 'api-name': 0, fallback: 0, unknown: 0 };
   return diag;
-}
-
-function countClassificationSource(diag: Required<DiagnosticsCollector>, source: string): void {
-  const counters = diag.archetypeClassification;
-  switch (source) {
-    case 'api-name':
-      counters.apiName += 1;
-      break;
-    case 'deck-id':
-      counters.deckId += 1;
-      break;
-    case 'decklist-match':
-      counters.decklistMatch += 1;
-      break;
-    case 'fallback':
-      counters.fallback += 1;
-      break;
-    default:
-      counters.unknown += 1;
-      break;
-  }
 }
 
 async function fetchStandingsRows(
@@ -466,7 +434,6 @@ interface StandingsContext {
   tournament: OnlineTournamentSummary;
   fieldSize: number;
   cardTypesDb: CardTypesDatabase | null;
-  deckIndex: DeckIndex | null;
   diag: Required<DiagnosticsCollector>;
 }
 
@@ -489,35 +456,17 @@ function eventFields(context: StandingsContext) {
   };
 }
 
-/** The archetype fields a deck carries, from the classifier's answer and the row's own label. */
-function rowArchetype(
-  entry: StandingsRow,
-  classification: ReturnType<typeof resolveArchetypeClassification> | null
-): { name: string; id: string | null; label: string } {
-  const name = classification?.name;
-  return {
-    name: name || 'Unknown',
-    id: classification?.id || entry.deck?.id || null,
-    label: name || entry.deck?.name || ''
-  };
-}
-
 /** The row's archetype, counted on the diagnostics and with its sprites remembered. */
 function classifyRow(entry: StandingsRow, context: StandingsContext) {
-  const { deck } = entry;
-  const classification = resolveArchetypeClassification(
-    { deckName: deck?.name, deckId: deck?.id, decklist: entry.decklist },
-    context.deckIndex
-  );
-  const source = classification?.source || 'unknown';
-  countClassificationSource(context.diag, source);
-  rememberArchetypeIcons(context.diag, classification?.name, deck?.icons);
-  return { ...rowArchetype(entry, classification), source };
+  const archetype = resolveArchetypeClassification(entry.deck);
+  context.diag.archetypeClassification[archetype.source] += 1;
+  rememberArchetypeIcons(context.diag, archetype.name, entry.deck?.icons);
+  return archetype;
 }
 
 /** A stable stand-in identity for a deck whose card list can't be hashed on its own. */
-function fallbackDeckKey(entry: StandingsRow, tournamentId: string, archetype: { id: string | null; label: string }) {
-  return `${tournamentId}::${entry.player || entry.name || ''}::${entry.placing ?? ''}::${archetype.id || archetype.label}`;
+function fallbackDeckKey(entry: StandingsRow, tournamentId: string, archetype: { id: string | null; name: string }) {
+  return `${tournamentId}::${entry.player || entry.name || ''}::${entry.placing ?? ''}::${archetype.id || archetype.name}`;
 }
 
 function buildPendingDeck(entry: StandingsRow, context: StandingsContext): PendingDeck | null {
@@ -548,22 +497,6 @@ function buildPendingDeck(entry: StandingsRow, context: StandingsContext): Pendi
   };
 }
 
-/** Limitless's archetype rules, or null (classification then falls back to names) when they can't be fetched. */
-async function loadDeckIndex(
-  fetchJson: typeof fetchLimitlessJson,
-  env: LimitlessEnv | undefined
-): Promise<DeckIndex | null> {
-  try {
-    return buildArchetypeDeckIndex(await fetchJson('/games/PTCG/decks', { env }));
-  } catch (error) {
-    console.warn(
-      'Failed to fetch deck rules for archetype classification',
-      (error as { message?: string })?.message || error
-    );
-    return null;
-  }
-}
-
 export async function gatherDecks(
   env: LimitlessEnv | undefined,
   tournaments: OnlineTournamentSummary[],
@@ -579,8 +512,6 @@ export async function gatherDecks(
   const fetchJson = options.fetchJson || fetchLimitlessJson;
   const minFieldPlayers = options.minFieldPlayers ?? DEFAULT_MIN_FIELD_PLAYERS;
   const cardTypesDb = options.cardTypesDb ?? null;
-  const deckIndex = await loadDeckIndex(fetchJson, env);
-  diag.archetypeClassification.deckRulesLoaded = Number(deckIndex?.ruleCount) || 0;
 
   let attempted = 0;
   const perTournamentDecks = await runWithConcurrency(tournaments, STANDINGS_CONCURRENCY, async tournament => {
@@ -625,7 +556,7 @@ export async function gatherDecks(
         });
         continue;
       }
-      const item = buildPendingDeck(entry, { tournament, fieldSize: field.fieldSize, cardTypesDb, deckIndex, diag });
+      const item = buildPendingDeck(entry, { tournament, fieldSize: field.fieldSize, cardTypesDb, diag });
       if (item) {
         pending.push(item);
       }

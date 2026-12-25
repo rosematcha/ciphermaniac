@@ -74,9 +74,6 @@ function limitless({ tournaments, standings = STANDINGS, failPairings = false, p
     if (path === '/tournaments') {
       return events;
     }
-    if (path === '/games/PTCG/decks') {
-      return [];
-    }
     if (path.endsWith('/details')) {
       return { decklists: true, isOnline: true, format: 'standard', organizer: { name: 'Org', id: 'org-1' } };
     }

@@ -79,7 +79,7 @@ test('Limitless rules read into one shape, in the order Limitless sends them', (
   assert.deepEqual(readDeckRules({ decks: PAYLOAD }), []);
 });
 
-test('the rules publish under one key, and a short answer keeps the copy already published', async () => {
+test('the rules publish under one key, and a failed or short answer keeps the copy already published', async () => {
   const many = Array.from({ length: 120 }, (_, i) => ({ ...(PAYLOAD[0] as object), identifier: `deck-${i}` }));
   const written: [string, PublishedDeckRules][] = [];
   const lines: string[] = [];
@@ -87,6 +87,9 @@ test('the rules publish under one key, and a short answer keeps the copy already
     publishDeckRules({
       fetchJson: async path => {
         assert.equal(path, '/games/PTCG/decks');
+        if (payload instanceof Error) {
+          throw payload;
+        }
         return payload;
       },
       write: async (key, value) => {
@@ -103,4 +106,8 @@ test('the rules publish under one key, and a short answer keeps the copy already
   assert.equal(await run(PAYLOAD), false);
   assert.equal(written.length, 1);
   assert.match(lines.at(-1) ?? '', /sent 2 rules; keeping the published copy/);
+
+  assert.equal(await run(new Error('timed out')), false);
+  assert.equal(written.length, 1);
+  assert.match(lines.at(-2) ?? '', /timed out/);
 });
