@@ -8,7 +8,6 @@ const scheduledIndex = {
   generation: 'san-antonio',
   generatedAt: locals.index.updatedAt,
   source: locals.index.source,
-  cellDegrees: 5,
   countries: ['US'],
   cells: { '25_-100': sanAntonioScheduled.length },
   total: sanAntonioScheduled.length,

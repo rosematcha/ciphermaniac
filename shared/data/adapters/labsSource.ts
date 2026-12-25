@@ -19,6 +19,7 @@ import {
   computeSuccessTags,
   type DeckCard,
   type EnergyType,
+  type EventMeta,
   labsParticipantId,
   makeArchetypeIdentity,
   deckId as makeDeckId,
@@ -107,8 +108,6 @@ export interface LabsSourceEvent {
   /** tpId (as string) → raw decklist rows. */
   decklists: Record<string, LabsSourceCard[]>;
   matches?: LabsSourceMatch[];
-  /** ISO capture time; source metadata, excluded from semantic hashing. */
-  fetchedAt?: string | null;
 }
 
 const TRAINER_TYPES: ReadonlySet<string> = new Set(['supporter', 'item', 'stadium', 'tool']);
@@ -284,6 +283,29 @@ function buildParticipant(
   };
 }
 
+function normalizedMeta({ meta, labsCode }: LabsSourceEvent, playerCount: number): EventMeta {
+  return {
+    name: meta.name,
+    date: meta.date,
+    playerCount,
+    format: null,
+    division: meta.division ?? null,
+    hasDay2: meta.hasDay2 === true,
+    country: meta.country ?? null,
+    city: meta.city ?? null,
+    eventType: meta.eventType ?? null,
+    updatedAt: meta.updatedAt ?? null,
+    completed: meta.completed === true,
+    started: meta.started === true,
+    playersRound1: meta.playersRound1 ?? null,
+    decklistCount: meta.decklistCount ?? null,
+    rk9Id: meta.rk9Id ?? null,
+    playlatamId: meta.playlatamId ?? null,
+    labsCode,
+    sourceTournamentId: meta.sourceTournamentId ?? null
+  };
+}
+
 export function labsSourceToNormalized(
   source: LabsSourceEvent,
   options: { synonymDb?: SynonymDatabase | null } = {}
@@ -353,45 +375,13 @@ export function labsSourceToNormalized(
   });
   matches.sort((a, b) => (a.matchId < b.matchId ? -1 : a.matchId > b.matchId ? 1 : 0));
 
-  const event: NormalizedEvent = {
+  return {
     schemaVersion: 1,
     eventId: scopedEventId,
     kind: 'labs-event',
-    meta: {
-      name: source.meta.name,
-      date: source.meta.date,
-      playerCount: players,
-      format: null,
-      division: source.meta.division ?? null,
-      hasDay2: source.meta.hasDay2 === true,
-      country: source.meta.country ?? null,
-      city: source.meta.city ?? null,
-      eventType: source.meta.eventType ?? null,
-      updatedAt: source.meta.updatedAt ?? null,
-      completed: source.meta.completed === true,
-      started: source.meta.started === true,
-      playersRound1: source.meta.playersRound1 ?? null,
-      decklistCount: source.meta.decklistCount ?? null,
-      rk9Id: source.meta.rk9Id ?? null,
-      playlatamId: source.meta.playlatamId ?? null,
-      labsCode: source.labsCode,
-      sourceTournamentId: source.meta.sourceTournamentId ?? null
-    },
+    meta: normalizedMeta(source, players),
     participants,
     decks,
-    matches,
-    sourceRevisions: [
-      {
-        source: 'limitless-labs',
-        entityId: source.labsCode,
-        sourceHash: sha256Hex({
-          standings: source.standings,
-          decklists: source.decklists,
-          matches: source.matches ?? []
-        }),
-        fetchedAt: source.fetchedAt ?? ''
-      }
-    ]
+    matches
   };
-  return event;
 }

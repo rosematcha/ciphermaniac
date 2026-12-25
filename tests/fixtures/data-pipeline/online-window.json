@@ -335,13 +335,5 @@
       "successTags": []
     }
   ],
-  "matches": [],
-  "sourceRevisions": [
-    {
-      "source": "limitless-online",
-      "entityId": "window/2026-07-01_2026-07-14",
-      "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000window01",
-      "fetchedAt": "2026-07-14T12:00:00.000Z"
-    }
-  ]
+  "matches": []
 }

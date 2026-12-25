@@ -1,15 +1,10 @@
 /**
  * Cron-built trend reports: the daily online timeline per archetype, and the
  * majors movers payload.
- *
- * The online payload's card rows go through read-time canonicalization; the
- * majors payload is already canonicalized at build time and passes through.
  * @module src/lib/data/trends
  */
 
 import { dataClient } from './client';
-import { canonicalizeCardTrendEntries } from './compat';
-import { getSynonymDatabase } from '../../utils/cardSynonyms';
 import type { MajorsTrendsPayload } from '../majorsTrends';
 import type { WeeklyReport } from '../../../shared/onlineMeta/types';
 import { isRecord } from '../../../shared/data/validate';
@@ -43,23 +38,8 @@ interface TrendSeries {
   totalDecks: number;
   appearances: number;
   avgShare: number;
-  maxShare: number;
-  peakShare?: number;
-  minShare: number;
   /** Daily timeline, ascending date order */
   timeline: TrendTimelinePoint[];
-}
-
-interface CardTrendEntry {
-  key: string;
-  name: string;
-  set: string | null;
-  number: string | null;
-  appearances: number;
-  startShare: number;
-  endShare: number;
-  delta: number;
-  currentShare: number;
 }
 
 export interface OnlineTrendsPayload {
@@ -72,19 +52,9 @@ export interface OnlineTrendsPayload {
     archetypeCount: number;
     series: TrendSeries[];
   };
-  cardTrends: {
-    generatedAt: string;
-    windowStart: string;
-    windowEnd: string;
-    cardsAnalyzed: number;
-    rising: CardTrendEntry[];
-    falling: CardTrendEntry[];
-  };
   /**
    * This week against last: archetype shares with a daily series, per-deck
-   * added and cut cards, and attributed card movers. Absent from files built
-   * before the pipeline learned to write it; the page falls back to the daily
-   * series and the plain card lists above.
+   * added and cut cards, and attributed card movers.
    */
   weekly?: WeeklyReport;
 }
@@ -93,31 +63,17 @@ export interface OnlineTrendsPayload {
  * Reads the trends file produced by the online-meta cron.
  * Lives at `reports/Trends - Last 30 Days/trends.json`.
  *
- * Contains 30 daily timeline points per archetype plus pre-computed
- * rising/falling card lists. Returns null if the file isn't there yet.
+ * Contains 30 daily timeline points per archetype plus the weekly report.
+ * Returns null if the file isn't there yet.
  */
 const TRENDS_FOLDER = 'Trends - Last 30 Days';
-export async function fetchOnlineTrendReport(): Promise<OnlineTrendsPayload | null> {
-  const raw = await fetchJsonOptional<OnlineTrendsPayload>(`/reports/${encodeURIComponent(TRENDS_FOLDER)}/trends.json`);
-  // Pages read the weekly report when it's there; only the older card lists need the synonym database.
-  const db = raw && !raw.weekly ? await getSynonymDatabase() : null;
-  if (!raw || !db) {
-    return raw;
-  }
-  return {
-    ...raw,
-    cardTrends: {
-      ...raw.cardTrends,
-      rising: canonicalizeCardTrendEntries(raw.cardTrends.rising ?? [], db),
-      falling: canonicalizeCardTrendEntries(raw.cardTrends.falling ?? [], db)
-    }
-  };
+export function fetchOnlineTrendReport(): Promise<OnlineTrendsPayload | null> {
+  return fetchJsonOptional<OnlineTrendsPayload>(`/reports/${encodeURIComponent(TRENDS_FOLDER)}/trends.json`);
 }
 
 /**
- * Only this week's report from the trends file, for pages that need neither the
- * daily series nor the canonicalized card lists (and so skip the synonym
- * database). Null when the file is missing or predates the weekly report.
+ * Only this week's report from the trends file, for pages that don't need the
+ * daily series. Null when the file is missing or has no usable weekly report.
  */
 export async function fetchOnlineWeeklyReport(): Promise<WeeklyReport | null> {
   const raw = await fetchJsonOptional<unknown>(`/reports/${encodeURIComponent(TRENDS_FOLDER)}/trends.json`).catch(

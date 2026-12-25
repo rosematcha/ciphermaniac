@@ -4,14 +4,12 @@
  * The page shows one thing several ways: the same six archetypes drive the
  * chart lines, the rail beside the chart, and the order of the deck blocks.
  * These functions derive each view from the report so the three never
- * disagree, and they degrade to the older daily series when a trends file
- * predates the weekly report.
+ * disagree.
  * @module src/pages/trendsPage/weekly
  */
 
 import type { ArchetypeSeries, DayBin } from '../../lib/majorsTrends';
 import type { WeeklyArchetype, WeeklyReport } from '../../lib/data/trends';
-import type { OnlineTrendReportLike } from './model';
 
 /** One calendar day in milliseconds. */
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -74,40 +72,6 @@ export function chartFromWeekly(
     const points = smoothSeries(full).slice(offset);
     return { name: a.base, label: a.displayName, avg: mean(points), points };
   });
-  return { series, days: dates.map(dayBin) };
-}
-
-/**
- * Chart series from the older daily report, for files without a weekly block.
- * Share only, smoothed the same way.
- */
-export function chartFromDaily(
-  report: OnlineTrendReportLike,
-  days: number
-): { series: ArchetypeSeries[]; days: DayBin[] } {
-  const dateSet = new Set<string>();
-  for (const s of report.series ?? []) {
-    for (const p of s.timeline ?? []) {
-      dateSet.add(p.date);
-    }
-  }
-  const all = [...dateSet].sort();
-  const dates = all.slice(-days);
-  const offset = all.length - dates.length;
-  const index = new Map(all.map((d, i) => [d, i]));
-  const series = [...(report.series ?? [])]
-    .sort((a, b) => b.avgShare - a.avgShare)
-    .map(s => {
-      const full: (number | null)[] = all.map(() => null);
-      for (const p of s.timeline ?? []) {
-        const i = index.get(p.date);
-        if (i !== undefined) {
-          full[i] = p.share;
-        }
-      }
-      const points = smoothSeries(full).slice(offset);
-      return { name: s.base, label: s.displayName, avg: mean(points), points };
-    });
   return { series, days: dates.map(dayBin) };
 }
 

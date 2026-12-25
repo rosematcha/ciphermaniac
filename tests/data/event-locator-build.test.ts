@@ -30,7 +30,6 @@ test('events are sharded into cells and counted in the index', () => {
   assert.deepEqual(index.countries, ['GB', 'US']);
   assert.equal(index.version, 1);
   assert.equal(index.generation, '20260915T120000Z');
-  assert.equal(index.cellDegrees, 5);
   assert.equal(index.generatedAt, NOW.toISOString());
   assert.equal(index.source, SOURCE);
 });

@@ -1,6 +1,5 @@
 /**
- * Trends reads this week's report when the file has one, so it skips the
- * synonym database, which only the older card lists need.
+ * Trends reads one file, and never downloads the synonym database.
  *
  * One scenario per file: the data client memoizes each path for five minutes.
  */
@@ -19,7 +18,6 @@ afterEach(() => {
 test('a trends file with a weekly report downloads nothing else', async () => {
   const body = {
     trendReport: { series: [] },
-    cardTrends: { rising: [], falling: [] },
     weekly: { archetypes: [], movers: { rising: [], falling: [] } }
   };
   const urls: string[] = [];

@@ -99,13 +99,6 @@ export interface Match {
   completed: boolean;
 }
 
-export interface SourceRevision {
-  source: string;
-  entityId: string;
-  sourceHash: string;
-  fetchedAt: string;
-}
-
 export interface EventMeta {
   name: string;
   date: string;
@@ -137,5 +130,4 @@ export interface NormalizedEvent {
   participants: Participant[];
   decks: Deck[];
   matches: Match[];
-  sourceRevisions: SourceRevision[];
 }

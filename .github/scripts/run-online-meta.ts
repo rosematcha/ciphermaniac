@@ -52,8 +52,6 @@ async function main(): Promise<void> {
     reportsPrefix: process.env.R2_REPORTS_PREFIX || 'reports',
     exclusions: onlineExclusions,
     thumbnails: archetypeThumbnails || {},
-    generateMaster: process.env.GENERATE_MASTER !== 'false',
-    generateArchetypes: process.env.GENERATE_ARCHETYPES !== 'false',
     cleanRefresh
   });
 }

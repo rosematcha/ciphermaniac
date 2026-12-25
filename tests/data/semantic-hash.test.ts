@@ -15,14 +15,14 @@ const event = {
   eventId: 'labs:0001',
   decks: [{ deckId: 'd1', cards: [{ uid: 'A::SET::001', count: 2 }] }],
   meta: { name: 'X', updatedAt: '2026-07-13T00:00:00Z' },
-  sourceRevisions: [{ source: 'labs', entityId: '0001', sourceHash: 'abc', fetchedAt: '2026-07-13T00:00:00Z' }]
+  sources: [{ entityId: '0001', fetchedAt: '2026-07-13T00:00:00Z' }]
 };
 
 test('a volatile-timestamp-only change does NOT change the semantic hash', () => {
   const refetched = {
     ...event,
     meta: { ...event.meta, updatedAt: '2026-07-20T09:30:00Z' },
-    sourceRevisions: [{ ...event.sourceRevisions[0], fetchedAt: '2026-07-20T09:30:00Z' }]
+    sources: [{ ...event.sources[0], fetchedAt: '2026-07-20T09:30:00Z' }]
   };
   assert.strictEqual(semanticHash(event), semanticHash(refetched));
   // sha256Hex (non-semantic) DOES change — that's why node keys must use semanticHash.

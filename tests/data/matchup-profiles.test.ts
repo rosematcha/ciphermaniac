@@ -9,16 +9,19 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-import { buildMatchupProfiles, QUALITY_MODEL } from '../../shared/data/reports/matchupProfiles.ts';
+import { buildMatchupProfiles } from '../../shared/data/reports/matchupProfiles.ts';
 import type { NormalizedEvent } from '../../shared/data/contracts.ts';
 
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'data-pipeline');
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+const matches = (pairs: { matches: number }[]) => sum(pairs.map(pair => pair.matches));
+const weight = (pairs: { weightedMatches: number }[]) => sum(pairs.map(pair => pair.weightedMatches));
 const labs = JSON.parse(readFileSync(join(fixturesDir, 'labs-event.json'), 'utf8')) as NormalizedEvent;
 
 test('counts decided/tie/double_loss matches with known archetypes', () => {
   const body = buildMatchupProfiles(labs);
   // 101v102 decided + 103v104 tie + 101v102 double_loss = 3; byes/unpaired excluded.
-  assert.strictEqual(body.profiles.all.matchesConsidered, 3);
+  assert.strictEqual(matches(body.profiles.all.byArchetypePair), 3);
 });
 
 test('casing variants of one archetype collapse (mirror not split) — D3', () => {
@@ -41,12 +44,10 @@ test('a tie splits half a win to each side and counts as a tie', () => {
   assert.strictEqual(charizard.winsB, 0.5);
 });
 
-test('quality weighting differs from unweighted and applies phase multipliers', () => {
+test('quality weighting differs from unweighted', () => {
   const body = buildMatchupProfiles(labs);
-  assert.notStrictEqual(body.profiles.qualityWeighted.weightedMatches, body.profiles.all.weightedMatches);
-  assert.strictEqual(body.profiles.all.weightedMatches, 3);
-  assert.deepStrictEqual(body.phaseMultipliers, { '1': 1, '2': 1.75, '3': 3 });
-  assert.strictEqual(body.qualityModel, QUALITY_MODEL);
+  assert.strictEqual(weight(body.profiles.all.byArchetypePair), 3);
+  assert.notStrictEqual(weight(body.profiles.qualityWeighted.byArchetypePair), 3);
 });
 
 test('pair labels are sorted (archetypeA <= archetypeB) and rows sorted by weightedMatches', () => {

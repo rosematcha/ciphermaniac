@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { aggregateEventWinRate } from '../../src/lib/archetypeWinRate';
 import { rowsFromOnlineMatchups } from '../../src/lib/matchups';
 import type { ArchetypeIndexEntry } from '../../src/types';
-import type { TrendReport } from '../../shared/data/analysis/archetypeTrends';
+import type { MatchupRecord } from '../../shared/data/analysis/archetypeTrends';
 
 import {
   type OnlineMetaOptions,
@@ -164,16 +164,6 @@ test('sweeps an archetype that left the meta and keys outside the report shape, 
   assert.ok(bucket.objects.has('assets/card-synonyms.json'));
 });
 
-test('a master-only run leaves the published archetypes and lists alone', async () => {
-  const kept = `${BASE}/archetypes/Retired_Deck/cards.json`;
-  const bucket = seeded({ [kept]: {}, [`${BASE}/lists.json`]: { old: true } });
-  await runOnlineMeta(options(bucket.store, { generateArchetypes: false }));
-
-  assert.deepEqual(bucket.removed, []);
-  assert.ok(bucket.objects.has(kept));
-  assert.deepEqual(bucket.writes, [`${BASE}/master.json`, `${BASE}/cardSuccess.json`, `${BASE}/meta.json`]);
-});
-
 test('a failed gather leaves the previous report untouched, even in a clean refresh', async () => {
   const previous = { [`${BASE}/master.json`]: { old: true }, [`${BASE}/meta.json`]: { old: true } };
   const bucket = seeded(previous);
@@ -226,24 +216,8 @@ test('a pairings outage is recorded on meta rather than failing the run', async 
 
 test('an explicitly undefined option takes its default', async () => {
   const bucket = seeded();
-  await runOnlineMeta(options(bucket.store, { generateMaster: undefined, cleanRefresh: undefined }));
+  await runOnlineMeta(options(bucket.store, { cleanRefresh: undefined }));
   assert.ok(bucket.objects.has(`${BASE}/master.json`));
-});
-
-test('a stale cardSuccess.json is swept when no deck meets the floor, and kept when master is off', async () => {
-  // Eight players: enough for a report, below the success tag's field floor.
-  const small = limitless({ standings: STANDINGS.slice(0, 8) });
-  const stale = { [`${BASE}/cardSuccess.json`]: { old: true } };
-
-  const swept = seeded(stale);
-  await runOnlineMeta(options(swept.store, { fetchJson: small }));
-  assert.deepEqual(swept.removed, [`${BASE}/cardSuccess.json`]);
-
-  const kept = seeded(stale);
-  await runOnlineMeta(options(kept.store, { fetchJson: small, generateMaster: false }));
-  assert.deepEqual(kept.removed, []);
-  assert.ok(!kept.writes.includes(`${BASE}/master.json`));
-  assert.ok(kept.writes.includes(`${BASE}/archetypes/index.json`));
 });
 
 test('lists.json indexes every listed deck', async () => {
@@ -325,7 +299,10 @@ test('published index aggregates match the detail rows, including ties and mirro
   await runOnlineMeta(options(bucket.store, { fetchJson: limitless({ pairings }) }));
   const index = bucket.objects.get(`${BASE}/archetypes/index.json`) as ArchetypeIndexEntry[];
   for (const entry of index) {
-    const trends = bucket.objects.get(`${BASE}/archetypes/${entry.name}/trends.json`) as TrendReport;
+    const trends = bucket.objects.get(`${BASE}/archetypes/${entry.name}/trends.json`) as {
+      matchups: Record<string, MatchupRecord>;
+    };
+    assert.deepEqual(Object.keys(trends), ['matchups']);
     const expected = aggregateEventWinRate(rowsFromOnlineMatchups(trends.matchups, entry.label));
     assert.deepEqual(entry.winRateAggregate, expected);
     assert.equal(entry.winRateAggregate?.games, 30);

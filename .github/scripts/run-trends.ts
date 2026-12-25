@@ -3,9 +3,9 @@
 /**
  * Trends-only builder for the past month of online tournaments.
  * Keeps the legacy online-meta job untouched. Outputs:
- *   reports/Trends - Last 30 Days/trends.json   daily archetype series, card
- *                                               movers, and the weekly report
- *                                               (this week against last)
+ *   reports/Trends - Last 30 Days/trends.json   daily archetype series and
+ *                                               the weekly report (this week
+ *                                               against last)
  *   reports/Trends - Last 30 Days/meta.json
  *   reports/Trends - Last 30 Days/history.json  forward-rolling day ledger
  *
@@ -20,7 +20,6 @@ import { createR2Client, createReportsBinding } from './lib/r2.mjs';
 import { deleteR2Keys, listR2Keys } from './lib/r2Inventory.mjs';
 import {
   appendTrendHistory,
-  buildCardTrendReport,
   buildTrendReport,
   buildWeeklyReport,
   compileExclusions,
@@ -30,7 +29,7 @@ import {
   utcDayWindow
 } from '../../shared/onlineMeta/index.ts';
 import { fetchLimitlessJson } from './lib/onlineFetch';
-import type { DiagnosticsCollector, TrendHistory, TrendSeriesEntry } from '../../shared/onlineMeta/types.ts';
+import type { DiagnosticsCollector, TrendHistory } from '../../shared/onlineMeta/types.ts';
 import { requireSynonymDatabase, type SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import onlineExclusions from '../../config/online-exclusions.json';
 
@@ -44,9 +43,7 @@ const MAX_ARCHETYPES_IN_SERIES = 32;
  * that one small event had to itself.
  */
 const MIN_DAY_DECKS = 100;
-// If the default lookback yields too few tournaments, widen the window step-by-step
-// until we have enough events for the rising/falling chunked-average computation
-// to produce non-degenerate deltas. 4 events => chunk=2 on each side, no overlap.
+// If the default lookback yields too few tournaments, widen the window step-by-step.
 const MIN_TREND_TOURNAMENTS = 4;
 const LOOKBACK_FALLBACK_STEPS = [45, 60, 90];
 
@@ -112,15 +109,6 @@ class R2Binding {
   }
 }
 
-function trimTrendSeries(series: TrendSeriesEntry[] = [], limit = MAX_ARCHETYPES_IN_SERIES) {
-  const max = Math.max(0, Number(limit) || 0);
-  if (!Array.isArray(series) || !series.length || max === 0) {
-    return [];
-  }
-
-  return series.slice(0, max);
-}
-
 /** The synonym database. It lives at the bucket root, outside the reports prefix. */
 async function loadSynonymDatabase(): Promise<SynonymDatabase> {
   const key = 'assets/card-synonyms.json';
@@ -175,9 +163,7 @@ interface TrendWindow {
 
 /**
  * The lookback window and its tournaments. Auto-widens when there are too few
- * tournaments to compute meaningful chunked-average deltas: without this,
- * sparse windows produce identical Rising / Cooling lists with delta=0 across
- * the board.
+ * tournaments to draw a trend from.
  */
 async function fetchTrendWindow(
   env: TrendsEnv,
@@ -269,22 +255,8 @@ async function buildTrendArtifacts(decks: Decks, tournaments: Tournaments, span:
     minAppearances: 2,
     minDayDecks: MIN_DAY_DECKS
   });
-  const {
-    tournaments: trendTournaments = tournaments,
-    series: rawSeries = [],
-    ...trendReportMeta
-  } = rawTrendReport || {};
-  const trimmedSeries = trimTrendSeries(rawSeries, MAX_ARCHETYPES_IN_SERIES);
-  const trendReport = {
-    ...trendReportMeta,
-    series: trimmedSeries,
-    archetypeCount: trimmedSeries.length
-  };
-  const cardTrends = buildCardTrendReport(decks, trendTournaments, {
-    windowStart: window.start,
-    windowEnd: window.end,
-    minAppearances: 2
-  });
+  const series = rawTrendReport.series.slice(0, MAX_ARCHETYPES_IN_SERIES);
+  const trendReport = { ...rawTrendReport, series, archetypeCount: series.length };
   // This week against last, from the same decks. The floors match the daily
   // chart's: a day under MIN_DAY_DECKS plots as a gap here too.
   const synonymDb = await loadSynonymDatabase();
@@ -300,7 +272,7 @@ async function buildTrendArtifacts(decks: Decks, tournaments: Tournaments, span:
       `${weekly.archetypes.length} archetypes, ${weekly.decks.length} deck blocks, ` +
       `${weekly.movers.rising.length} rising / ${weekly.movers.falling.length} falling`
   );
-  return { trendReport, cardTrends, weekly };
+  return { trendReport, weekly };
 }
 
 function buildTrendMeta(
@@ -351,12 +323,12 @@ async function main() {
   const span = await fetchTrendWindow(env, now, fetchJson, diagnostics);
   const decks = await gatherTrendDecks(env, span.tournaments, fetchJson, diagnostics);
   const tournaments = tournamentsWithDecks(span.tournaments, decks);
-  const { trendReport, cardTrends, weekly } = await buildTrendArtifacts(decks, tournaments, span, now);
+  const { trendReport, weekly } = await buildTrendArtifacts(decks, tournaments, span, now);
   const meta = buildTrendMeta(span, { decks: decks.length, tournaments: tournaments.length }, diagnostics, now);
 
   console.log('[trends] Uploading meta, trends, and history...');
   await env.REPORTS.put(`${TRENDS_FOLDER}/meta.json`, meta);
-  await env.REPORTS.put(`${TRENDS_FOLDER}/trends.json`, { trendReport, cardTrends, weekly });
+  await env.REPORTS.put(`${TRENDS_FOLDER}/trends.json`, { trendReport, weekly });
 
   // One row per day, forever: the only memory of the online meta older than
   // the window. A rerun on the same day replaces that day's row.
@@ -367,8 +339,6 @@ async function main() {
     tournaments: tournaments.length,
     decks: decks.length,
     archetypeSeries: trendReport.series?.length || 0,
-    cardRising: cardTrends.rising?.length || 0,
-    cardFalling: cardTrends.falling?.length || 0,
     weeklyDecks: weekly.decks.length,
     historyDays: history.days.length
   });

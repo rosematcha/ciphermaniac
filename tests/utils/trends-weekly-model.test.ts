@@ -2,8 +2,7 @@
  * The Trends page's projections of the weekly report.
  *
  * The chart, the rail, and the deck blocks all read the same ranked list, so
- * these pin the ranking and the smoothing the three share, plus the fallback
- * for a trends file that predates the weekly block.
+ * these pin the ranking and the smoothing the three share.
  */
 
 import assert from 'node:assert/strict';
@@ -11,7 +10,6 @@ import test from 'node:test';
 
 import {
   changeArrow,
-  chartFromDaily,
   chartFromWeekly,
   railRows,
   signedDecimal,
@@ -105,36 +103,6 @@ test('the chart can plot top-10% share instead', () => {
 test('the rail average follows the visible window', () => {
   const chart = chartFromWeekly(weekly(), 'share', 2);
   assert.equal(chart.series[2].avg, 17.5);
-});
-
-test('the daily fallback builds the same shape from the older report, smoothed the same way', () => {
-  const chart = chartFromDaily(
-    {
-      series: [
-        {
-          base: 'a',
-          displayName: 'A',
-          avgShare: 5,
-          timeline: [
-            { date: '2026-09-01', share: 4 },
-            { date: '2026-09-02', share: 5 },
-            { date: '2026-09-03', share: 6 }
-          ]
-        },
-        { base: 'b', displayName: 'B', avgShare: 9, timeline: [{ date: '2026-09-02', share: 9 }] }
-      ]
-    },
-    30
-  );
-  assert.deepEqual(
-    chart.days.map(d => d.key),
-    ['2026-09-01', '2026-09-02', '2026-09-03']
-  );
-  assert.deepEqual(
-    chart.series.map(s => s.name),
-    ['b', 'a']
-  );
-  assert.deepEqual(chart.series[1].points, [null, null, 5]);
 });
 
 test('rail rows are the default lines plus what the user added, each with its window change', () => {

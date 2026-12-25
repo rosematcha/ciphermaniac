@@ -18,18 +18,13 @@
 import { aggregateOnlineWinRate } from '../../../shared/data/archetypes/winRate';
 import type { CardTypesDatabase } from '../../../shared/data/cardTypesDatabase.js';
 import { deckOrderedItems, producerFacets } from '../../../shared/data/cardOrder.js';
-import {
-  generateArchetypeTrends,
-  MIN_MATCHUP_GAMES,
-  pairingRounds
-} from '../../../shared/data/analysis/archetypeTrends.js';
+import { buildMatchupMatrix, MIN_MATCHUP_GAMES, pairingRounds } from '../../../shared/data/analysis/archetypeTrends.js';
 import { generateReportFromDecks, listedDeckCount } from '../../../shared/data/reports/cardReport.js';
 import { type ArchetypeBuildResult, buildArchetypeReports } from '../../../shared/data/archetypes/build.js';
 import { onlineArchetypeOptions } from '../../../shared/data/reports/onlineArtifacts.js';
 import { buildCardUsageIndex } from '../../../shared/data/reports/cardUsage.js';
 import { buildListIndex, listRowIds } from '../../../shared/data/reports/listIndex.js';
 import { type ArchetypeRoundsPayload, encodeRounds } from '../../../shared/data/reports/archetypeRounds.js';
-import { buildCardSuccessIndex } from '../../../shared/data/reports/cardSuccess.js';
 import { decodeTournamentDetails, decodeTournamentList } from '../../../shared/api/limitlessDecoders.js';
 import {
   cardUidOrName,
@@ -173,8 +168,6 @@ export interface OnlineMetaOptions {
   thumbnails: Record<string, string[]>;
   /** The report to build. Default {@link STANDARD_SCOPE}. */
   scope?: ReportScope;
-  generateMaster?: boolean;
-  generateArchetypes?: boolean;
   /**
    * Refetch a wider window and delete the published folder before rewriting
    * it. The delete happens only once a complete report is in hand (P-03).
@@ -199,8 +192,6 @@ function startRun(options: OnlineMetaOptions): Run {
   return {
     ...options,
     scope,
-    generateMaster: options.generateMaster ?? true,
-    generateArchetypes: options.generateArchetypes ?? true,
     cleanRefresh: options.cleanRefresh ?? false,
     log: options.log ?? (message => console.log(message)),
     warn: options.warn ?? (message => console.warn(message)),
@@ -212,6 +203,7 @@ function startRun(options: OnlineMetaOptions): Run {
 }
 
 type PairingData = import('../../../shared/data/analysis/archetypeTrends.js').PairingData;
+type Matchups = ReturnType<typeof buildMatchupMatrix>;
 type PairingsFailure = { tournamentId: string; name: string; message: string };
 
 /**
@@ -263,14 +255,12 @@ async function publish(run: Run, relativeKey: string, data: unknown): Promise<vo
 
 /**
  * Delete what this run superseded: anything in the folder that is no longer
- * part of the report's shape, and any archetype, deck shard, list index or
- * cardSuccess object the run was responsible for rewriting but did not write.
+ * part of the report's shape, and any archetype, deck shard or list index
+ * this run did not write.
  */
 async function removeSupersededOnlineObjects(run: Run): Promise<number> {
   const { basePath, published } = run;
   const existing = await run.store.list(`${basePath}/`);
-  const archetypePrefix = `${basePath}/archetypes/`;
-  const listIndexPrefix = `${basePath}/decks/`;
   const kept = new Set(run.scope.keep ?? []);
   const stale = existing.filter(key => {
     const relative = key.slice(`${basePath}/`.length);
@@ -280,13 +270,8 @@ async function removeSupersededOnlineObjects(run: Run): Promise<number> {
     if (!isOnlineReportRelativeKey(relative)) {
       return true;
     }
-    if (key.startsWith(listIndexPrefix) || key.startsWith(archetypePrefix)) {
-      return !published.has(key);
-    }
-    if (run.generateArchetypes && key === `${basePath}/lists.json`) {
-      return !published.has(key);
-    }
-    return run.generateMaster && key === `${basePath}/cardSuccess.json` && !published.has(key);
+    const rebuilt = relative === 'lists.json' || relative.startsWith('decks/') || relative.startsWith('archetypes/');
+    return rebuilt && !published.has(key);
   });
   return run.store.remove(stale);
 }
@@ -555,50 +540,14 @@ function buildMeta(
   };
 }
 
-interface TrendBuildInput {
-  archetypes: ArchetypeBuildResult;
-  tournaments: OnlineTournamentSummary[];
-  synonymDb: SynonymDatabase;
-  pairingsData: PairingData[];
-  /** The report's exclusive window end, from its meta.json. */
-  windowEnd: string;
-  /** The scope's own print choice, as the card reports use it. */
-  resolveUid?: (uid: string) => string;
-}
-
-function buildArchetypeTrends(
-  run: Run,
-  input: TrendBuildInput
-): Map<string, ReturnType<typeof generateArchetypeTrends>> {
-  const trendsByBase = new Map<string, ReturnType<typeof generateArchetypeTrends>>();
-  if (!run.generateArchetypes) {
-    return trendsByBase;
-  }
-  const failures: string[] = [];
-  for (const file of input.archetypes.files) {
-    const decks = input.archetypes.decksByBase.get(file.base);
-    if (!decks) {
-      continue;
-    }
-    try {
-      const archetypeName = file.displayName || file.base.replace(/_/g, ' ');
-      trendsByBase.set(
-        file.base,
-        generateArchetypeTrends(
-          decks as unknown as Parameters<typeof generateArchetypeTrends>[0],
-          input.tournaments,
-          input.synonymDb,
-          { pairingsData: input.pairingsData, archetypeName, windowEnd: input.windowEnd, resolveUid: input.resolveUid }
-        )
-      );
-    } catch (error) {
-      failures.push(`${file.base}: ${(error as Error)?.message || error}`);
-    }
-  }
-  if (failures.length) {
-    throw new Error(`Trend generation failed for ${failures.length} archetype(s): ${failures.join('; ')}`);
-  }
-  return trendsByBase;
+/** Each archetype's matchups, by the folder its files are published under. */
+function buildMatchups(files: ArchetypeBuildResult['files'], pairingsData: PairingData[]): Map<string, Matchups> {
+  return new Map(
+    files.map(({ base, displayName }) => [
+      base,
+      buildMatchupMatrix(displayName || base.replace(/_/g, ' '), pairingsData)
+    ])
+  );
 }
 
 /**
@@ -638,30 +587,12 @@ function canonicalMarker(canonicalization: ScopeCanonicalization | null): { cano
 interface PublishInput {
   reportDecks: GatheredDeck[];
   masterReport: unknown;
-  cardSuccess: ReturnType<typeof buildCardSuccessIndex>;
   archetypes: ArchetypeBuildResult;
-  trendsByBase: Map<string, ReturnType<typeof generateArchetypeTrends>>;
+  matchupsByBase: Map<string, Matchups>;
   pairingsData: PairingData[];
   meta: unknown;
   /** Set when the scope keys cards by its own prints. */
   canonicalizedAt?: string;
-}
-
-async function publishMaster(run: Run, input: PublishInput): Promise<void> {
-  if (!run.generateMaster) {
-    run.log('[online-meta] Skipping master.json (GENERATE_MASTER=false)');
-    return;
-  }
-  run.log('[online-meta] Uploading master.json...');
-  await publish(run, 'master.json', input.masterReport);
-  if (!input.cardSuccess) {
-    run.log('[online-meta] Skipping cardSuccess.json (no deck met the field-size floor)');
-    return;
-  }
-  run.log(
-    `[online-meta] Uploading cardSuccess.json (${input.cardSuccess.successTotal}/${input.cardSuccess.deckTotal} decks ${input.cardSuccess.tag})...`
-  );
-  await publish(run, 'cardSuccess.json', input.cardSuccess);
 }
 
 /** Each archetype's rounds, keyed to the rows of the `lists.json` built from the same decks. */
@@ -685,10 +616,6 @@ function onlineRoundsBuilder(
 }
 
 async function publishArchetypes(run: Run, input: PublishInput): Promise<void> {
-  if (!run.generateArchetypes) {
-    run.log('[online-meta] Skipping archetype reports (GENERATE_ARCHETYPES=false)');
-    return;
-  }
   const { files, index, decksByBase } = input.archetypes;
   run.log('[online-meta] Uploading archetype reports...');
   await publish(
@@ -696,7 +623,7 @@ async function publishArchetypes(run: Run, input: PublishInput): Promise<void> {
     'archetypes/index.json',
     index.map(entry => ({
       ...entry,
-      winRateAggregate: aggregateOnlineWinRate(input.trendsByBase.get(entry.name)?.matchups ?? {}, entry.label)
+      winRateAggregate: aggregateOnlineWinRate(input.matchupsByBase.get(entry.name) ?? {}, entry.label)
     }))
   );
   const usage = buildCardUsageIndex(files);
@@ -715,10 +642,7 @@ async function publishArchetypes(run: Run, input: PublishInput): Promise<void> {
     files,
     async file => {
       await publish(run, `archetypes/${file.base}/cards.json`, file.data);
-      const trends = input.trendsByBase.get(file.base);
-      if (trends) {
-        await publish(run, `archetypes/${file.base}/trends.json`, trends);
-      }
+      await publish(run, `archetypes/${file.base}/trends.json`, { matchups: input.matchupsByBase.get(file.base) });
       const rounds = roundsOf((decksByBase.get(file.base) ?? []) as GatheredDeck[]);
       if (rounds) {
         await publish(run, `archetypes/${file.base}/rounds.json`, rounds);
@@ -743,15 +667,12 @@ async function publishReport(run: Run, input: PublishInput): Promise<void> {
     const deleted = await run.store.remove(keys);
     run.log(`[online-meta] Deleted ${deleted}/${keys.length} objects from ${run.basePath}/`);
   }
-  await publishMaster(run, input);
+  run.log('[online-meta] Uploading master.json...');
+  await publish(run, 'master.json', input.masterReport);
   await publishArchetypes(run, input);
   run.log('[online-meta] Uploading meta.json (pointer, written last)...');
   await publish(run, 'meta.json', input.meta);
-  const components = [
-    run.generateMaster ? 'master' : null,
-    run.generateArchetypes ? `${input.archetypes.files.length} archetypes` : null
-  ];
-  run.log(`[online-meta] Uploaded ${components.filter(Boolean).join(' + ')} to ${run.basePath}`);
+  run.log(`[online-meta] Uploaded master + ${input.archetypes.files.length} archetypes to ${run.basePath}`);
 }
 
 /** The icon map a scope emits on its archetype index, or nothing for Standard. */
@@ -834,34 +755,17 @@ export async function runOnlineMeta(options: OnlineMetaOptions): Promise<Record<
 
   run.scope.accept?.(meta.skipped as SkippedInputs);
 
-  // Pre-generate every archetype's trends BEFORE any destructive step. Trend
-  // generation is pure/in-memory, so a failure here signals a real bug — surface
+  // Count every archetype's matchups BEFORE any destructive step. The count is
+  // pure/in-memory, so a failure here signals a real bug — surface
   // it now, while the previous report is still intact, rather than publishing
-  // new decks alongside stale (or missing) trends (P-31).
-  const trendsByBase = buildArchetypeTrends(run, {
-    archetypes,
-    tournaments: reportTournaments,
-    synonymDb,
-    pairingsData,
-    windowEnd: String(meta.windowEnd),
-    resolveUid
-  });
-
-  // Per-card finish rates, computed with the trends above and for the same
-  // reason (P-31): it is pure, in-memory work, so a bug here must surface while
-  // the previous report is still whole rather than between two uploads.
-  const cardSuccess = buildCardSuccessIndex(
-    reportDecks as unknown as Parameters<typeof buildCardSuccessIndex>[0],
-    synonymDb,
-    { resolveUid }
-  );
+  // new decks alongside stale (or missing) matchups (P-31).
+  const matchupsByBase = buildMatchups(archetypes.files, pairingsData);
 
   await publishReport(run, {
     reportDecks,
     masterReport,
-    cardSuccess,
     archetypes,
-    trendsByBase,
+    matchupsByBase,
     pairingsData,
     meta,
     ...marker
