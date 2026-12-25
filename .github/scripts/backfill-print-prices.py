@@ -23,8 +23,7 @@ Requires a 7z binary (7zz/7z/7za) for the PPMd archives.
 Usage:
   R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... \
   python3 .github/scripts/backfill-print-prices.py \
-      [--dates 2025-09-13,2025-05-17] [--synonyms path.json] \
-      [--force] [--dry-run] [--cache-dir DIR]
+      [--dates 2025-09-13,2025-05-17] [--cache-dir DIR]
 """
 
 import argparse
@@ -68,60 +67,13 @@ SCHEMA_VERSION = 1
 # Pure helpers (unit-tested; no network, no credentials).
 # --------------------------------------------------------------------------- #
 
-def extract_event_dates(tournaments_data, floor=ARCHIVE_FLOOR):
-    """Return sorted distinct ``YYYY-MM-DD`` dates on/after ``floor``.
+def extract_event_dates(folders, floor=ARCHIVE_FLOOR):
+    """Sorted distinct dates of event folders named ``"<date>, <name>"``.
 
-    ``tournaments.json`` is either a bare list or ``{"tournaments": [...]}``, and
-    each entry is either a string like ``"2025-09-13, Regional Championship
-    Monterrey"`` or a dict carrying ``folder``/``name``/``path`` in that same
-    ``"<date>, <name>"`` shape (mirrors load_event_folders in reprocess /
-    update-card-synonyms). Undated or malformed entries are skipped, not fatal.
-
-    Returns ``(dates, skipped_old)`` so the caller can warn about pre-archive
-    dates it dropped.
+    Returns ``(dates, skipped_old)`` so the caller can warn about dates before ``floor``.
     """
-    if isinstance(tournaments_data, list):
-        entries = tournaments_data
-    elif isinstance(tournaments_data, dict):
-        entries = tournaments_data.get("tournaments", [])
-    else:
-        entries = []
-
-    dates = set()
-    skipped_old = set()
-    for entry in entries:
-        if isinstance(entry, str):
-            label = entry
-        elif isinstance(entry, dict):
-            label = entry.get("folder") or entry.get("name") or entry.get("path") or ""
-        else:
-            continue
-
-        day = _leading_date(label)
-        if not day:
-            continue
-        if day < floor:
-            skipped_old.add(day)
-            continue
-        dates.add(day)
-
-    return sorted(dates), sorted(skipped_old)
-
-
-def _leading_date(label):
-    """Extract a leading ``YYYY-MM-DD`` from a label, or None.
-
-    Validates via ``date.fromisoformat`` so a stray digit run can't pass as a
-    date.
-    """
-    if not isinstance(label, str):
-        return None
-    head = label.strip()[:10]
-    try:
-        datetime.strptime(head, "%Y-%m-%d")
-    except ValueError:
-        return None
-    return head
+    days = sorted({folder[:10] for folder in folders if is_calendar_date(folder[:10])})
+    return [day for day in days if day >= floor], [day for day in days if day < floor]
 
 
 def build_uid_universe(synonyms_data, archive_uids=frozenset()):
@@ -191,19 +143,12 @@ def build_date_prices(group_products, prices_by_group):
 # I/O helpers.
 # --------------------------------------------------------------------------- #
 
-def load_synonyms(r2_client, bucket, local_path):
-    """Load the synonyms DB from a local override or from R2.
+def load_synonyms(r2_client, bucket):
+    """Load the synonyms DB from R2.
 
     A transport failure or corrupt payload aborts the run: silently continuing on
     an empty universe would write empty price artifacts over good ones (P-06).
     """
-    if local_path:
-        print(f"Loading synonyms from {local_path}...")
-        data = json.loads(Path(local_path).read_text())
-        print(f"  {len(data.get('synonyms', {}))} synonyms, "
-              f"{len(data.get('canonicals', {}))} canonicals")
-        return data
-
     print(f"Loading synonyms from R2 ({CARD_SYNONYMS_KEY})...")
     result = r2.read_json(r2_client, bucket, CARD_SYNONYMS_KEY)
     if result.status != "found":
@@ -271,18 +216,6 @@ def main():
         "--dates", type=requested_dates,
         help="Comma-separated YYYY-MM-DD dates to backfill instead of every event date.",
     )
-    parser.add_argument(
-        "--synonyms",
-        help="Local card-synonyms.json path (overrides the R2 copy).",
-    )
-    parser.add_argument(
-        "--force", action="store_true",
-        help="Re-write artifacts even if they already exist in R2.",
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true",
-        help="Write artifacts to <cache-dir>/print-prices/ locally; upload nothing.",
-    )
     parser.add_argument("--cache-dir", default=".price-archives")
     parser.add_argument("--marker", help="Producer marker to set unfinished before the first write.")
     args = parser.parse_args()
@@ -296,7 +229,7 @@ def main():
     release = up.r2.load_production_release(r2_client, bucket)
 
     # 1. Print-UID universe → per-set groups.
-    synonyms_data = load_synonyms(r2_client, bucket, args.synonyms)
+    synonyms_data = load_synonyms(r2_client, bucket)
     universe = build_uid_universe(
         synonyms_data, up.load_all_event_cards(r2_client, bucket, release)
     )
@@ -344,27 +277,23 @@ def main():
             print(f"Warning: {len(skipped_old)} event dates before archive floor "
                   f"{ARCHIVE_FLOOR} skipped: {skipped_old}")
     # A retry also finishes the dates an interrupted run left pending, so the
-    # marker clears only once each is present, written, or has no archive.
+    # marker clears only once each is present, written, or has no prices.
     dates = sorted(set(dates) | interrupted_dates(r2_client, bucket, args.marker))
     print(f"\nBackfilling {len(dates)} dates...")
 
-    dry_out_dir = cache_dir / "print-prices"
-    if args.dry_run:
-        dry_out_dir.mkdir(parents=True, exist_ok=True)
-
     written = 0
     skipped_existing = 0
-    missing_archive = []
+    unpriced = []
     for date_str in dates:
         key = f"{PRINT_PRICES_PREFIX}{date_str}.json"
-        if not args.force and not args.dry_run and r2.object_exists(r2_client, bucket, key):
+        if r2.object_exists(r2_client, bucket, key):
             skipped_existing += 1
-            print(f"  {date_str}: exists, skipping (use --force to overwrite)")
+            print(f"  {date_str}: exists, skipping")
             continue
 
         archive_path = download_archive(date_str, cache_dir, up.TCGCSV_USER_AGENT)
         if archive_path is None:
-            missing_archive.append(date_str)
+            unpriced.append(date_str)
             print(f"  {date_str}: no archive available, skipping")
             continue
 
@@ -372,23 +301,23 @@ def main():
             seven_zip, archive_path, date_str, group_products.keys(), cache_dir
         )
         day_prices = build_date_prices(group_products, prices_by_group)
+        if not day_prices:
+            # A file with no prices would count as done, and no later run would replace it.
+            unpriced.append(date_str)
+            print(f"  {date_str}: archive holds no prices for these prints, skipping")
+            continue
         artifact = assemble_artifact(date_str, day_prices)
 
-        if args.dry_run:
-            out_path = dry_out_dir / f"{date_str}.json"
-            out_path.write_text(json.dumps(artifact, separators=(",", ":")))
-            print(f"  {date_str}: {len(day_prices)} prints priced -> {out_path} (dry-run)")
-        else:
-            if not written:
-                up.mark_repair_unfinished(r2_client, bucket, args.marker, dates)
-            upload_artifact(r2_client, bucket, date_str, artifact)
-            print(f"  {date_str}: {len(day_prices)} prints priced -> R2 {key}")
+        if not written:
+            up.mark_repair_unfinished(r2_client, bucket, args.marker, dates)
+        upload_artifact(r2_client, bucket, date_str, artifact)
+        print(f"  {date_str}: {len(day_prices)} prints priced -> R2 {key}")
         written += 1
 
     print("\n" + "=" * 60)
     print(f"Done. Wrote {written}, skipped {skipped_existing} existing.")
-    if missing_archive:
-        print(f"No archive for {len(missing_archive)} dates: {missing_archive}")
+    if unpriced:
+        print(f"No prices for {len(unpriced)} dates: {unpriced}")
     if unmapped:
         print(f"Unmapped sets (unpriced prints): {unmapped}")
 

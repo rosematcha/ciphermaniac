@@ -17,13 +17,12 @@ Requires a 7z binary (7zz/7z/7za) for the PPMd archives.
 
 Usage:
   R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... \
-  python3 .github/scripts/backfill-price-history.py [--dry-run] [--days N] \
+  python3 .github/scripts/backfill-price-history.py [--days N] \
       [--cache-dir DIR]
 """
 
 import argparse
 import importlib.util
-import json
 import time
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
@@ -52,7 +51,6 @@ def build_history(daily_prices, dates):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true", help="write locally, skip R2 upload")
     parser.add_argument("--days", type=int, default=up.HISTORY_WINDOW_DAYS)
     parser.add_argument("--cache-dir", default=".price-archives")
     parser.add_argument("--online-master", help="staged online master.json key (default: the released one)")
@@ -144,12 +142,6 @@ def main():
     history = build_history(daily_prices, dates)
     total_points = sum(len(v) for v in history.values())
     print(f"\nRebuilt history: {len(history)} cards, {total_points} change points")
-
-    if args.dry_run:
-        out_path = cache_dir / "prices-history.rebuilt.json"
-        out_path.write_text(json.dumps({"history": history}, separators=(",", ":")))
-        print(f"Dry run: wrote {out_path}")
-        return
 
     up.mark_repair_unfinished(r2_client, bucket, args.marker)
     up.upload_price_history_to_r2(r2_client, bucket, history)

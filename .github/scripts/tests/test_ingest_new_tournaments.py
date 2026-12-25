@@ -9,11 +9,9 @@ scheduled job ever notices.
 
 import importlib.util
 import json
-import os
 import unittest
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
 
 
 def _load_module():
@@ -249,13 +247,6 @@ class PlanIngestTest(unittest.TestCase):
         plan = ingest_module.plan_ingest(published, events)
         self.assertEqual(plan.refresh, ["0003"])
         self.assertEqual(plan.missing, ["0002"])
-
-
-class ParseEnvTest(unittest.TestCase):
-    def test_max_ingest_falls_back_on_junk_and_non_positive(self):
-        for raw, expected in [("", 5), ("nope", 5), ("0", 5), ("-3", 5), ("12", 12)]:
-            with self.subTest(raw=raw), patch.dict(os.environ, {"MAX_INGEST_TEST": raw}):
-                self.assertEqual(ingest_module.parse_int_env("MAX_INGEST_TEST", 5), expected)
 
 
 if __name__ == "__main__":

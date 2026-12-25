@@ -8,7 +8,6 @@ labs.limitlesstcg.com / mew.limitlesstcg.com endpoints and uploads reports to R2
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -18,7 +17,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import requests
 from bs4 import BeautifulSoup
@@ -36,45 +35,12 @@ LIMITLESS_LABS_BASE_URL = "https://labs.limitlesstcg.com"
 LIMITLESS_MEW_BASE_URL = "https://mew.limitlesstcg.com/labs/data/tcg"
 DIVISION = "MA"
 
-LOCAL_EXPORT_DIR = os.environ.get("LOCAL_EXPORT_DIR")
 CARD_TYPES_KEY = "assets/data/card-types.json"
-LOCAL_CARD_TYPES_PATH = Path("public") / "assets" / "data" / "card-types.json"
 
-FETCH_CONCURRENCY = int(os.environ.get("LABS_FETCH_CONCURRENCY", "20"))
-HTTP_TIMEOUT = int(os.environ.get("LABS_HTTP_TIMEOUT", "20"))
-HTTP_RETRIES = int(os.environ.get("LABS_HTTP_RETRIES", "4"))
+FETCH_CONCURRENCY = 20
+HTTP_TIMEOUT = 20
+HTTP_RETRIES = 4
 
-# Placement-based success tags
-PLACEMENT_TAG_RULES = [
-    {"tag": "winner", "maxPlacing": 1, "minPlayers": 2},
-    {"tag": "top2", "maxPlacing": 2, "minPlayers": 4},
-    {"tag": "top4", "maxPlacing": 4, "minPlayers": 8},
-    {"tag": "top8", "maxPlacing": 8, "minPlayers": 16},
-    {"tag": "top16", "maxPlacing": 16, "minPlayers": 32},
-]
-PERCENT_TAG_RULES = [
-    {"tag": "top10", "fraction": 0.1, "minPlayers": 20},
-    {"tag": "top25", "fraction": 0.25, "minPlayers": 12},
-    {"tag": "top50", "fraction": 0.5, "minPlayers": 8},
-]
-
-REPORT_VERSION = "3.1"
-
-# Month mapping for date parsing
-_MONTHS = {
-    "january": 1,
-    "february": 2,
-    "march": 3,
-    "april": 4,
-    "may": 5,
-    "june": 6,
-    "july": 7,
-    "august": 8,
-    "september": 9,
-    "october": 10,
-    "november": 11,
-    "december": 12,
-}
 _START_DATE_RE = re.compile(
     r"^([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?"
     r"(?:\s*[\-–]\s*(?:(?:[A-Za-z]+)\s+)?\d{1,2}(?:st|nd|rd|th)?)?,\s*(\d{4})$"
@@ -114,16 +80,6 @@ def repair_text(value: Optional[str]) -> Optional[str]:
 
 
 def load_card_types_database(r2_client, bucket_name):
-    if LOCAL_CARD_TYPES_PATH.is_file():
-        try:
-            data = json.loads(LOCAL_CARD_TYPES_PATH.read_text(encoding="utf-8"))
-            print(f"Loaded card types database from {LOCAL_CARD_TYPES_PATH}")
-            return data
-        except json.JSONDecodeError:
-            print(f"Warning: Failed to parse {LOCAL_CARD_TYPES_PATH}")
-    if not r2_client:
-        print("Card types database unavailable (no R2 client)")
-        return {}
     result = r2.read_json(r2_client, bucket_name, CARD_TYPES_KEY)
     if result.status == "missing":
         print("Card types database not found in R2; continuing without enrichment")
@@ -161,13 +117,6 @@ def enrich_card_entry(card, card_types_db):
             enriched["aceSpec"] = True
 
     return enriched
-
-
-def anonymize_name(name: str, anonymize: bool) -> str:
-    if not anonymize or not name:
-        return name
-    digest = hashlib.sha1(name.encode("utf-8")).hexdigest()[:10]
-    return f"Player-{digest}"
 
 
 def request_with_retries(session, method, url, retries=HTTP_RETRIES, backoff_factor=0.5, **kwargs):
@@ -208,14 +157,6 @@ def get_soup(url: str, session: requests.Session):
     return BeautifulSoup(resp.text, "html.parser"), resp.text
 
 
-def parse_start_date(text: str):
-    if not text:
-        return None, None
-    t = text.strip()
-    iso = extract_start_date_from_text(t)
-    return iso, t
-
-
 def extract_start_date_from_text(text: Optional[str]) -> Optional[str]:
     if not text:
         return None
@@ -226,24 +167,14 @@ def extract_start_date_from_text(text: Optional[str]) -> Optional[str]:
     m = _START_DATE_RE.search(t)
     if not m:
         return None
-    month_name = m.group(1).lower()
-    day = int(m.group(2))
-    year = int(m.group(3))
-    month = _MONTHS.get(month_name)
-    if not month:
-        return None
     try:
-        return datetime(year, month, day, tzinfo=timezone.utc).date().isoformat()
-    except Exception:
+        return datetime.strptime(" ".join(m.groups()), "%B %d %Y").date().isoformat()
+    except ValueError:
         return None
 
 
-def resolve_reference_to_labs_code(input_value: str, session: requests.Session) -> Tuple[str, str, Optional[str]]:
-    """
-    Resolve any supported input into a labs code.
-
-    Returns (labs_code_4_digits, source_url, limitless_tournament_url_or_none)
-    """
+def resolve_reference_to_labs_code(input_value: str, session: requests.Session) -> str:
+    """Resolve any supported input into a four-digit labs code."""
     raw = (input_value or "").strip()
     if not raw:
         raise ValueError("Empty tournament input")
@@ -251,12 +182,11 @@ def resolve_reference_to_labs_code(input_value: str, session: requests.Session) 
     # labs URL variants
     labs_match = re.search(r"labs\.limitlesstcg\.com/(\d{4})", raw)
     if labs_match:
-        code = labs_match.group(1)
-        return code, f"{LIMITLESS_LABS_BASE_URL}/{code}/standings", None
+        return labs_match.group(1)
 
     # explicit labs code
     if re.fullmatch(r"\d{4}", raw):
-        return raw, f"{LIMITLESS_LABS_BASE_URL}/{raw}/standings", None
+        return raw
 
     # Limitless tournament URL or ID
     limitlesstcg_id = None
@@ -276,8 +206,7 @@ def resolve_reference_to_labs_code(input_value: str, session: requests.Session) 
         text = html_text or ""
         link_match = re.search(r"https://labs\.limitlesstcg\.com/(\d{4})/standings", text)
         if link_match:
-            code = link_match.group(1)
-            return code, f"{LIMITLESS_LABS_BASE_URL}/{code}/standings", tournament_url
+            return link_match.group(1)
 
         raise ValueError(
             "Could not map Limitless tournament to Labs. Provide a Labs URL/code directly "
@@ -338,7 +267,6 @@ def fetch_labs_page_metadata(code: str, session: requests.Session) -> Dict[str, 
         "dateText": repair_text(date_text),
         "players": players,
         "country": country,
-        "sourceUrl": url,
     }
 
 
@@ -383,28 +311,6 @@ def fetch_player_matches(session: requests.Session, tournament_id: int, tp_id: i
     return message
 
 
-def determine_placement_tags(placing: Any, players: Any) -> List[str]:
-    place = int(placing) if isinstance(placing, (int, float)) or str(placing).isdigit() else None
-    field_size = int(players) if isinstance(players, (int, float)) or str(players).isdigit() else None
-    if not place or not field_size or place <= 0 or field_size <= 1:
-        return []
-
-    tags: List[str] = []
-
-    for rule in PLACEMENT_TAG_RULES:
-        if field_size >= rule["minPlayers"] and place <= rule["maxPlacing"]:
-            tags.append(rule["tag"])
-
-    for rule in PERCENT_TAG_RULES:
-        if field_size < rule["minPlayers"]:
-            continue
-        cutoff = max(1, int((field_size * rule["fraction"] + 0.999999999)))
-        if place <= cutoff:
-            tags.append(rule["tag"])
-
-    return tags
-
-
 def to_card_entries(decklist: Dict[str, Any], card_types_db: Dict[str, Any]) -> List[Dict[str, Any]]:
     if not isinstance(decklist, dict):
         return []
@@ -439,38 +345,6 @@ def to_card_entries(decklist: Dict[str, Any], card_types_db: Dict[str, Any]) -> 
     return cards
 
 
-def build_deck_hash(cards: List[Dict[str, Any]]) -> str:
-    canonical_card_list = sorted(
-        [f"{c.get('count', 0)}x{c.get('name', '')}{c.get('set', '')}{c.get('number', '')}" for c in cards]
-    )
-    return hashlib.sha1(json.dumps(canonical_card_list).encode("utf-8")).hexdigest()
-
-
-def extract_player_outcome(player_tp_id: int, match_row: Dict[str, Any]) -> str:
-    p1_id = match_row.get("p1_id")
-    p2_id = match_row.get("p2_id")
-    winner = match_row.get("winner")
-
-    if p2_id is None or p1_id is None:
-        if winner == player_tp_id:
-            return "bye"
-        if winner == -1:
-            return "unpaired"
-        if winner == 0:
-            return "tie"
-        return "unknown"
-
-    if winner == 0:
-        return "tie"
-    if winner == -1:
-        return "double_loss"
-    if winner == player_tp_id:
-        return "win"
-    if winner == p1_id or winner == p2_id:
-        return "loss"
-    return "unknown"
-
-
 def canonical_match_key(match_row: Dict[str, Any]) -> Optional[str]:
     round_num = match_row.get("round")
     phase = match_row.get("phase") or 0
@@ -488,39 +362,27 @@ def canonical_match_key(match_row: Dict[str, Any]) -> Optional[str]:
     return f"r{round_num}:p{phase}:{lo}:{hi}"
 
 
-def ensure_archetype(value: Optional[str]) -> str:
-    v = (value or "").strip()
-    return v if v else "Unknown"
-
-
 def main():
-    tournament_input = os.environ.get("LIMITLESS_INPUT") or os.environ.get("LIMITLESS_URL")
-    anonymize = os.environ.get("ANONYMIZE", "false").lower() == "true"
-
+    tournament_input = os.environ.get("LIMITLESS_INPUT")
     r2_account_id = os.environ.get("R2_ACCOUNT_ID")
     r2_access_key_id = os.environ.get("R2_ACCESS_KEY_ID")
     r2_secret_access_key = os.environ.get("R2_SECRET_ACCESS_KEY")
     r2_bucket_name = os.environ.get("R2_BUCKET_NAME", "ciphermaniac-reports")
 
     if not tournament_input:
-        print("Error: LIMITLESS_INPUT (or LIMITLESS_URL) environment variable not set")
+        print("Error: LIMITLESS_INPUT environment variable not set")
         sys.exit(1)
 
-    if LOCAL_EXPORT_DIR:
-        print(f"Local export mode enabled (output -> {LOCAL_EXPORT_DIR})")
-        r2_client = None
-    else:
-        if not all([r2_account_id, r2_access_key_id, r2_secret_access_key]):
-            print("Error: R2 credentials not set")
-            sys.exit(1)
+    if not all([r2_account_id, r2_access_key_id, r2_secret_access_key]):
+        print("Error: R2 credentials not set")
+        sys.exit(1)
 
-        r2_client = r2.make_r2_client(r2_account_id, r2_access_key_id, r2_secret_access_key)
-
+    r2_client = r2.make_r2_client(r2_account_id, r2_access_key_id, r2_secret_access_key)
     card_types_db = load_card_types_database(r2_client, r2_bucket_name)
     session = requests.Session()
 
     try:
-        labs_code, source_url, mapped_limitless_url = resolve_reference_to_labs_code(tournament_input, session)
+        labs_code = resolve_reference_to_labs_code(tournament_input, session)
     except Exception as exc:
         print(f"Error resolving tournament input '{tournament_input}': {exc}")
         sys.exit(1)
@@ -536,24 +398,17 @@ def main():
     tournament_name = repair_text(tournament_meta.get("name")) or labs_page_meta.get("name") or f"Tournament {labs_code}"
     date_text = repair_text(tournament_meta.get("date")) or labs_page_meta.get("dateText") or ""
     tournament_name = repair_text(tournament_name) or f"Tournament {labs_code}"
-    start_date_iso, start_date_text = parse_start_date(date_text)
+    start_date_iso = extract_start_date_from_text(date_text)
     players_total = int(tournament_meta.get("players") or labs_page_meta.get("players") or len(standings) or 0)
 
     metadata = {
         "name": tournament_name,
-        "sourceUrl": source_url,
-        "sourceUrlInput": tournament_input,
-        "sourceLimitlessUrl": mapped_limitless_url,
-        "labsCode": labs_code,
         "tournamentId": tournament_id,
         "division": DIVISION,
         "date": date_text,
-        "format": None,
         "players": players_total,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
-        "reportVersion": REPORT_VERSION,
         "startDate": start_date_iso,
-        "startDateText": start_date_text,
         "country": labs_page_meta.get("country") or tournament_meta.get("country"),
         "city": tournament_meta.get("city"),
         "type": tournament_meta.get("type"),
@@ -577,7 +432,7 @@ def main():
             {
                 "tpId": tp_id,
                 "playerId": row.get("player_id"),
-                "name": anonymize_name(str(row.get("name") or "Unknown Player"), anonymize),
+                "name": str(row.get("name") or "Unknown Player"),
                 "country": row.get("country"),
                 "placement": row.get("placement"),
                 "points": row.get("points"),
@@ -629,135 +484,19 @@ def main():
                 print(f"Warning: failed to fetch payload for tp_id={tp_id}: {exc}")
                 fetched_player_payloads[tp_id] = {"decklist": None, "matches": []}
 
-    # Build deck analytics rows and per-player matches
-    all_decks = []
-    player_matches = []
-    canonical_matches_map: Dict[str, Dict[str, Any]] = {}
-
-    for row in decklist_rows:
-        tp_id = int(row.get("tp_id"))
-        payload = fetched_player_payloads.get(tp_id, {"decklist": None, "matches": []})
-        decklist_payload = payload.get("decklist")
-        cards = to_card_entries(decklist_payload if isinstance(decklist_payload, dict) else {}, card_types_db)
-
+    # Each player's cards, and every match once: both players' pages list it.
+    source_decklists: Dict[int, List[Dict[str, Any]]] = {}
+    matches: Dict[str, Dict[str, Any]] = {}
+    for tp_id in (int(row["tp_id"]) for row in decklist_rows):
+        payload = fetched_player_payloads[tp_id]
+        cards = to_card_entries(payload["decklist"], card_types_db)
         if not cards:
-            # Decklist marked published but payload missing/empty: exclude from deck analytics.
-            continue
-
-        deck_hash = build_deck_hash(cards)
-        placement = row.get("placement")
-        made_phase2 = int(row.get("day2") or 0) == 1
-        made_topcut = int(row.get("topcut") or 0) == 1
-
-        success_tags = determine_placement_tags(placement, players_total)
-        if made_phase2 and "phase2" not in success_tags:
-            success_tags.append("phase2")
-        if made_topcut and "topcut" not in success_tags:
-            success_tags.append("topcut")
-
-        deck = {
-            "id": deck_hash[:10],
-            "deckId": row.get("deck_id"),
-            "player": anonymize_name(str(row.get("name") or "Unknown Player"), anonymize),
-            "playerId": str(tp_id),
-            "country": row.get("country"),
-            "placement": placement,
-            "archetype": ensure_archetype(row.get("deck_name")),
-            "archetypeId": row.get("deck_id"),
-            "cards": cards,
-            "deckHash": deck_hash,
-            "tournamentId": str(tournament_id),
-            "tournamentName": tournament_name,
-            "tournamentDate": start_date_iso,
-            "tournamentPlayers": players_total,
-            "tournamentFormat": None,
-            "tournamentPlatform": "offline",
-            "tournamentOrganizer": None,
-            "deckSource": "limitless-labs",
-            "successTags": success_tags,
-            "madePhase2": made_phase2,
-            "madeTopCut": made_topcut,
-            "hasDecklist": True,
-        }
-
-        all_decks.append(deck)
-        for match_row in payload.get("matches") or []:
-            round_num = match_row.get("round")
-            if round_num is None:
-                continue
-
-            p1_id = match_row.get("p1_id")
-            p2_id = match_row.get("p2_id")
-
-            if p1_id == tp_id:
-                opponent_id = p2_id
-                opponent_name = match_row.get("p2_name")
-                opponent_country = match_row.get("p2_country")
-                opponent_deck = match_row.get("p2_deck_name") or match_row.get("p2_deck")
-            elif p2_id == tp_id:
-                opponent_id = p1_id
-                opponent_name = match_row.get("p1_name")
-                opponent_country = match_row.get("p1_country")
-                opponent_deck = match_row.get("p1_deck_name") or match_row.get("p1_deck")
-            else:
-                opponent_id = p2_id
-                opponent_name = match_row.get("p2_name")
-                opponent_country = match_row.get("p2_country")
-                opponent_deck = match_row.get("p2_deck_name") or match_row.get("p2_deck")
-
-            outcome = extract_player_outcome(tp_id, match_row)
-
-            player_match = {
-                "id": f"{tp_id}:r{round_num}",
-                "playerId": tp_id,
-                "playerName": anonymize_name(str(row.get("name") or "Unknown Player"), anonymize),
-                "opponentId": opponent_id,
-                "opponentName": anonymize_name(str(opponent_name or ""), anonymize) if opponent_name else None,
-                "opponentCountry": opponent_country,
-                "opponentArchetype": ensure_archetype(opponent_deck) if opponent_deck else None,
-                "playerArchetype": deck.get("archetype"),
-                "round": round_num,
-                "phase": match_row.get("phase"),
-                "table": match_row.get("table"),
-                "completed": int(match_row.get("completed") or 0) == 1,
-                "winnerCode": match_row.get("winner"),
-                "outcome": outcome,
-                "madePhase2": made_phase2,
-                "madeTopCut": made_topcut,
-            }
-            player_matches.append(player_match)
-
-            match_key = canonical_match_key(match_row)
-            if not match_key:
-                continue
-            if match_key not in canonical_matches_map:
-                canonical_matches_map[match_key] = {
-                    "key": match_key,
-                    "round": match_row.get("round"),
-                    "phase": match_row.get("phase"),
-                    "table": match_row.get("table"),
-                    "completed": int(match_row.get("completed") or 0) == 1,
-                    "player1Id": match_row.get("p1_id"),
-                    "player2Id": match_row.get("p2_id"),
-                    "winnerCode": match_row.get("winner"),
-                    "player1Name": anonymize_name(str(match_row.get("p1_name") or ""), anonymize)
-                    if match_row.get("p1_name")
-                    else None,
-                    "player2Name": anonymize_name(str(match_row.get("p2_name") or ""), anonymize)
-                    if match_row.get("p2_name")
-                    else None,
-                    "player1Country": match_row.get("p1_country"),
-                    "player2Country": match_row.get("p2_country"),
-                    "player1Archetype": ensure_archetype(match_row.get("p1_deck_name") or match_row.get("p1_deck"))
-                    if match_row.get("p1_deck") or match_row.get("p1_deck_name")
-                    else None,
-                    "player2Archetype": ensure_archetype(match_row.get("p2_deck_name") or match_row.get("p2_deck"))
-                    if match_row.get("p2_deck") or match_row.get("p2_deck_name")
-                    else None,
-                }
-
-    all_decks.sort(key=lambda d: (d.get("placement") is None, d.get("placement") or 999999, d.get("player") or ""))
-    player_matches.sort(key=lambda m: (m.get("round") or 0, m.get("playerId") or 0))
+            continue  # Marked published, but the list is missing or empty.
+        source_decklists[tp_id] = cards
+        for match_row in payload["matches"]:
+            key = canonical_match_key(match_row)
+            if key:
+                matches.setdefault(key, match_row)
 
     if start_date_iso and tournament_name:
         folder_name = f"{start_date_iso}, {sanitize_for_path(tournament_name)}"
@@ -766,49 +505,27 @@ def main():
     else:
         folder_name = f"Tournament {labs_code}"
 
-    source_decklists = {int(deck["playerId"]): deck["cards"] for deck in all_decks}
     supplemented = merge_supplemental_decks(participants, source_decklists, supplemental_decks(folder_name))
     if supplemented:
         print(f"  Added {supplemented} decklist(s) Labs does not carry, from a committed backfill")
-    source_match_rows = [
-        {
-            "round": record.get("round"),
-            "phase": record.get("phase"),
-            "table": record.get("table"),
-            "completed": record.get("completed"),
-            "p1_id": record.get("player1Id"),
-            "p2_id": record.get("player2Id"),
-            "winner": record.get("winnerCode"),
-        }
-        for record in canonical_matches_map.values()
-    ]
     source_event = build_labs_source_event(
-        labs_code, metadata, participants, source_decklists, source_match_rows
+        labs_code, metadata, participants, source_decklists, list(matches.values())
     )
-    emit_source_path = os.environ.get("EMIT_SOURCE_EVENT")
-    if LOCAL_EXPORT_DIR and not emit_source_path:
-        emit_source_path = str(Path(LOCAL_EXPORT_DIR) / "source-events" / f"{folder_name}.json")
-    if emit_source_path:
-        output_path = Path(emit_source_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(json.dumps(source_event, separators=(",", ":")), encoding="utf-8")
-        print(f"  ✓ Emitted Labs source record to {output_path}")
-    else:
-        repository = Path(__file__).resolve().parents[2]
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", encoding="utf-8") as handle:
-            json.dump(source_event, handle, separators=(",", ":"))
-            handle.flush()
-            subprocess.run(
-                ["npx", "--no-install", "tsx", ".github/scripts/event-cli.ts", "publish-source", "--input", handle.name],
-                cwd=repository,
-                check=True,
-            )
+    repository = Path(__file__).resolve().parents[2]
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", encoding="utf-8") as handle:
+        json.dump(source_event, handle, separators=(",", ":"))
+        handle.flush()
+        subprocess.run(
+            ["npx", "--no-install", "tsx", ".github/scripts/event-cli.ts", "publish-source", "--input", handle.name],
+            cwd=repository,
+            check=True,
+        )
 
     print("\n✓ Process complete!")
     print(f"  Tournament: {folder_name}")
     print(f"  Participants: {len(participants)}")
-    print(f"  Decks (analytics): {len(all_decks)}")
-    print(f"  Player matches: {len(player_matches)}")
+    print(f"  Decks: {len(source_decklists)}")
+    print(f"  Matches: {len(matches)}")
     print("  Published: immutable event pending production promotion")
 
 

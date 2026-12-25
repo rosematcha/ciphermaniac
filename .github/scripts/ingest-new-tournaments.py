@@ -28,8 +28,6 @@ under a new folder and duplicate the event.
 Environment:
   R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_BUCKET_NAME
   DRY_RUN         - list what would be ingested without downloading (default false)
-  MAX_INGEST      - cap per run so a first run cannot fan out unbounded (default 5)
-  ANONYMIZE       - forwarded to download-tournament.py (default false)
   GITHUB_OUTPUT   - when set, receives `pending=<codes>`, the batch this run would ingest
 """
 
@@ -40,7 +38,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -57,27 +55,8 @@ LABS_NAME_PATTERN = re.compile(r'<div class="font-bold text-xl">(.*?)</div>', re
 # Start month and day, then the year that closes the range ("November 2–3, 2024").
 LABS_DATE_PATTERN = re.compile(r"\b([A-Z][a-z]+) (\d{1,2})\b[^<]*?(\d{4})\b")
 LABS_CODE_FORMAT = re.compile(r"\d{4}")
-MONTHS = {
-    name: index
-    for index, name in enumerate(
-        [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ],
-        start=1,
-    )
-}
-DEFAULT_MAX_INGEST = 5
+# A cap per run, so a first run cannot fan out unbounded.
+MAX_INGEST = 5
 
 
 def parse_bool_env(name: str, default: bool) -> bool:
@@ -92,28 +71,16 @@ def parse_bool_env(name: str, default: bool) -> bool:
     return default
 
 
-def parse_int_env(name: str, default: int) -> int:
-    raw = os.environ.get(name)
-    if raw is None or raw.strip() == "":
-        return default
-    try:
-        value = int(raw.strip())
-    except ValueError:
-        return default
-    return value if value > 0 else default
-
-
 def entry_folder(entry_html: str) -> str | None:
     """The folder download-tournament.py would name a labs index entry, or None."""
     name_match = LABS_NAME_PATTERN.search(entry_html)
     if not name_match:
         return None
     date_match = LABS_DATE_PATTERN.search(entry_html, name_match.end())
-    month = MONTHS.get(date_match[1]) if date_match else None
-    if not month:
+    if not date_match:
         return None
     try:
-        start = date(int(date_match[3]), month, int(date_match[2]))
+        start = datetime.strptime(" ".join(date_match.groups()), "%B %d %Y").date()
     except ValueError:
         return None
     name = re.sub(r'[<>:"/\\|?*]', "", html.unescape(name_match[1]).strip())
@@ -205,12 +172,11 @@ def plan_ingest(published: dict[str, str | None], events: dict[str, str | None])
     return plan
 
 
-def ingest(code: str, anonymize: bool) -> None:
+def ingest(code: str) -> None:
     """Run download-tournament.py for one labs code, raising on failure."""
     script_path = os.path.join(".github", "scripts", "download-tournament.py")
     env = os.environ.copy()
     env["LIMITLESS_INPUT"] = code
-    env["ANONYMIZE"] = "true" if anonymize else "false"
     subprocess.run([sys.executable, script_path], env=env, check=True)
 
 
@@ -263,8 +229,6 @@ def main() -> int:
     r2_secret_access_key = os.environ.get("R2_SECRET_ACCESS_KEY")
     bucket_name = os.environ.get("R2_BUCKET_NAME", "ciphermaniac-reports")
     dry_run = parse_bool_env("DRY_RUN", False)
-    anonymize = parse_bool_env("ANONYMIZE", False)
-    max_ingest = parse_int_env("MAX_INGEST", DEFAULT_MAX_INGEST)
 
     if not all([r2_account_id, r2_access_key_id, r2_secret_access_key]):
         print("[ingest] Error: R2 credentials not set")
@@ -288,14 +252,14 @@ def main() -> int:
 
     reconcile = parse_bool_env("RECONCILE_EVENTS", False)
     pending = plan.missing + plan.refresh if reconcile else daily_pending(plan, published, session)
-    batch = pending[:max_ingest]
+    batch = pending[:MAX_INGEST]
     write_output("pending", " ".join(batch))
     if not pending:
         print("[ingest] Nothing to ingest")
         return 0
 
     if len(pending) > len(batch):
-        print(f"[ingest] Ingesting {len(batch)} this run, new events first (MAX_INGEST={max_ingest})")
+        print(f"[ingest] Ingesting {len(batch)} this run, new events first (at most {MAX_INGEST})")
 
     if dry_run:
         print(f"[ingest] Dry run: would ingest {', '.join(batch)}")
@@ -305,7 +269,7 @@ def main() -> int:
     for code in batch:
         print(f"[ingest] Downloading labs {code}...")
         try:
-            ingest(code, anonymize)
+            ingest(code)
         except subprocess.CalledProcessError as error:
             failures.append((code, f"exit code {error.returncode}"))
         except Exception as error:  # noqa: BLE001

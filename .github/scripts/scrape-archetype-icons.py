@@ -17,18 +17,11 @@ snapshot list is read from the decks page's own set selector at run time, so a n
 released set is picked up without editing this file. Each ``(rotation, set)``
 snapshot is scraped and MERGED: an archetype's icon Pokémon are stable across
 formats (Charizard Pidgeot is always charizard + pidgeot), so adding a format only
-fills gaps, never rewrites. Hand-edited keys in the R2 object are preserved too
-(pass --overwrite to force replacement).
+fills gaps, never rewrites. Hand-edited keys in the R2 object are preserved too.
 
 Usage:
     # Rebuild the full SFA→current database (default):
     python .github/scripts/scrape-archetype-icons.py
-
-    # Scrape only specific snapshots (repeatable rotation:set):
-    python .github/scripts/scrape-archetype-icons.py --target 2026:CRI --target 2026:POR
-
-    # Force-replace existing keys from the scrape:
-    python .github/scripts/scrape-archetype-icons.py --overwrite
 """
 
 from __future__ import annotations
@@ -180,13 +173,6 @@ def validate_icons(data) -> None:
         raise ValueError("Invalid archetype icon database")
 
 
-def parse_target(value: str) -> Tuple[str, str]:
-    rotation, sep, set_code = value.partition(":")
-    if not sep or not rotation or not set_code:
-        raise argparse.ArgumentTypeError(f"--target must be 'rotation:set' (got {value!r})")
-    return rotation, set_code
-
-
 def r2_client():
     return make_r2_client(
         os.environ["R2_ACCOUNT_ID"], os.environ["R2_ACCESS_KEY_ID"], os.environ["R2_SECRET_ACCESS_KEY"]
@@ -210,21 +196,8 @@ def publish_icons(mapping: Dict[str, List[str]]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--publish", action="store_true", help="Publish the validated icon map to R2.")
-    parser.add_argument(
-        "--target",
-        dest="targets",
-        action="append",
-        type=parse_target,
-        metavar="ROTATION:SET",
-        help="Scrape only this rotation:set snapshot (repeatable). Defaults to the full SFA→current set.",
-    )
-    parser.add_argument(
-        "--overwrite",
-        action="store_true",
-        help="Replace existing keys instead of preserving hand-edited values.",
-    )
     args = parser.parse_args()
-    targets = args.targets or discover_targets()
+    targets = discover_targets()
 
     scraped: Dict[str, List[str]] = {}
     for index, (rotation, set_code) in enumerate(targets):
@@ -248,11 +221,8 @@ def main() -> int:
     # merges onto nothing and writes a scrape-only cache file; only a --publish
     # run (which has the credentials) preserves hand-edited keys.
     existing = load_existing() if args.publish else {}
-    if args.overwrite:
-        merged = {**existing, **scraped}
-    else:
-        # Preserve hand-edited keys; only add archetypes we didn't already have.
-        merged = {**scraped, **existing}
+    # Preserve hand-edited keys; only add archetypes we didn't already have.
+    merged = {**scraped, **existing}
 
     # These are deliberately absent from the Limitless deck index, so every
     # refresh must restore their manual representative icon.
