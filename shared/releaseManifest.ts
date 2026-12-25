@@ -11,6 +11,7 @@
  * @module shared/releaseManifest
  */
 
+import { PACKED_RELEASE, packedPath } from './data/build/packed';
 import {
   type ReleaseManifest,
   type ReleaseScope,
@@ -38,6 +39,8 @@ export interface ReleaseResolver {
   readonly releaseId: string | null;
   /** Resolve a scope artifact to a full path (release-immutable or legacy). */
   scopePath(scope: ReleaseScope, relativePath: string): string;
+  /** The path a browser asks for within a root: the packed twin, in a release that stores them. */
+  browserPath(relativePath: string): string;
   /** Resolve an event artifact, or null when the event is not directly linked. */
   eventPath(eventId: string, relativePath: string): string | null;
 }
@@ -58,6 +61,7 @@ export function createReleaseResolver(embedded: unknown): ReleaseResolver {
       isReleaseAware: false,
       releaseId: null,
       scopePath: (scope: ReleaseScope, relativePath: string) => joinLegacy(LEGACY_SCOPE_ROOTS[scope], relativePath),
+      browserPath: (relativePath: string) => relativePath,
       eventPath: (_eventId: string, _relativePath: string) => null
     });
   }
@@ -75,6 +79,7 @@ export function createReleaseResolver(embedded: unknown): ReleaseResolver {
     isReleaseAware: true,
     releaseId: frozen.releaseId,
     scopePath: (scope: ReleaseScope, relativePath: string) => resolveScopePath(frozen, scope, relativePath),
+    browserPath: frozen.dependencies.packing === PACKED_RELEASE.packing ? packedPath : relativePath => relativePath,
     eventPath: (eventId: string, relativePath: string) => resolveEventPath(frozen, eventId, relativePath)
   });
 }

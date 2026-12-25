@@ -15,6 +15,7 @@ import { type _Object, CopyObjectCommand } from '@aws-sdk/client-s3';
 import { requireEnv } from './lib/env.ts';
 import { createR2Client, putJson, readJson, runR2Batch, withR2Retry } from './lib/r2.mjs';
 import { listR2Objects } from './lib/r2Inventory.mjs';
+import { PACKED_ROOT } from '../../shared/data/build/packed';
 import { createR2ObjectStore } from './lib/build/r2ObjectStore.mjs';
 import { loadEventSources } from './lib/build/productionRelease.ts';
 import { updatePointer } from '../../shared/data/build/channel.ts';
@@ -188,7 +189,7 @@ async function listRoot(r2: Bucket, prefix: string): Promise<_Object[]> {
 /** One event's new root ('preview' when not writing), or null when it gets no rounds. */
 async function backfillEvent(r2: Bucket, folder: string, root: string, write: boolean): Promise<string | null> {
   const prefix = `${root.replace(/^\/+/, '')}/`;
-  const objects = await listRoot(r2, prefix);
+  const objects = (await listRoot(r2, prefix)).filter(object => !object.Key?.startsWith(prefix + PACKED_ROOT));
   const keys = objects.map(object => (object.Key ?? '').slice(prefix.length));
   const read = (path: string): Promise<unknown> => readJson(r2.client, r2.bucket, `${prefix}${path}`);
   const complete = (await read('_complete.json')) as { objectCount?: unknown } | null;

@@ -203,7 +203,7 @@ test(
       return {
         root,
         online: [...stored.keys()]
-          .filter(key => key.startsWith(`${online.slice(1)}/`))
+          .filter(key => key.startsWith(`${online.slice(1)}/`) && !key.includes('/_packed/'))
           .map(key => key.split('/').at(-1)),
         files: Object.fromEntries(extras.map(name => [name, read(name)])),
         red: (await readFile(env, 'utf8')).includes('EXTRAS_STALE=true')
