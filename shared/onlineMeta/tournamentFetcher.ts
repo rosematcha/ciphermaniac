@@ -405,7 +405,6 @@ const DIAGNOSTIC_LISTS = [
   'detailsFetchFailures',
   'excludedTournaments',
   'standingsFetchFailures',
-  'invalidStandingsPayload',
   'entriesWithoutDecklists',
   'entriesWithoutPlacing',
   'tournamentsBelowMinimum'
@@ -457,20 +456,15 @@ async function fetchStandingsRows(
   fetchJson: typeof fetchLimitlessJson,
   env: LimitlessEnv | undefined
 ): Promise<StandingsRow[] | null> {
-  let raw: unknown;
+  let decoded: ReturnType<typeof decodeStandings>;
   try {
-    raw = await fetchJson(`/tournaments/${tournament.id}/standings`, { env });
+    decoded = decodeStandings(await fetchJson(`/tournaments/${tournament.id}/standings`, { env }));
   } catch (error) {
     const message = (error as { message?: string })?.message || 'Unknown standings fetch error';
     console.warn('Failed to fetch standings', tournament.id, message);
     diag.standingsFetchFailures.push({ tournamentId: tournament.id, name: tournament.name, message });
     return null;
   }
-  if (!Array.isArray(raw)) {
-    diag.invalidStandingsPayload.push({ tournamentId: tournament.id, name: tournament.name });
-    return null;
-  }
-  const decoded = decodeStandings(raw);
   const breakage = detectDecodeBreakage(decoded, `standings for ${tournament.name}`);
   if (breakage) {
     console.warn(`[online-meta] ${breakage}`);

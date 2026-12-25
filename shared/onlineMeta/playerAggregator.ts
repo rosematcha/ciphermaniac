@@ -1059,8 +1059,10 @@ async function loadBuildSlices(
     options.fingerprintOf &&
     previous.identityRevision === IDENTITY_OVERRIDES_REVISION &&
     previous.builderRevision === options.builderRevision;
-  if (!incremental) {
-    return { slices: await runWithConcurrency(keys, concurrency, load), affected: undefined };
+  const index = incremental ? await getJson<PlayerIndexEntry[]>(env, INDEX_KEY) : null;
+  // An index that can't be read can't be updated: read every event and write it anew.
+  if (!incremental || !Array.isArray(index)) {
+    return { slices: await runWithConcurrency(keys, concurrency, load), affected: undefined, index: [] };
   }
   const changed = new Set(
     [...keys, ...previous.tournamentKeys].filter(key => previous.fingerprints?.[key] !== options.fingerprintOf?.(key))
@@ -1080,7 +1082,7 @@ async function loadBuildSlices(
   const slices = [...changedSlices, ...(await runWithConcurrency(remaining, concurrency, load))];
   // In list order, as a full build reads them, so both write the same bytes.
   slices.sort((a, b) => keys.indexOf(a?.key ?? '') - keys.indexOf(b?.key ?? ''));
-  return { slices, affected };
+  return { slices, affected, index };
 }
 
 function preserveUnchanged(
@@ -1190,13 +1192,13 @@ async function rebuildPlayers(
   previous: PlayerAggregateManifestV2 | null,
   options: AggregateOptions & { stored: PlayerAggregateManifestV2 | null }
 ): Promise<BuildPlayerAggregatesResult> {
-  const { slices, affected } = await loadBuildSlices(env, keys, previous, options);
+  const { slices, affected, index } = await loadBuildSlices(env, keys, previous, options);
   assertEveryEventLoaded(slices, options);
   const { accs, fingerprints, scanned } = foldSlices(slices, keys, affected ? previous : null, affected);
   const generatedAt = new Date().toISOString();
   const plan = planWrites(accs, generatedAt, previous);
   if (affected && previous) {
-    preserveUnchanged(plan, previous, affected, (await getJson<PlayerIndexEntry[]>(env, INDEX_KEY)) ?? []);
+    preserveUnchanged(plan, previous, affected, index);
   }
   const manifest: PlayerAggregateManifestV2 = {
     generatedAt,
