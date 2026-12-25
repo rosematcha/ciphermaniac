@@ -92,13 +92,9 @@ export interface ExcludedTournament {
 export interface DiagnosticsCollector {
   /** Tournaments whose /details fetch threw (transient/network/API failures). */
   detailsFetchFailures?: Array<{ tournamentId: string; name: string; message: string }>;
-  detailsWithoutDecklists?: Array<{ tournamentId: string; name: string }>;
-  detailsOffline?: Array<{ tournamentId: string; name: string }>;
-  detailsUnsupportedFormat?: Array<{ tournamentId: string; name: string; format: string }>;
   /** Tournaments dropped by the hand-maintained exclusion config. */
   excludedTournaments?: ExcludedTournament[];
   standingsFetchFailures?: Array<{ tournamentId: string; name: string; message: string }>;
-  entriesWithoutDecklists?: Array<{ tournamentId: string; player: string }>;
   entriesWithoutPlacing?: Array<{ tournamentId: string; name: string; player: string }>;
   tournamentsBelowMinimum?: Array<{ tournamentId: string; name: string; players?: number | null; fieldSize?: number }>;
   /** Per-tournament field counts, keyed by tournament id. */
@@ -121,35 +117,18 @@ export interface FetchTournamentsOptions extends BaseOptions {
   exclusions?: import('./exclusions').CompiledExclusions | null;
   pageSize?: number;
   maxPages?: number;
-  detailsConcurrency?: number;
-  /**
-   * Fraction of tournament-detail fetches allowed to fail before the run is
-   * aborted (throws) rather than silently publishing trends from the survivors.
-   * Default 0.25.
-   */
-  maxDetailsFailureRatio?: number;
-  /**
-   * Absolute number of detail-fetch failures always tolerated regardless of the
-   * ratio (covers tiny windows). Default 2.
-   */
-  detailsFailureAllowance?: number;
 }
 
 /** Options for gatherDecks */
 export interface GatherDecksOptions extends BaseOptions {
   /** Card type data used to tag trainers and energy; heuristics fill in without it. */
   cardTypesDb?: import('../data/cardTypesDatabase').CardTypesDatabase | null;
-  standingsConcurrency?: number;
   /**
    * Smallest field (players with a placing) an event needs to contribute
    * decks. Default 8: below that a single result moves an archetype's share
    * for the day by whole points.
    */
   minFieldPlayers?: number;
-  /** Fraction of standings fetches allowed to fail before the run aborts. Default 0.25. */
-  maxStandingsFailureRatio?: number;
-  /** Absolute standings-fetch failures always tolerated. Default 2. */
-  standingsFailureAllowance?: number;
 }
 
 /** Options for buildTrendReport */
@@ -230,7 +209,7 @@ export interface TrendTournamentInput {
 }
 
 // Player-aggregate types live in `shared/playerTypes.ts` so the cron-side
-// writer (functions/lib/onlineMeta/playerAggregator.ts) and the SPA-side
+// writer (shared/onlineMeta/playerAggregator.ts) and the SPA-side
 // reader (src/pages/PlayerProfilePage.tsx, src/pages/PlayersPage.tsx) can't
 // drift. Re-exported here for the existing in-folder imports.
 export type {

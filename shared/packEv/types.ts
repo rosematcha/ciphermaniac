@@ -4,7 +4,7 @@
  *
  * `.github/scripts/run-pack-ev.ts` builds one payload per set from TCGCSV
  * (card list, market prices, sealed prices) plus the hand-maintained slot model
- * in `config/sealed-ev.json`, and /tools/pack-ev reads it. The slot model is
+ * in `config/pack-ev.json`, and /tools/pack-ev reads it. The slot model is
  * echoed into the payload rather than bundled into the app so the pull rates,
  * the EV the job published, and the simulator the browser runs can never
  * disagree about the same pack.

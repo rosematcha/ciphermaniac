@@ -1,7 +1,7 @@
 /**
  * Cross-tournament player aggregate types.
  *
- * Shared between the cron-side aggregator (`functions/lib/onlineMeta/playerAggregator.ts`)
+ * Shared between the cron-side aggregator (`shared/onlineMeta/playerAggregator.ts`)
  * that writes these files into R2 and the frontend (`src/pages/PlayerProfilePage.tsx`,
  * `src/pages/PlayersPage.tsx`) that reads them back. Keeping them in one place
  * prevents the two sides from drifting — if the writer changes a field, the
@@ -36,17 +36,7 @@ export interface PlayerIndexEntry {
  * for the server-side index ordering (the array preserves that order, so the
  * field itself is dead weight on the wire). Entry order matches `index.json`.
  */
-export interface PlayerIndexSlimEntry {
-  playerId: string;
-  name: string;
-  country?: string;
-  eventCount: number;
-  wins: number;
-  losses: number;
-  day2s: number;
-  topCuts: number;
-  tournamentWins: number;
-}
+export type PlayerIndexSlimEntry = Omit<PlayerIndexEntry, 'lastEventDate'>;
 
 /**
  * Columnar wire format for `players/index-slim.json`. Same data as
@@ -202,8 +192,8 @@ export interface PlayerTournamentEntry {
 export type PlayerRoundOutcome = 'win' | 'loss' | 'tie' | 'double_loss' | 'bye' | 'unpaired' | 'unknown';
 
 /**
- * One round from the player's side. Lives in `players/{playerId}/matches.json`,
- * lazy-fetched by the profile's opened events and its Matchups tab.
+ * One round from the player's side. Lives in the profile's `rounds`, read by
+ * its opened events and its Matchups tab.
  *
  * `opponentName` is the opponent's CURRENT display name, resolved at build time
  * from their own career record, never the name the event recorded — a prior

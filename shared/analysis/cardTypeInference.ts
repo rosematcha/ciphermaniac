@@ -159,29 +159,6 @@ export function inferTrainerType(name: string | null | undefined): string {
     return 'supporter';
   }
 
-  // Item catch-alls (keep broad; many trainers are items)
-  const itemHints = [
-    'ball',
-    'rod',
-    'catcher',
-    'switch',
-    'machine',
-    'basket',
-    'retrieval',
-    'hammer',
-    'potion',
-    'stretcher',
-    'vessel',
-    'candy',
-    'poffin',
-    'powerglass',
-    'energy search',
-    'ultra ball'
-  ];
-  if (itemHints.some(hint => lower.includes(hint))) {
-    return 'item';
-  }
-
   // Default to item for unknown trainers
   return 'item';
 }
