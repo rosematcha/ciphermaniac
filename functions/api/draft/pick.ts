@@ -61,8 +61,7 @@ import {
   readEvent,
   readHolding,
   readWallet,
-  type Stored,
-  walletJson
+  type Stored
 } from '../../lib/draft/db.js';
 import { weekendOf } from '../../../shared/live/draftDay.js';
 import { fieldOpening, readBoardBook, type Ready, step } from '../../lib/draft/house.js';
@@ -160,7 +159,7 @@ async function marketPick(asked: Asked): Promise<Response> {
     delta: changed.delta,
     market: { next, quoted: order.version, opened }
   });
-  return landed ? answer(ready, at, next) : unlanded(ready, at, market, order.version);
+  return landed ? walletResponse(landed, next) : unlanded(ready, at, market, order.version);
 }
 
 /** Why a market pick didn't land: something moved under it, the market, the event, or the wallet from another tab. */
@@ -191,7 +190,7 @@ async function landFixed(
     pick: pick && { body: pick, stake: pick.stake, safe: 'safe' in pick && pick.safe === true, at: pick.at },
     delta: changed.delta
   });
-  return landed ? answer(ready, at) : refused('funds');
+  return landed ? walletResponse(landed) : refused('funds');
 }
 
 async function deckPick({ ready, stored, at, body, now }: Asked): Promise<Response> {
@@ -251,11 +250,7 @@ async function housePick({ ready, stored, at, now }: Asked): Promise<Response> {
     return refused('closed');
   }
   const taken = await claimHouse(ready.db, at, { slug: at.slug, card: card.uid }, HOUSE_AT_MOST);
-  return taken === null ? refused('closed') : answer(ready, at);
-}
-
-async function answer(ready: Ready, at: Placing, market?: unknown): Promise<Response> {
-  return walletResponse(await walletJson(ready.db, at.season, at.account), market);
+  return taken ? walletResponse(taken) : refused('closed');
 }
 
 const KINDS = { market: marketPick, deck: deckPick, card: cardPick, house: housePick };

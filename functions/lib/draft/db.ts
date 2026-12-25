@@ -270,8 +270,11 @@ export interface Placing {
   weekend: string;
 }
 
-const inserted = (results: { results?: unknown[] }[]): number | null =>
-  ((results.at(-1)?.results?.[0] ?? null) as { id: number } | null)?.id ?? null;
+/** Runs a pick's write, whose last statement returns its row, and reads the wallet it leaves in the same trip. */
+async function landed(db: D1Like, { season, account }: Placing, write: D1Statement[]): Promise<string | null> {
+  const results = await db.batch([...write, ...walletStatements(db, season, account)]);
+  return results[write.length - 1].results?.length ? walletText(season, results.slice(write.length)) : null;
+}
 
 /** Which of the account's open picks on the event a change is to: its kind and key, and its outcome or count in the body. */
 export interface Outcome {
@@ -418,9 +421,9 @@ function movesOf(market: boolean): string[] {
  * event, the market (at the version quoted), the open pick, or the wallet
  * changed under it, or the wallet is short. The wallet's riding moves by the
  * stake's change, and what a cancelled market pick sold back below its cost
- * counts in the weekend's net.
+ * counts in the weekend's net. Answers the wallet as it leaves it (`walletJson`), or null.
  */
-export async function changePick(db: D1Like, at: Placing, change: Change): Promise<boolean> {
+export async function changePick(db: D1Like, at: Placing, change: Change): Promise<string | null> {
   const { outcome, open, pick, delta, market } = change;
   const rides = (pick?.stake ?? 0) - (open?.stake ?? 0);
   const placing = [at.season, at.account, delta, at.slug, at.seen, newToken(), at.weekend, rides, rides - delta];
@@ -443,16 +446,15 @@ export async function changePick(db: D1Like, at: Placing, change: Change): Promi
     opened && OPENING.listed,
     rowOf(change)
   ];
-  const results = await db.batch([
+  return landed(db, at, [
     ensureWallet(db, at.season, at.account),
     ...statements.flatMap(sql => (sql ? [prepared(db, sql, params)] : []))
   ]);
-  return inserted(results) !== null;
 }
 
 /** Takes the house offer once an event, while the wallet is nearly out; null if it isn't. */
-export async function claimHouse(db: D1Like, at: Placing, house: HousePick, threshold: number): Promise<number | null> {
-  const results = await db.batch([
+export async function claimHouse(db: D1Like, at: Placing, house: HousePick, threshold: number): Promise<string | null> {
+  return landed(db, at, [
     ensureWallet(db, at.season, at.account),
     db
       .prepare(
@@ -461,7 +463,6 @@ export async function claimHouse(db: D1Like, at: Placing, house: HousePick, thre
       )
       .bind(at.season, at.account, threshold, at.slug, at.seen, JSON.stringify(house), Date.now())
   ]);
-  return inserted(results);
 }
 
 /** Picks as the wallet holds them, by kind, in the order given. */
@@ -485,12 +486,14 @@ function walletOf(
   return wallet;
 }
 
+const balanceOf = (db: D1Like, season: string, account: string) =>
+  db.prepare('SELECT balance FROM draft_wallets WHERE season = ? AND account = ?').bind(season, account);
+
 /** The balance, a fresh wallet's if the account has none yet, and what `picks` selects. */
-async function balanceAnd<T>(db: D1Like, season: string, account: string, picks: D1Statement) {
-  const [wallets, rows] = await db.batch([
-    db.prepare('SELECT balance FROM draft_wallets WHERE season = ? AND account = ?').bind(season, account),
-    picks
-  ]);
+const balanceAnd = async <T>(db: D1Like, season: string, account: string, picks: D1Statement) =>
+  balanceIn<T>(await db.batch([balanceOf(db, season, account), picks]));
+
+function balanceIn<T>([wallets, rows]: { results?: unknown[] }[]) {
   const balance = (wallets.results?.[0] as { balance: number } | undefined)?.balance ?? START_BALANCE;
   return { balance, rows: (rows.results ?? []) as T[] };
 }
@@ -530,13 +533,21 @@ export async function readHolding(db: D1Like, at: Placing, kind: Outcome['kind']
  * of at most 1,000 IDs, since D1 refuses a string over 2 MB.
  */
 export async function walletJson(db: D1Like, season: string, account: string): Promise<string> {
-  const picks = db
+  return walletText(season, await db.batch(walletStatements(db, season, account)));
+}
+
+const walletStatements = (db: D1Like, season: string, account: string) => [
+  balanceOf(db, season, account),
+  db
     .prepare(
       "SELECT kind, group_concat(CASE kind WHEN 'house' THEN body ELSE json_set(body, '$.id', id) END, ',' ORDER BY id) " +
         'AS picks FROM draft_picks WHERE account = ? AND season = ? GROUP BY kind, id / 1000 ORDER BY id / 1000'
     )
-    .bind(account, season);
-  const { balance, rows } = await balanceAnd<{ kind: string; picks: string }>(db, season, account, picks);
+    .bind(account, season)
+];
+
+function walletText(season: string, results: { results?: unknown[] }[]): string {
+  const { balance, rows } = balanceIn<{ kind: string; picks: string }>(results);
   const lists = Object.entries({ picks: 'market', deckPicks: 'deck', cardPicks: 'card', house: 'house' }).map(
     ([name, kind]) =>
       `"${name}":[${rows

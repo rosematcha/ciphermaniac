@@ -49,7 +49,7 @@ import { LIVE_SCHEDULE_KEY } from '../../shared/live/schedule.ts';
 import { accountsDb, calls } from '../__utils__/accounts.ts';
 import { eventState } from '../__utils__/draft/state.ts';
 import { BOOK_JSON, FIXTURE, indexAt, LISTS, LISTS_JSON, RECORDS, roundOf } from '../__utils__/draft/stuttgart.ts';
-import { sqliteD1 } from '../__utils__/sqliteD1.ts';
+import { countingTrips, sqliteD1 } from '../__utils__/sqliteD1.ts';
 
 const SLUG = 'stuttgart-2027';
 /** São Paulo's book with a prediction for each finish: the decks' field shares, for every one. */
@@ -578,17 +578,42 @@ test('a change to an open pick another tab already changed lands nothing', async
   const at = { season: row.season, account: 'id-pat', slug: SLUG, seen: row.sync, weekend: weekendOf(row.state) };
   const outcome = { kind: 'card', key: 'MEG 114', path: '$.exact.copies', value: null, since: 0 } as const;
   const stale = { outcome, open: { id: open.id, stake: 50 }, pick: null, delta: -50 };
-  assert.equal(await changePick(live, at, stale), false);
+  assert.equal(await changePick(live, at, stale), null);
   // A row id freed and taken again by another outcome's pick isn't the pick a stale change read.
   const other = { ...stale, outcome: { ...outcome, key: 'MEG 115' }, open: { id: open.id, stake: 80 }, delta: -80 };
-  assert.equal(await changePick(live, at, other), false);
+  assert.equal(await changePick(live, at, other), null);
   // With no open pick named, a second pick on the outcome can't open beside the first.
   const beside = { outcome, open: null, pick: { body: open, stake: 10, at: 0 }, delta: 10 };
-  assert.equal(await changePick(live, at, beside), false);
+  assert.equal(await changePick(live, at, beside), null);
   assert.deepEqual(
     (await mine(cookie)).cardPicks.map(p => p.stake),
     [80]
   );
+  // The right one lands, and answers the wallet it leaves in the same trip.
+  const { db, trips } = countingTrips(live);
+  const landed = await changePick(db, at, { ...stale, open: { id: open.id, stake: 80 }, delta: -80 });
+  assert.equal(trips(), 1);
+  assert.deepEqual(JSON.parse(landed!), await mine(cookie));
+});
+
+test('a pick is saved and answered in one trip, after the two that read its event and wallet', async () => {
+  await withPlayers();
+  const cookie = await signIn('pat');
+  const orders = [
+    { kind: 'market', market: PLAYER, outcome: 0, version: 0, stake: 10 },
+    { kind: 'deck', deck: 'Slowking', tier: 'cut', revision: '', stake: 10 },
+    { kind: 'card', card: 'MEG 114', revision: await quotedOn(), stake: 10 },
+    { kind: 'house' }
+  ];
+  for (const order of orders) {
+    if (order.kind === 'house') {
+      live.raw.exec('UPDATE draft_wallets SET balance = 0');
+    }
+    const { db, trips } = countingTrips(live);
+    env = { ...env, LIVE_DB: db };
+    assert.equal((await send(cookie, order)).status, 200);
+    assert.equal(trips(), 3, order.kind);
+  }
 });
 
 test('a whole stake only: a fractional market pick is refused', async () => {
