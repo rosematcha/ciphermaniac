@@ -1,3 +1,10 @@
+import { matchesGlob } from 'node:path';
+
+/** Whether a repository path is in the coverage scope `.c8rc.json` sets. */
+export function inCoverageScope(file, { include, exclude }) {
+  return include.some(glob => matchesGlob(file, glob)) && !exclude.some(glob => matchesGlob(file, glob));
+}
+
 /** Added line numbers from a zero-context, single-file Git diff. */
 export function addedLines(diff) {
   const result = new Set();

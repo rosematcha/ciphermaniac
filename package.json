@@ -50,7 +50,7 @@
     "upload:sourcemaps": "sentry sourcemap upload",
     "check:functions": "mkdir -p .cache && npm run build:functions -- --outdir .cache/functions-build --output-routes-path .cache/functions-routes.json",
     "knip:production": "knip --production --include files,dependencies,unlisted,unresolved",
-    "verify:static": "npm run format:check && npm run validate && npm run knip && npm run knip:production && npm run check:architecture && npm run lint:python && npm run lint:workflows && npm run check:metadata && npm run check:generated",
+    "verify:static": "node scripts/verify-static.mjs",
     "verify:tests": "npm run test:coverage && npm run coverage:check && npm run coverage:check:domain && npm run coverage:check:core && npm run coverage:check:changed && npm run test:python",
     "verify:build": "VITE_SENTRY_DSN=${VITE_SENTRY_DSN-https://0@sentry.invalid/0} npm run build && npm run check:bundle && npm run check:functions",
     "format:check": "prettier --check package.json package-lock.json 'tsconfig*.json' '*.config.{ts,mjs}' .dependency-cruiser.cjs 'config/quality/*.json' '.github/workflows/*.yml'",

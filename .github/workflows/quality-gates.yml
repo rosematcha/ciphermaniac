@@ -41,6 +41,9 @@ jobs:
             base=$(git merge-base origin/main HEAD)
             echo "QUALITY_BASE=$base" >> "$GITHUB_ENV"
           fi
+      - name: Reject commits still waiting for an autosquash
+        if: ${{ !steps.earlier.outputs.run }}
+        run: '! git log --format=%s "$QUALITY_BASE..HEAD" | grep -E "^(fixup|squash|amend)! "'
       - if: ${{ !steps.earlier.outputs.run }}
         uses: ./.github/actions/setup
         with:

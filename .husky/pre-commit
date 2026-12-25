@@ -2,4 +2,11 @@
 set -eu
 
 ./node_modules/.bin/lint-staged
-node scripts/check-index.mjs
+# One hook at a time on this machine; macOS has no flock.
+if command -v flock >/dev/null; then
+  lock="${XDG_RUNTIME_DIR:-/tmp}/ciphermaniac-hook.lock"
+  flock -n "$lock" true || echo "Waiting for another commit's checks to finish..."
+  flock "$lock" node scripts/check-index.mjs
+else
+  node scripts/check-index.mjs
+fi

@@ -8,7 +8,7 @@ if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
 	exit 1
 fi
 
-if ! head -n 1 "$msg_file" | grep -Eq '^(feat|fix|chore|refactor|docs|test|perf|build|ci|style|revert)(\([^()]+\))?!?: .+'; then
+if ! head -n 1 "$msg_file" | grep -Eq '^((fixup|squash|amend)! )*(feat|fix|chore|refactor|docs|test|perf|build|ci|style|revert)(\([^()]+\))?!?: .+'; then
   echo "commit-msg: use a Conventional Commit, e.g. fix: handle missing reports" >&2
   exit 1
 fi

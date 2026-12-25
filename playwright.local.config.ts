@@ -47,7 +47,8 @@ export default defineConfig({
       command: `npx vite build --config tests/e2e/release-build.config.ts --outDir .cache/e2e-dist && npx vite preview --config tests/e2e/release-build.config.ts --outDir .cache/e2e-dist --host 127.0.0.1 --port ${PREVIEW_PORT} --strictPort`,
       url: `http://127.0.0.1:${PREVIEW_PORT}/`,
       reuseExistingServer: false,
-      timeout: 120_000,
+      // The commit hook builds beside every other check.
+      timeout: 300_000,
       env: { VITE_DATA_ORIGIN: FIXTURE_ORIGIN, VITE_SENTRY_DSN: 'https://0@sentry.invalid/0' }
     }
   ]
