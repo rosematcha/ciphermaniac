@@ -92,27 +92,3 @@ export interface ArchetypeIndexEntry {
   /** At most two Limitless sprite slugs. */
   icons?: string[];
 }
-
-interface MetaTournamentEntry {
-  id: string;
-  name: string;
-  date: string;
-  format?: string;
-  platform?: string;
-  players?: number;
-  organizer?: string;
-}
-
-export interface MetaReport {
-  name: string;
-  source: string;
-  generatedAt: string;
-  windowStart: string;
-  windowEnd: string;
-  deckTotal: number;
-  tournamentCount: number;
-  archetypeMinPercent?: number;
-  archetypeMax?: number;
-  archetypeMinDecks?: number;
-  tournaments: MetaTournamentEntry[];
-}

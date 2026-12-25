@@ -3,13 +3,10 @@ import { createMemo, createResource, For, lazy, onMount, Show, Suspense } from '
 import { A } from '@solidjs/router';
 import {
   fetchArchetypes,
-  fetchMeta,
   fetchOnlineArchetypes,
   fetchOnlineWeeklyReport,
   fetchTournamentsList,
   fetchUpcomingTournaments,
-  majorTournaments,
-  tournamentDate,
   type WeeklyArchetype,
   type WeeklyReport
 } from '../lib/data';
@@ -22,6 +19,7 @@ import { formatPercent } from '../lib/format';
 import { latestValue, resolved } from '../lib/resource';
 import { useTournament } from '../lib/tournamentContext';
 import { ONLINE_META_NAME } from '../lib/constants';
+import { latestMajor, majorsInWindow } from './home/latestMajor';
 import { MajorsSplit } from './home/MajorsSplit';
 
 // The event band and the movers sit below the gallery, and HomePage is in the
@@ -30,35 +28,7 @@ import { MajorsSplit } from './home/MajorsSplit';
 const EventBand = lazy(() => import('./home/EventBand').then(m => ({ default: m.EventBand })));
 const CardMovers = lazy(() => import('./home/CardMovers').then(m => ({ default: m.CardMovers })));
 
-const LATEST_EVENT_WINDOW_DAYS = 14;
-// Majors whose dates fall within this many days of each other count as the
-// same "weekend cluster" — covers back-to-back Sat/Sun events in different
-// regions (e.g. Utrecht + Campinas on the same weekend).
-const LATEST_EVENT_CLUSTER_DAYS = 3;
 const TOP_ARCHETYPES_COUNT = 10;
-
-/**
- * Majors that finished within the callout's window, newest-first eligible set.
- *
- * Split out of the `latestMajor` resource so the page can answer "will there be
- * a callout?" from the tournaments list alone, without waiting on the size
- * comparison that picks WHICH one. That answer is what gates the reserved slot:
- * reserving on a maybe and then collapsing costs exactly as much as not
- * reserving at all.
- */
-function majorsInWindow(list: string[] | undefined): { t: string; date: Date }[] {
-  if (!list) {
-    return [];
-  }
-  const now = Date.now();
-  const windowMs = LATEST_EVENT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-  return majorTournaments(list)
-    .map(t => ({ t, date: tournamentDate(t) }))
-    .filter(
-      (x): x is { t: string; date: Date } =>
-        x.date !== null && now - x.date.getTime() <= windowMs && x.date.getTime() <= now
-    );
-}
 
 /**
  * Home page.
@@ -96,44 +66,14 @@ export function HomePage() {
   // scope too: an event's tiles must not wear the online week's arrows.
   const weeklyData = () => (isOnlineScope() ? resolved(weekly) : undefined);
 
-  // Find the headline major tournament for the callout. We start from majors
-  // in the latest-event window, then within the most recent "weekend cluster"
-  // (events dated within LATEST_EVENT_CLUSTER_DAYS of each other) we prefer
-  // the one with the most players. This avoids surfacing a smaller late-ID
-  // event over a larger same-weekend event purely because of tournament-ID
-  // ordering — e.g. Campinas (1,725) shouldn't outrank Utrecht (2,150).
-  const [latestMajor] = createResource(tournamentsListData, async list => {
-    const inWindow = majorsInWindow(list);
-    if (inWindow.length === 0) {
-      return null;
-    }
-    const mostRecentMs = Math.max(...inWindow.map(x => x.date.getTime()));
-    const clusterMs = LATEST_EVENT_CLUSTER_DAYS * 24 * 60 * 60 * 1000;
-    const cluster = inWindow.filter(x => mostRecentMs - x.date.getTime() <= clusterMs);
-    if (cluster.length === 1) {
-      return cluster[0].t;
-    }
-    const withCounts = await Promise.all(
-      cluster.map(async x => {
-        try {
-          const m = (await fetchMeta(x.t)) as unknown as { players?: number; deckTotal?: number };
-          const size = m.players ?? m.deckTotal ?? 0;
-          return { t: x.t, size, dateMs: x.date.getTime() };
-        } catch {
-          return { t: x.t, size: 0, dateMs: x.date.getTime() };
-        }
-      })
-    );
-    withCounts.sort((a, b) => b.size - a.size || b.dateMs - a.dateMs);
-    return withCounts[0].t;
-  });
+  const [headline] = createResource(tournamentsListData, latestMajor);
 
   onMount(() => {
     void EventBand.preload();
     void CardMovers.preload();
   });
 
-  const latestMajorData = () => resolved(latestMajor);
+  const latestMajorData = () => resolved(headline);
   /**
    * Event the callout shows: the selected tournament, else the auto-picked
    * latest major. A format is not an event, so it has no callout.

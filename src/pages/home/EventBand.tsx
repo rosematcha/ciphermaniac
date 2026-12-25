@@ -128,7 +128,7 @@ export function EventBand(props: {
     buildEventStories(playerList(), resolved(conversion) ?? null, winner()?.deckName ?? null)
   );
 
-  const eventMeta = () => resolved(meta) as { name?: string; playerCount?: number } | undefined;
+  const eventMeta = () => resolved(meta);
   const playerCount = () => eventMeta()?.playerCount ?? playerList().length;
   const date = () => {
     const parts = shortDateParts(tournamentDate(key()));

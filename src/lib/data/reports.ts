@@ -8,7 +8,8 @@ import { dataClient } from './client';
 import { canonicalizeReportCached } from './compat';
 import { ONLINE, tournamentPath } from './paths';
 import { getSynonymDatabase } from '../../utils/cardSynonyms';
-import type { CardItem, MetaReport } from '../../types';
+import type { EventMeta } from '../../../shared/data/contracts/types';
+import type { CardItem } from '../../types';
 import {
   formatIdFromKey,
   FORMATS_INDEX_PATH,
@@ -107,8 +108,9 @@ export async function fetchScopeKeys(): Promise<string[]> {
   return [...tournaments, ...formats.map(format => formatScopeKey(format.id))];
 }
 
-export function fetchMeta(tournament: string = ONLINE): Promise<MetaReport> {
-  return fetchJson<MetaReport>(`${tournamentPath(tournament)}/meta.json`);
+/** A major's own details: its name, date and player count. */
+export function fetchMeta(tournament: string): Promise<EventMeta> {
+  return fetchJson<EventMeta>(`${tournamentPath(tournament)}/meta.json`);
 }
 
 export async function fetchMaster(tournament: string = ONLINE): Promise<MasterPayload> {
