@@ -37,9 +37,6 @@ function row(placing: number | null, index: number) {
 
 function standingsFetcher(byTournament: Record<string, unknown>) {
   return async (path: string) => {
-    if (path === '/games/PTCG/decks') {
-      return [];
-    }
     const match = path.match(/^\/tournaments\/([^/]+)\/standings$/);
     if (match && match[1] in byTournament) {
       const value = byTournament[match[1]];
@@ -123,8 +120,8 @@ test('gatherDecks counts a standings answer that is not a list as a failed fetch
 
 test('gatherDecks includes entries without decklists when archetype metadata is available', async () => {
   const listless = [
-    { placing: 1, name: 'A', player: 'p1', deck: { id: 'dragapult-dusknoir', name: 'Other' } },
-    { placing: 2, name: 'B', player: 'p2', deck: { id: 'dragapult-dusknoir', name: 'Other' } },
+    { placing: 1, name: 'A', player: 'p1', deck: { id: 'dragapult-dusknoir', name: 'Dragapult Dusknoir' } },
+    { placing: 2, name: 'B', player: 'p2', deck: { id: 'dragapult-dusknoir', name: 'Dragapult Dusknoir' } },
     { placing: 3, name: 'C', player: 'p3' }
   ];
   // A decklist on the first, then filler that pads the field past the 8-player floor.
@@ -133,12 +130,10 @@ test('gatherDecks includes entries without decklists when archetype metadata is 
     ...listless.slice(1),
     ...Array.from({ length: 5 }, (_, i) => row(i + 4, 10 + i))
   ];
-  const fetchJson = async (path: string) =>
-    path === '/games/PTCG/decks'
-      ? [{ identifier: 'dragapult-dusknoir', name: 'Dragapult Dusknoir', cards: [{ name: 'Dragapult ex' }] }]
-      : standingsFetcher({ t1: rows })(path);
   const diagnostics: Record<string, any> = {};
-  const decks = await gatherDecks(env, [tournament('t1', 32)], diagnostics, { fetchJson });
+  const decks = await gatherDecks(env, [tournament('t1', 32)], diagnostics, {
+    fetchJson: standingsFetcher({ t1: rows })
+  });
 
   assert.equal(decks.length, 7);
   assert.deepEqual(
@@ -149,6 +144,25 @@ test('gatherDecks includes entries without decklists when archetype metadata is 
     ]
   );
   assert.equal(diagnostics.tournamentFields.t1.fieldSize, 8);
+});
+
+test('gatherDecks leaves a deck Limitless calls Other as Other, whatever it plays', async () => {
+  const rows = Array.from({ length: 8 }, (_, i) => row(i + 1, i + 1));
+  rows[0].deck = { id: 'dragapult', name: 'Other' };
+  const standings = standingsFetcher({ t1: rows });
+  const decks = await gatherDecks(
+    env,
+    [tournament('t1', 8)],
+    {},
+    {
+      fetchJson: async path =>
+        path === '/games/PTCG/decks'
+          ? [{ identifier: 'dragapult', name: 'Dragapult', cards: [{ name: 'Dragapult ex' }] }]
+          : standings(path)
+    }
+  );
+  assert.deepEqual([decks[0].archetype, decks[0].archetypeSource], ['Other', 'fallback']);
+  assert.deepEqual([decks[1].archetype, decks[1].archetypeSource], ['Dragapult', 'api-name']);
 });
 
 test('gatherDecks uses full standings instead of top-cut caps', async () => {
