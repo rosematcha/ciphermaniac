@@ -43,7 +43,8 @@ for (const exhausted of [false, true]) {
   });
 }
 
-test('a printing picked after a late ready marker loads its mirrored art', async ({ page }) => {
+test('art loads from the mirror before the ready marker answers, and keeps its address after', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('cm:avif', '1'));
   let releaseMarker: () => void = () => {};
   const markerHeld = new Promise<void>(resolve => {
     releaseMarker = resolve;
@@ -67,8 +68,16 @@ test('a printing picked after a late ready marker loads its mirrored art', async
   await page.goto('/cards/MEG/114');
   const frames = page.locator('.ps-frame');
   await expect(frames.nth(1)).toBeVisible();
+  await expect(page.locator('.card-image-real img')).toHaveAttribute(
+    'src',
+    /\/card-images\/MEG\/MEG_114_R_EN_LG\.avif$/
+  );
+  const addresses = () => frames.locator('img').evaluateAll(images => images.map(image => image.getAttribute('src')));
+  const before = await addresses();
+  expect(before.join()).not.toContain('/thumbnails/');
   releaseMarker();
   await page.waitForFunction(() => sessionStorage.getItem('cm:r2CardImagesAvif')?.startsWith('{'));
+  expect(await addresses()).toEqual(before);
   await frames.nth(1).click();
   const label = (await frames.nth(1).getAttribute('title')) ?? '';
   const [set, number] = label.split(' · ')[0].split(' ');
@@ -76,6 +85,29 @@ test('a printing picked after a late ready marker loads its mirrored art', async
     'src',
     new RegExp(`/card-images/${set}/${set}_0*${number}_R_EN_(LG|SM|XS)\\.avif`, 'i')
   );
+});
+
+test('card art falls back to the proxy when the mirror is empty', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('cm:avif', '1'));
+  const asked: string[] = [];
+  await page.route('**/card-images/**', route => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 404, body: '' });
+  });
+  // The marker never answers, so each picture has to fall back by itself.
+  await page.route('**/card-images/_ready', route => route.abort());
+  await page.route('**/thumbnails/**', route =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="274" height="381"/>'
+    })
+  );
+  await page.goto('/cards/MEG/114');
+  for (const image of [page.locator('.card-image-real img'), page.locator('.ps-frame img').first()]) {
+    await expect(image).toHaveAttribute('data-loaded', '');
+    await expect(image).toHaveAttribute('src', /^\/thumbnails\//);
+  }
+  expect(asked).not.toEqual([]);
 });
 
 test('a browser that cannot decode AVIF keeps card art on the PNG proxy @mobile', async ({ page }) => {

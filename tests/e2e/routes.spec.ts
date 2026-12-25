@@ -396,6 +396,7 @@ test('card art stays hidden until it has decoded, then shows whole', async ({ pa
   // text; both read as flicker. Holding the art open makes the pending window
   // observable — `vite preview` runs no /thumbnails Function, so the art has to
   // be served from here anyway.
+  await page.addInitScript(() => sessionStorage.setItem('cm:r2CardImagesAvif', '0'));
   const { promise: held, resolve: release } = deferred<void>();
   await page.route('**/thumbnails/**', async route => {
     await held;
@@ -415,6 +416,7 @@ test('card art stays hidden until it has decoded, then shows whole', async ({ pa
 });
 
 test('card art already in memory shows at once instead of fading in again', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('cm:r2CardImagesAvif', '0'));
   await page.route('**/thumbnails/**', route =>
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: CARD_ART })
   );
@@ -485,6 +487,7 @@ for (const [path, view, link] of [
 // same art. With a `sizes` hint both resolve to XS at 1x, so it is one file.
 // Served art, or the srcset pick fails over to the XS retry and proves nothing.
 async function expectXsArchetypeArt(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => sessionStorage.setItem('cm:r2CardImagesAvif', '0'));
   await page.route('**/thumbnails/**', route =>
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: CARD_ART })
   );

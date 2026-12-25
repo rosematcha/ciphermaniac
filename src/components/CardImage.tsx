@@ -5,17 +5,17 @@ import { isJapanOnlySet } from '../../shared/data/japanOnlyCards';
 
 /**
  * Our R2 bucket serves the same art re-encoded as AVIF at about a quarter of
- * the PNG weight (scripts/convert-card-images.ts). Gated on a `_ready` marker
- * the pipeline writes after its first successful run, so an empty or stale
- * bucket never 404-storms, and on this browser decoding AVIF. Until both hold,
- * everything goes to the PNG proxy. The marker is cached per session.
+ * the PNG weight (scripts/convert-card-images.ts). Used once this browser is
+ * known to decode AVIF, unless the bucket's `_ready` marker is missing or stale.
+ * Nothing waits for the marker: a new tab often drew its cards first, and they
+ * all went to the PNG proxy. The marker's answer is cached per session.
  */
-const [markerReady, setMarkerReady] = createSignal(false);
-// Undefined until the decode check answers, which a first visit waits a few milliseconds for.
+const [markerReady, setMarkerReady] = createSignal(true);
+// Undefined until the decode check answers, which only a first visit waits for.
 const [avifDecodes, setAvifDecodes] = createSignal<boolean | undefined>(undefined);
 // Whether every printing is mirrored too, not only the cards tournaments played, and the cards
 // no source had, which R2 therefore lacks.
-const [printsReady, setPrintsReady] = createSignal(false);
+const [printsReady, setPrintsReady] = createSignal(true);
 const [unmirrored, setUnmirrored] = createSignal<ReadonlySet<string>>(new Set());
 
 /** Whether this printing's art is on R2, so the printings strip may load it from there. */
@@ -24,9 +24,9 @@ export function printOnR2(set: string, number: string | number): boolean {
 }
 
 const probeMarker = createReadinessProbe(readiness => {
-  setMarkerReady(true);
-  setUnmirrored(new Set(readiness.unmirrored));
-  setPrintsReady(readiness.prints);
+  setMarkerReady(readiness !== null);
+  setUnmirrored(new Set(readiness?.unmirrored));
+  setPrintsReady(readiness?.prints ?? false);
 });
 
 /**
@@ -64,8 +64,7 @@ interface CardImageProps {
    * one card page, on a throttled connection.
    *
    * Set this where most images are expected to be outside the converted set.
-   * The proxy is same-origin and edge-cached, so the only cost is the AVIF
-   * size saving — which is smallest at the `xs` tier these callers use.
+   * The proxy costs a Function call and a file about four times the size.
    */
   skipR2?: boolean;
   /**
@@ -100,8 +99,9 @@ interface Checks {
 const checks = (): Checks => ({ marker: markerReady(), avif: avifDecodes() });
 
 /**
- * Hotlink when asked, R2 once both checks pass unless skipped, else the proxy. Fan translations of
- * Japanese-only cards exist only on R2, outside the marker's pipeline, so decoding alone gates them.
+ * Hotlink when asked, R2 once AVIF decodes unless the marker says no or the caller skips it, else
+ * the proxy. Fan translations of Japanese-only cards exist only on R2, outside the marker's
+ * pipeline, so decoding alone gates them.
  */
 function artSource(set: string, checked: Checks, options: SourceOptions): ArtSource {
   if (isJapanOnlySet(set)) {
@@ -122,9 +122,9 @@ function artSource(set: string, checked: Checks, options: SourceOptions): ArtSou
  * `digitaloceanspaces.com`. Browsers reject that cookie, and without the
  * session it establishes, concurrent image loads get 403-challenged — so a
  * page full of card art shows placeholders. The same-origin proxy sidesteps it
- * entirely (the browser talks to us; we fetch the CDN), and its responses are
- * edge-cached so it isn't a per-view Function cost. There is deliberately no
- * direct-CDN fallback tier — those requests are doomed in real browsers.
+ * entirely (the browser talks to us; we fetch the CDN), at the cost of a
+ * Function call per picture. There is deliberately no direct-CDN fallback
+ * tier — those requests are doomed in real browsers.
  *
  * Falls through the size tiers (lg → sm → xs) before finally rendering a
  * styled placeholder.

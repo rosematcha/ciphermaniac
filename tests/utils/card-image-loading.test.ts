@@ -54,7 +54,7 @@ test('readiness shares one storage lookup and request across concurrent and warm
 for (const cached of ['1', '0']) {
   test(`cached readiness ${cached} skips the network and repeated storage reads`, t => {
     let reads = 0;
-    let ready = 0;
+    const answers: unknown[] = [];
     browserGlobals(t, {
       window: {},
       sessionStorage: {
@@ -65,20 +65,18 @@ for (const cached of ['1', '0']) {
       }
     });
     const fetch = t.mock.method(globalThis, 'fetch');
-    const probe = createReadinessProbe(() => {
-      ready++;
-    });
+    const probe = createReadinessProbe(readiness => answers.push(readiness));
     probe();
     probe();
     assert.equal(reads, 1);
     assert.equal(fetch.mock.callCount(), 0);
-    assert.equal(ready, cached === '1' ? 1 : 0);
+    assert.deepEqual(answers, [cached === '1' ? { prints: false, unmirrored: [] } : null]);
   });
 }
 
 for (const failure of ['storage', 'network', 'marker']) {
   test(`readiness ${failure} failure settles without repeated requests`, async t => {
-    let ready = 0;
+    const answers: unknown[] = [];
     browserGlobals(t, {
       window: {},
       sessionStorage: {
@@ -101,14 +99,14 @@ for (const failure of ['storage', 'network', 'marker']) {
       }
       return failure === 'marker' ? new Response('', { status: 404 }) : new Response('{"avif":true}', { status: 200 });
     });
-    const probe = createReadinessProbe(() => {
-      ready++;
-    });
+    const probe = createReadinessProbe(readiness => answers.push(readiness));
     probe();
+    await flush();
     await flush();
     probe();
     assert.equal(fetch.mock.callCount(), 1);
-    assert.equal(ready, failure === 'storage' ? 1 : 0);
+    const expected = { storage: [{ prints: false, unmirrored: [] }], network: [], marker: [null] }[failure];
+    assert.deepEqual(answers, expected);
   });
 }
 
@@ -174,9 +172,11 @@ test('a missing marker is remembered for the session, unlike a WebP-era one', as
     sessionStorage: { getItem: () => null, setItem: (_key: string, value: string) => writes.push(value) }
   });
   t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
-  createReadinessProbe(() => assert.fail('not ready'))();
+  const answers: unknown[] = [];
+  createReadinessProbe(readiness => answers.push(readiness))();
   await flush();
   await flush();
+  assert.deepEqual(answers, [null]);
   assert.deepEqual(writes, ['0']);
 });
 
@@ -203,7 +203,7 @@ test('the marker says whether every printing is mirrored and which cards are not
     createReadinessProbe(readiness => seen.push(readiness))();
     await flush();
     await flush();
-    assert.deepEqual(seen, expected ? [expected] : [], body);
+    assert.deepEqual(seen, [expected], body);
     assert.deepEqual(writes, stored ? [stored] : [], body);
     t.mock.restoreAll();
   }
@@ -249,32 +249,42 @@ test('the AVIF check follows the decode, and a server has no decoder', async t =
   assert.equal(await decodesAvif(), false);
 });
 
-test('the session answers the AVIF check at once, and a fresh check is remembered', async t => {
+test('a new tab knows the AVIF answer at once, and a no is asked again next session', async t => {
   let decodes = 0;
+  let supported = true;
   class MockImage {
     src = '';
     decode() {
       decodes++;
-      return Promise.resolve();
+      return supported ? Promise.resolve() : Promise.reject(new Error('unsupported'));
     }
   }
-  const stored = new Map<string, string>();
-  browserGlobals(t, {
-    Image: MockImage,
-    sessionStorage: {
-      getItem: (key: string) => stored.get(key) ?? null,
-      setItem: (key: string, value: string) => stored.set(key, value)
-    }
+  const local = new Map<string, string>();
+  const session = new Map<string, string>();
+  const storage = (stored: Map<string, string>) => ({
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value)
   });
+  browserGlobals(t, { Image: MockImage, localStorage: storage(local), sessionStorage: storage(session) });
   const answers: boolean[] = [];
-  checkAvif(answer => answers.push(answer));
+  const check = () => checkAvif(answer => answers.push(answer));
+  check();
   assert.equal(answers.length, 0, 'a first check waits for the decode');
   await flush();
   assert.deepEqual(answers, [true]);
-  checkAvif(answer => answers.push(answer));
-  assert.deepEqual(answers, [true, true], 'a later check answers synchronously');
+  session.clear();
+  check();
+  assert.deepEqual(answers, [true, true], 'a new tab answers synchronously');
   assert.equal(decodes, 1);
-  stored.set('cm:avif', '0');
-  checkAvif(answer => answers.push(answer));
-  assert.deepEqual(answers, [true, true, false]);
+
+  local.clear();
+  supported = false;
+  check();
+  await flush();
+  check();
+  assert.deepEqual(answers, [true, true, false, false], 'a reload answers synchronously');
+  assert.equal(decodes, 2);
+  session.clear();
+  check();
+  assert.equal(decodes, 3);
 });
