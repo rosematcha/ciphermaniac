@@ -105,9 +105,10 @@ export async function startFixtureServer(
       },
       () => {
         // A miss is a 404, matching R2 — the app treats optional artifacts'
-        // 404s as "absent", and that path has to be exercised too.
+        // 404s as "absent", and that path has to be exercised too. No body: Chrome keeps a
+        // request open while its body is unread, and the page would never go idle.
         res.writeHead(404, headers);
-        res.end('not found');
+        res.end();
       }
     );
   });

@@ -135,8 +135,8 @@ for (const [path, { title }] of Object.entries(PAGES)) {
 }
 
 test('an old address is served with the tags of the page it leads to, and keeps them there', async ({ page }) => {
-  await gotoClean(page, '/events?near=78205');
-  await expect(page).toHaveURL('/tools/event-locator?near=78205');
+  await gotoClean(page, '/events?x=1');
+  await expect(page).toHaveURL('/tools/event-locator?x=1');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', /\/tools\/event-locator$/);
   expect((await headOf(page)).previews).toBe(true);
 });
@@ -1076,14 +1076,15 @@ test('compare asks for two players before it compares anything', async ({ page }
 });
 
 test('old majors and locator paths redirect, keeping their query', async ({ page }) => {
+  // Not a query the locator owns: it rewrites those shortly after opening.
   await gotoClean(page, '/tournaments?from=home');
   await expect(page).toHaveURL(/\/\?from=home$/);
   await gotoClean(page, '/events/majors?from=home');
   await expect(page).toHaveURL(/\/\?from=home$/);
-  await gotoClean(page, '/events?r=25');
-  await expect(page).toHaveURL(/\/tools\/event-locator\?r=25$/);
-  await gotoClean(page, '/events/locator?r=25');
-  await expect(page).toHaveURL(/\/tools\/event-locator\?r=25$/);
+  await gotoClean(page, '/events?x=1');
+  await expect(page).toHaveURL(/\/tools\/event-locator\?x=1$/);
+  await gotoClean(page, '/events/locator?x=1');
+  await expect(page).toHaveURL(/\/tools\/event-locator\?x=1$/);
 });
 
 test('another spelling or printing of an address moves to the main one, keeping its query', async ({ page }) => {

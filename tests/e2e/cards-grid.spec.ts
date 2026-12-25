@@ -6,16 +6,32 @@ const PAGE_SIZE = 84;
 
 test('/cards grid column count divides the page size at every width', async ({ page }) => {
   await page.goto('/cards', { waitUntil: 'load' });
-  const grid = page.locator('.cards-index-grid .cards-grid').first();
-  await expect(grid.locator('.card-tile').first()).toBeVisible();
+  await expect(page.locator('.cards-index-grid .card-tile').first()).toBeVisible();
 
   const misses: string[] = [];
-  for (let width = 320; width <= 1600; width += 8) {
-    await page.setViewportSize({ width, height: 900 });
-    const columns = await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
-    if (PAGE_SIZE % columns !== 0) {
-      misses.push(`${width}px: ${columns} columns`);
-    }
+  // The columns follow the grid's own width, plus rules that switch on viewport width, so the grid is
+  // narrowed in place at a viewport on each side of every switch.
+  for (const [viewport, narrowest] of [
+    [1600, 600],
+    [900, 577],
+    [720, 577],
+    [640, 280]
+  ]) {
+    await page.setViewportSize({ width: viewport, height: 900 });
+    const columns = await page.locator('.cards-index-grid').evaluate((box: HTMLElement, from) => {
+      const grid = box.querySelector('.cards-grid') as Element;
+      const { style } = box;
+      const counts: [number, number][] = [];
+      for (let width = box.clientWidth; width >= from; width -= 4) {
+        style.width = `${width}px`;
+        counts.push([width, getComputedStyle(grid).gridTemplateColumns.split(' ').length]);
+      }
+      style.width = '';
+      return counts;
+    }, narrowest);
+    misses.push(
+      ...columns.filter(([, count]) => PAGE_SIZE % count).map(([width, count]) => `${width}px: ${count} columns`)
+    );
   }
   expect(misses).toEqual([]);
 });
