@@ -65,7 +65,7 @@ interface Limitless {
   tournaments?: unknown[];
   standings?: unknown[];
   failPairings?: boolean;
-  pairings?: unknown[];
+  pairings?: unknown;
 }
 
 function limitless({ tournaments, standings = STANDINGS, failPairings = false, pairings = [] }: Limitless = {}) {
@@ -215,13 +215,14 @@ test('stops before publishing when the synonym database is missing', async () =>
 });
 
 test('a pairings outage is recorded on meta rather than failing the run', async () => {
-  const bucket = seeded();
-  const meta = await runOnlineMeta(options(bucket.store, { fetchJson: limitless({ failPairings: true }) }));
-  const skipped = meta.skipped as { pairingsFailures: Array<{ tournamentId: string }> };
-  assert.deepEqual(
-    skipped.pairingsFailures.map(failure => failure.tournamentId),
-    ['t1']
-  );
+  for (const outage of [{ failPairings: true }, { pairings: { error: 'try again later' } }]) {
+    const meta = await runOnlineMeta(options(seeded().store, { fetchJson: limitless(outage) }));
+    const skipped = meta.skipped as { pairingsFailures: Array<{ tournamentId: string }> };
+    assert.deepEqual(
+      skipped.pairingsFailures.map(failure => failure.tournamentId),
+      ['t1']
+    );
+  }
 });
 
 test('an explicitly undefined option takes its default', async () => {
