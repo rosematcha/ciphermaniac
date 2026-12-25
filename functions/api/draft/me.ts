@@ -5,10 +5,10 @@
  * season; the current one by default. A first read starts the season at the opening balance.
  */
 
-import { jsonError, jsonResponse, PRIVATE } from '../../lib/api/responses.js';
-import { openEvents, readWallet } from '../../lib/draft/db.js';
+import { jsonError } from '../../lib/api/responses.js';
+import { openEvents, walletJson } from '../../lib/draft/db.js';
 import { scheduledBoard, seasonOf, stepInTurn } from '../../lib/draft/house.js';
-import { type DraftContext, readyOf, signedIn } from '../../lib/draft/request.js';
+import { type DraftContext, readyOf, signedIn, walletResponse } from '../../lib/draft/request.js';
 
 export async function onRequestGet({ request, env }: DraftContext): Promise<Response> {
   const ready = readyOf(env);
@@ -23,5 +23,5 @@ export async function onRequestGet({ request, env }: DraftContext): Promise<Resp
   const asked = new URL(request.url).searchParams.get('season');
   const season = asked ?? seasonOf((await scheduledBoard(ready.bucket, now))[0]?.slug ?? '');
   await stepInTurn(ready, await openEvents(ready.db, season, user.id), now);
-  return jsonResponse({ wallet: await readWallet(ready.db, season, user.id) }, PRIVATE);
+  return walletResponse(await walletJson(ready.db, season, user.id));
 }

@@ -23,7 +23,7 @@ import {
 } from '../../../shared/draft/book.js';
 import type { EventState, ListTier } from '../../../shared/draft/event.js';
 import { boardOf, weekendOf } from '../../../shared/live/draftDay.js';
-import type { D1Like } from '../types.js';
+import type { D1Like, D1Statement } from '../types.js';
 
 export interface EventRow {
   season: string;
@@ -485,16 +485,66 @@ function walletOf(
   return wallet;
 }
 
-/** The account's season: its wallet and every pick, oldest first; a fresh wallet if it has none yet. */
-export async function readWallet(db: D1Like, season: string, account: string): Promise<Wallet> {
-  const [wallets, picks] = await db.batch([
+/** The balance, a fresh wallet's if the account has none yet, and what `picks` selects. */
+async function balanceAnd<T>(db: D1Like, season: string, account: string, picks: D1Statement) {
+  const [wallets, rows] = await db.batch([
     db.prepare('SELECT balance FROM draft_wallets WHERE season = ? AND account = ?').bind(season, account),
-    db
-      .prepare('SELECT id, kind, body FROM draft_picks WHERE account = ? AND season = ? ORDER BY id')
-      .bind(account, season)
+    picks
   ]);
   const balance = (wallets.results?.[0] as { balance: number } | undefined)?.balance ?? START_BALANCE;
-  return walletOf(season, balance, (picks.results ?? []) as { id: number; kind: string; body: string }[]);
+  return { balance, rows: (rows.results ?? []) as T[] };
+}
+
+/** The account's season: its wallet and every pick, oldest first. */
+export async function readWallet(db: D1Like, season: string, account: string): Promise<Wallet> {
+  const picks = db
+    .prepare('SELECT id, kind, body FROM draft_picks WHERE account = ? AND season = ? ORDER BY id')
+    .bind(account, season);
+  const { balance, rows } = await balanceAnd<{ id: number; kind: string; body: string }>(db, season, account, picks);
+  return walletOf(season, balance, rows);
+}
+
+/**
+ * What a pick is checked against: the balance, and the account's open picks on one market, deck or card.
+ * The `+` keeps the planner off the account's index, which would walk the whole season.
+ */
+export async function readHolding(db: D1Like, at: Placing, kind: Outcome['kind'], key: string): Promise<Wallet> {
+  const picks = db
+    .prepare(
+      'SELECT id, kind, body FROM draft_picks WHERE slug = ? AND market = ? AND result IS NULL ' +
+        'AND +account = ? AND +season = ? AND kind = ? ORDER BY id'
+    )
+    .bind(at.slug, key, at.account, at.season, kind);
+  const { balance, rows } = await balanceAnd<{ id: number; kind: string; body: string }>(
+    db,
+    at.season,
+    at.account,
+    picks
+  );
+  return walletOf(at.season, balance, rows);
+}
+
+/**
+ * `readWallet` as JSON text, put together by the database: parsing and rewriting a long season's picks
+ * here takes more than the CPU time a request gets. Each row holds the picks
+ * of at most 1,000 IDs, since D1 refuses a string over 2 MB.
+ */
+export async function walletJson(db: D1Like, season: string, account: string): Promise<string> {
+  const picks = db
+    .prepare(
+      "SELECT kind, group_concat(CASE kind WHEN 'house' THEN body ELSE json_set(body, '$.id', id) END, ',' ORDER BY id) " +
+        'AS picks FROM draft_picks WHERE account = ? AND season = ? GROUP BY kind, id / 1000 ORDER BY id / 1000'
+    )
+    .bind(account, season);
+  const { balance, rows } = await balanceAnd<{ kind: string; picks: string }>(db, season, account, picks);
+  const lists = Object.entries({ picks: 'market', deckPicks: 'deck', cardPicks: 'card', house: 'house' }).map(
+    ([name, kind]) =>
+      `"${name}":[${rows
+        .filter(row => row.kind === kind)
+        .map(row => row.picks)
+        .join()}]`
+  );
+  return `{"season":${JSON.stringify(season)},"balance":${balance},${lists.join(',')}}`;
 }
 
 /** An event's name as a board heading: every event on its weekend's board, or its own. */

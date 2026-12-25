@@ -5,6 +5,7 @@
  * @module functions/lib/draft/request
  */
 
+import { PRIVATE } from '../api/responses.js';
 import { currentUser, type User } from '../auth/session.js';
 import type { DraftEnv, Ready } from './house.js';
 
@@ -20,6 +21,14 @@ export function readyOf(env: DraftEnv): Ready | null {
 
 export async function signedIn(env: DraftEnv, request: Request): Promise<User | null> {
   return env.TOURNAMENT_DB ? currentUser(env.TOURNAMENT_DB, request) : null;
+}
+
+/** Answers a wallet already written as JSON (`walletJson`), and the market beside it if there is one. */
+export function walletResponse(wallet: string, market?: unknown): Response {
+  const rest = market === undefined ? '' : `,"market":${JSON.stringify(market)}`;
+  return new Response(`{"wallet":${wallet}${rest}}`, {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': PRIVATE.cacheControl }
+  });
 }
 
 /**

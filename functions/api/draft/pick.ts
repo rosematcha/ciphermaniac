@@ -27,7 +27,7 @@
  */
 
 import { readJsonObject } from '../../lib/api/body.js';
-import { jsonError, jsonResponse, PRIVATE } from '../../lib/api/responses.js';
+import { jsonError, jsonResponse } from '../../lib/api/responses.js';
 import { sameOrigin } from '../../lib/auth/env.js';
 import {
   aboutOf,
@@ -59,12 +59,14 @@ import {
   type Outcome,
   type Placing,
   readEvent,
+  readHolding,
   readWallet,
-  type Stored
+  type Stored,
+  walletJson
 } from '../../lib/draft/db.js';
 import { weekendOf } from '../../../shared/live/draftDay.js';
 import { fieldOpening, readBoardBook, type Ready, step } from '../../lib/draft/house.js';
-import { type DraftContext, readyOf, signedIn } from '../../lib/draft/request.js';
+import { type DraftContext, readyOf, signedIn, walletResponse } from '../../lib/draft/request.js';
 
 const MAX_BODY_BYTES = 1024;
 
@@ -128,7 +130,7 @@ async function marketPick(asked: Asked): Promise<Response> {
   const { ready, stored, at, body, now } = asked;
   const { state } = stored.row;
   const [wallet, { market, opened, quoted }] = await Promise.all([
-    readWallet(ready.db, at.season, at.account),
+    readHolding(ready.db, at, 'market', String(body.market)),
     marketOf(asked)
   ]);
   if (!quoted) {
@@ -198,15 +200,15 @@ async function deckPick({ ready, stored, at, body, now }: Asked): Promise<Respon
   if (!carries(state) || !tier) {
     return refused('closed');
   }
+  const label = String(body.deck);
   const board = await boardFor(ready, state, now);
   const [wallet, { decks, revision }] = await Promise.all([
-    readWallet(ready.db, at.season, at.account),
+    readHolding(ready.db, at, 'deck', `${tier}:${label}`),
     boardCards(ready, state)
   ]);
   if (!cancels(body) && (body.revision ?? '') !== revision) {
     return refused('moved');
   }
-  const label = String(body.deck);
   const open = openDeckPick(wallet, at.slug, label, tier);
   const deck = decks.find(d => d.label === label);
   const changed = changeDeckPick({ event: state, now, board }, deck, { tier, ...restake(body) }, { ...wallet, open });
@@ -220,15 +222,15 @@ async function cardPick({ ready, stored, at, body, now }: Asked): Promise<Respon
   if (!carries(state)) {
     return refused('closed');
   }
+  const uid = String(body.card);
   const board = await boardFor(ready, state, now);
   const [wallet, { cards, revision }] = await Promise.all([
-    readWallet(ready.db, at.season, at.account),
+    readHolding(ready.db, at, 'card', uid),
     boardCards(ready, state)
   ]);
   if (!cancels(body) && (body.revision ?? '') !== cardRevision(revision, state)) {
     return refused('moved');
   }
-  const uid = String(body.card);
   const exact = typeof body.exact === 'number' ? body.exact : undefined;
   const open = openCardPick(wallet, at.slug, uid, exact);
   const card = cards.find(c => c.uid === uid);
@@ -253,7 +255,7 @@ async function housePick({ ready, stored, at, now }: Asked): Promise<Response> {
 }
 
 async function answer(ready: Ready, at: Placing, market?: unknown): Promise<Response> {
-  return jsonResponse({ wallet: await readWallet(ready.db, at.season, at.account), market }, PRIVATE);
+  return walletResponse(await walletJson(ready.db, at.season, at.account), market);
 }
 
 const KINDS = { market: marketPick, deck: deckPick, card: cardPick, house: housePick };

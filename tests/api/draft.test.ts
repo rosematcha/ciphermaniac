@@ -21,7 +21,10 @@ import {
   MOST_OPENED,
   openMarket as openStored,
   readEvent,
+  readHolding,
+  readWallet,
   settlePicks,
+  walletJson,
   writeStep
 } from '../../functions/lib/draft/db.ts';
 import { type DraftEnv, readBoardBook, step } from '../../functions/lib/draft/house.ts';
@@ -124,6 +127,19 @@ function racing(before: () => Promise<unknown>): () => boolean {
   };
   env = { ...env, LIVE_DB: db };
   return () => ran;
+}
+
+/** The rows the live database's batches answer from here on. */
+function answered(): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  const db = Object.create(live) as typeof live;
+  db.batch = async statements => {
+    const results = await live.batch(statements);
+    rows.push(...results.flatMap(r => (r.results ?? []) as Record<string, unknown>[]));
+    return results;
+  };
+  env = { ...env, LIVE_DB: db };
+  return rows;
 }
 
 /** Opens a player's market, as a local pick on them does first. */
@@ -1141,6 +1157,69 @@ test('the leaderboard catches up every pending event in turn, not always the sam
 test('reading My picks catches up every pending event in turn, not always the same three', async () => {
   const cookie = await signIn('pat');
   await catchesUpEveryEvent(() => mine(cookie));
+});
+
+test('a wallet written by the database reads as the one built here, and a pick is checked against its outcome alone', async () => {
+  const add = live.prepare(
+    'INSERT INTO draft_picks (season, account, slug, kind, market, body, stake, at, result) VALUES (?, ?, ?, ?, ?, ?, 5, 1, ?)'
+  );
+  const kinds = [
+    ['market', 'cut:a', { slug: SLUG, market: 'cut:a', outcome: 0, about: 'Zoë "Z" O\u2019Neil', charge: 5, at: 1 }],
+    ['deck', 'cut:Dragapult', { slug: SLUG, deck: 'Dragapult', tier: 'cut', stake: 5, at: 1 }],
+    ['card', 'MEG/114', { slug: SLUG, card: 'MEG/114', exact: { copies: 2 }, stake: 5, at: 1 }],
+    ['house', 'house', { slug: SLUG, card: 'MEG/114' }]
+  ] as const;
+  // Settled ones first, so an answer in any order but the picks' own shows.
+  for (const [kind, key, body] of [...kinds.slice(0, 3), ...kinds]) {
+    const settled = live.prepare("SELECT count(*) AS n FROM draft_picks WHERE account = 'a'").bind();
+    const { n } = (await settled.first<{ n: number }>()) ?? { n: 0 };
+    const result = n < 3 ? 'won' : null;
+    await add.bind('s', 'a', SLUG, kind, key, JSON.stringify({ ...body, ...(result && { result }) }), result).run();
+  }
+  await add.bind('s', 'someone else', SLUG, 'market', 'cut:a', JSON.stringify(kinds[0][2]), null).run();
+
+  // Enough far on to need rows of their own.
+  live.raw
+    .prepare(
+      'INSERT INTO draft_picks (id, season, account, slug, kind, market, body, stake, at, result) ' +
+        "SELECT 12000 + key, 's', 'a', ?, 'deck', 'd', ?, 5, 1, 'won' FROM json_each(?)"
+    )
+    .run(SLUG, JSON.stringify({ ...kinds[1][2], result: 'won' }), JSON.stringify(Array(2000).fill(0)));
+
+  const wallet = await readWallet(live, 's', 'a');
+  assert.equal(wallet.picks.length, 2);
+  assert.equal(wallet.deckPicks.length, 2002);
+  const rows = answered();
+  assert.deepEqual(JSON.parse(await walletJson(env.LIVE_DB!, 's', 'a')), wallet);
+  const held = rows.flatMap(r => ('picks' in r ? [(JSON.parse(`[${String(r.picks)}]`) as unknown[]).length] : []));
+  assert.ok(Math.max(...held) <= 1000, 'D1 refuses a string over 2 MB');
+  assert.deepEqual(JSON.parse(await walletJson(live, 's', 'nobody')), await readWallet(live, 's', 'nobody'));
+
+  const at = { season: 's', account: 'a', slug: SLUG, seen: '', weekend: '' };
+  const none = { ...wallet, picks: [], deckPicks: [], cardPicks: [], house: [] };
+  assert.deepEqual(await readHolding(live, at, 'market', 'cut:a'), { ...none, picks: wallet.picks.slice(1) });
+  assert.deepEqual(await readHolding(live, at, 'card', 'MEG/114'), { ...none, cardPicks: wallet.cardPicks.slice(1) });
+});
+
+test("a pick reads the account's picks on its own outcome, not its season", async () => {
+  await withPlayers();
+  const cookie = await signIn('pat');
+  const orders = [
+    { kind: 'market', market: PLAYER, outcome: 0 },
+    { kind: 'deck', deck: 'Slowking', tier: 'cut', revision: '' },
+    { kind: 'card', card: 'MEG 114', revision: await quotedOn() }
+  ];
+  const rows = answered();
+  for (const version of [0, 1]) {
+    for (const order of orders) {
+      assert.equal((await send(cookie, { ...order, version, stake: 10 })).status, 200);
+    }
+  }
+  // The first of each finds none, and the second its own.
+  assert.deepEqual(
+    rows.filter(r => 'kind' in r && 'body' in r).map(r => r.kind),
+    ['market', 'deck', 'card']
+  );
 });
 
 test('the card book is parsed once, and again once its file changes', async () => {
