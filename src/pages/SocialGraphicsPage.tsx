@@ -5,7 +5,6 @@ import {
   exportFileName,
   isDeckMode,
   type Mode,
-  needsDay2Stats,
   needsEvent,
   type RenderItem,
   shortTournament,
@@ -18,18 +17,7 @@ import { type FitBounds, fitText } from './socialGraphics/fitText';
 import { exportCanvas } from './socialGraphics/exportCanvas';
 import { createDeckData } from './socialGraphics/deckData';
 import { CanvasHead, DeckGraphic } from './socialGraphics/DeckCanvases';
-import {
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  For,
-  Match,
-  onCleanup,
-  onMount,
-  Show,
-  Switch
-} from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, Match, onMount, Show, Switch } from 'solid-js';
 import {
   fetchConversionIndex,
   fetchDay2CardStats,
@@ -43,6 +31,7 @@ import { Segmented } from '@ciphermaniac/design/components/Segmented';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 import { latestValue } from '../lib/resource';
+import { createMediaQuery } from '../lib/mediaQuery';
 import '../styles/pages/social-graphics.css';
 
 type Size = 8 | 12 | 20;
@@ -130,13 +119,7 @@ export function SocialGraphicsPage() {
   // Internal desktop export tool with a fixed 1280px canvas — on phones we
   // show an honest "built for desktop" note instead of a broken horizontal
   // scroll (P2.4, decided in the mobile plan review).
-  const narrowQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 899px)') : null;
-  const [isNarrow, setIsNarrow] = createSignal(narrowQuery?.matches ?? false);
-  onMount(() => {
-    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
-    narrowQuery?.addEventListener('change', onChange);
-    onCleanup(() => narrowQuery?.removeEventListener('change', onChange));
-  });
+  const isNarrow = createMediaQuery('(max-width: 899px)');
 
   // Converting and the deck graphics read one event's results, which the
   // rolling Online Meta doesn't have. Auto-revert to Standard whenever the user
@@ -165,17 +148,12 @@ export function SocialGraphicsPage() {
     () => (mode() === 'rising' && baselineKeys().length ? baselineKeys().join('\n') : null),
     fetchBaseline
   );
-  const [day2Stats] = createResource(
-    () => (needsDay2Stats(mode()) && tournament() !== ONLINE_META_NAME ? tournament() : null),
-    key => (key ? fetchDay2CardStats(key) : Promise.resolve(null))
-  );
+  const day2Event = () => (mode() === 'converting' && tournament() !== ONLINE_META_NAME ? tournament() : null);
+  const [day2Stats] = createResource(day2Event, fetchDay2CardStats);
   // The event's overall Day 2 rate, so a card's conversion can be read against
   // the field instead of in a vacuum. Same file the day-2 stats come from, so
   // the client's dedupe cache serves it rather than fetching twice.
-  const [conversionIndex] = createResource(
-    () => (needsDay2Stats(mode()) && tournament() !== ONLINE_META_NAME ? tournament() : null),
-    key => (key ? fetchConversionIndex(key) : Promise.resolve(null))
-  );
+  const [conversionIndex] = createResource(day2Event, fetchConversionIndex);
   const [evolutionMap] = createResource(fetchEvolutionMap);
   const decks = createDeckData(mode, () => (tournament() === ONLINE_META_NAME ? null : tournament()));
   const fieldConversion = () => {
@@ -216,7 +194,7 @@ export function SocialGraphicsPage() {
   const loading = () =>
     master.loading ||
     (mode() === 'rising' && baseline.loading) ||
-    (needsDay2Stats(mode()) && day2Stats.loading) ||
+    (mode() === 'converting' && day2Stats.loading) ||
     decks.loading();
 
   /** Whether the active mode has everything it draws. */
@@ -424,7 +402,7 @@ function SocialCanvas(props: CanvasProps) {
     if (props.mode === 'rising' && c.delta !== undefined) {
       return `+${c.delta.toFixed(1)}`;
     }
-    if (needsDay2Stats(props.mode)) {
+    if (props.mode === 'converting') {
       return `${Math.round(c.pct)}%`;
     }
     return `${c.pct.toFixed(1)}%`;
@@ -515,7 +493,7 @@ function SocialCanvas(props: CanvasProps) {
                 <Show when={props.mode === 'rising'}>
                   <div class='sg-hero-delta'>pts gained</div>
                 </Show>
-                <Show when={needsDay2Stats(props.mode)}>
+                <Show when={props.mode === 'converting'}>
                   <div class='sg-hero-delta'>to Day 2</div>
                 </Show>
               </div>

@@ -31,6 +31,8 @@ export interface Major extends Place {
   city: string;
   when: string;
   share: string;
+  /** Percent of the event's decks. */
+  pct: number;
   /** Height of its bar, 0-1. */
   height: number;
 }
@@ -102,18 +104,14 @@ function listMajors({ events, entry }: PlayHistory): Major[] {
       city: cityOf(name),
       when,
       share: shareText(share),
+      pct,
       height: pct / top
     };
   });
 }
 
-function highest(history: PlayHistory, majors: readonly Major[]): string {
-  const listed = new Set(majors.map(({ key }) => key));
-  const pcts = history.entry.majors
-    .map(([event, decks]) => ({ key: history.events[event][0], pct: (decks / history.events[event][1]) * 100 }))
-    .filter(({ key }) => listed.has(key))
-    .map(({ pct }) => pct);
-  const pct = Math.max(0, ...pcts);
+function highest(majors: readonly Major[]): string {
+  const pct = Math.max(0, ...majors.map(major => major.pct));
   return pct < 1 ? 'under 1% of decks' : `up to ${Math.round(pct)}% of decks`;
 }
 
@@ -148,5 +146,5 @@ export function historyView(history: PlayHistory | null | undefined, current: st
   if (places.length === 0 && majors.length === 0) {
     return null;
   }
-  return { places, majors, chart, upTo: highest(history, majors) };
+  return { places, majors, chart, upTo: highest(majors) };
 }

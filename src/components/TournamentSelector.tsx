@@ -9,12 +9,14 @@ import {
   onMount,
   Show
 } from 'solid-js';
-import { fetchFormatsList, fetchTournamentsList, prettyTournamentName, shortTournamentName } from '../lib/data';
+import { fetchFormatsList, fetchTournamentsList, prettyTournamentName } from '../lib/data';
 import { useTournament } from '../lib/tournamentContext';
 import { ONLINE_META_DATE_LABEL, ONLINE_META_LABEL, ONLINE_META_NAME } from '../lib/constants';
+import { nameFromTournamentKey } from '../lib/format';
 import { selectorGroups } from './tournamentSelector/model';
 import { dateFormatter } from '../../shared/data/dateFormat';
-import { formatIdFromKey, formatLabel, formatScopeKey } from '../../shared/formats/registry';
+import { tournamentDate } from '../../shared/data/tournamentKeys';
+import { formatScopeKey } from '../../shared/formats/registry';
 
 /**
  * Sticky dropdown in the topnav that switches the global tournament scope.
@@ -35,7 +37,7 @@ export function TournamentSelector() {
       formats: formats() ?? [],
       query: query(),
       expanded: expanded(),
-      label: shortLabel
+      label: nameFromTournamentKey
     })
   );
 
@@ -112,7 +114,7 @@ export function TournamentSelector() {
         onClick={() => setOpen(!open())}
         title={prettyTournamentName(tournament())}
       >
-        <span class='t-selector-label'>{shortLabel(tournament())}</span>
+        <span class='t-selector-label'>{nameFromTournamentKey(tournament())}</span>
       </button>
       <Show when={open()}>
         {/* A search field over a list of buttons, walked with Tab: a small
@@ -138,7 +140,7 @@ export function TournamentSelector() {
                 <For each={groups().standard}>
                   {t => (
                     <SelectorItem active={t === tournament()} onPick={() => pick(t)}>
-                      <span class='primary'>{shortLabel(t)}</span>
+                      <span class='primary'>{nameFromTournamentKey(t)}</span>
                       <span class='secondary'>{datePart(t)}</span>
                     </SelectorItem>
                   )}
@@ -209,27 +211,7 @@ function SelectorItem(props: { active: boolean; onPick: () => void; children: JS
   );
 }
 
-function shortLabel(key: string): string {
-  if (key === ONLINE_META_NAME) {
-    return ONLINE_META_LABEL;
-  }
-  const format = formatIdFromKey(key);
-  if (format) {
-    return formatLabel(format);
-  }
-  const m = key.match(/^\d{4}-\d{2}-\d{2},\s*(.+)$/);
-  return shortTournamentName(m ? m[1] : key);
-}
-
 function datePart(key: string): string {
-  const m = key.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) {
-    return '';
-  }
-  const [, y, mo, d] = m;
-  const date = new Date(Number(y), Number(mo) - 1, Number(d));
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  return dateFormatter({ month: 'short', day: 'numeric', year: 'numeric' }).format(date);
+  const date = tournamentDate(key);
+  return date ? dateFormatter({ month: 'short', day: 'numeric', year: 'numeric' }).format(date) : '';
 }

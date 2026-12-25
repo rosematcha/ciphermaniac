@@ -1,6 +1,5 @@
 export {
   accessiblePriceCap,
-  buildCardId,
   canonicalizeVariant,
   cardNumberIndexKey,
   cardUid,

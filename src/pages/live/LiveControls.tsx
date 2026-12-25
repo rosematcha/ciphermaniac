@@ -66,10 +66,8 @@ interface ControlsProps {
 /**
  * One row at every width: search, the round, and the rest behind a trigger —
  * a panel under the button on a desktop, a sheet on a phone.
- *
- * The fifteen round chips this replaces wrapped into five rows of a sticky bar
- * on a phone, roughly half the viewport, for the control people change least:
- * the page already opens on the round the event is on.
+ * The round is the control people change least: the page already opens on the
+ * round the event is on.
  */
 export function LiveControls(props: ControlsProps) {
   const [open, setOpen] = createSignal(false);

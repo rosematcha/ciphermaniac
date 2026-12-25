@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mockFetch, restoreFetch } from '../__utils__/test-helpers';
 
 import { cardUsageForCard, type CardUsagePayload } from '../../src/lib/data/cards.ts';
-import { fetchArchetypeDecks, fetchCardUsage, fetchConversionIndex, fetchDay2CardStats } from '../../src/lib/data.ts';
+import { fetchCardUsage, fetchConversionIndex, fetchDay2CardStats } from '../../src/lib/data.ts';
 import type { CardItem } from '../../src/types';
 
 const CARD: CardItem = {
@@ -83,86 +83,6 @@ test('fetchDay2CardStats uses precomputed conversion.json when present', async (
     assert.strictEqual(stats![0].day1Count, 5);
     assert.strictEqual(stats![0].day2Count, 3);
     assert.ok(Math.abs(stats![0].conversion - 60) < 0.001);
-  } finally {
-    restoreFetch();
-  }
-});
-
-test('fetchDay2CardStats falls back to decks.json when conversion.json is missing', async () => {
-  const tour = 'fallback-fixture';
-  const decks = [
-    { madePhase2: true, cards: [{ name: "Boss's Orders", set: 'MEG', number: '114', count: 1 }] },
-    { madePhase2: false, cards: [{ name: "Boss's Orders", set: 'MEG', number: '114', count: 2 }] }
-  ];
-  mockFetch({
-    predicate: () => true,
-    handler: (input: RequestInfo) => {
-      const url = String(input);
-      if (url.includes('/conversion.json')) {
-        return { status: 404, body: null };
-      }
-      if (url.includes('/decks.json')) {
-        return { status: 200, body: decks };
-      }
-      if (url.includes('/master.json')) {
-        return { status: 200, body: { deckTotal: 2, items: [CARD] } };
-      }
-      return { status: 404, body: null };
-    }
-  });
-  try {
-    const stats = await fetchDay2CardStats(tour);
-    assert.ok(stats);
-    const boss = stats!.find(s => s.uid === "Boss's Orders::MEG::114");
-    assert.ok(boss);
-    assert.strictEqual(boss!.day1Count, 2);
-    assert.strictEqual(boss!.day2Count, 1);
-  } finally {
-    restoreFetch();
-  }
-});
-
-test('event archetype decks are filtered from the canonical deck corpus', async () => {
-  let requested = '';
-  mockFetch({
-    predicate: () => true,
-    handler: input => {
-      requested = String(input);
-      return {
-        status: 200,
-        body: [
-          { id: 'match', archetype: 'Dragapult Dusknoir', cards: [] },
-          { id: 'other', archetype: 'Gardevoir', cards: [] }
-        ]
-      };
-    }
-  });
-  try {
-    const decks = await fetchArchetypeDecks('canonical-deck-fixture', 'dragapult_dusknoir');
-    assert.deepEqual(
-      decks?.map(deck => deck.id),
-      ['match']
-    );
-    assert.match(requested, /canonical-deck-fixture\/decks\.json$/);
-    assert.doesNotMatch(requested, /\/archetypes\//);
-  } finally {
-    restoreFetch();
-  }
-});
-
-test('online archetype decks retain the disjoint shard fast path', async () => {
-  let requested = '';
-  mockFetch({
-    predicate: () => true,
-    handler: input => {
-      requested = String(input);
-      return { status: 200, body: [{ id: 'online', archetype: 'Dragapult', cards: [] }] };
-    }
-  });
-  try {
-    const decks = await fetchArchetypeDecks('Online - Last 14 Days', 'Dragapult');
-    assert.equal(decks?.length, 1);
-    assert.match(requested, /\/archetypes\/Dragapult\/decks\.json$/);
   } finally {
     restoreFetch();
   }

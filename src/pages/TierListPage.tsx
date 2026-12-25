@@ -39,6 +39,7 @@ import { fetchFormatArchetypes, loadTierFormats, type TierFormat, tierFormat, ti
 import { type ArtCard, browsableArtCards, fetchArtCards, findArtCard } from '../lib/data/artGroups';
 import { downloadBlob, isTouchDevice } from '../lib/download';
 import { latestValue } from '../lib/resource';
+import { createMediaQuery } from '../lib/mediaQuery';
 import { fitBoardForExport } from '../lib/tierList/exportFit';
 import { shrinkCardArt } from '../lib/tierList/exportImages';
 import { installItemSortable, type ItemDrop } from '../lib/tierList/itemSortable';
@@ -196,8 +197,7 @@ function useTierListPage() {
   const [held, setHeld] = createSignal<string | null>(null);
   const [ranking, setRanking] = createSignal(false);
 
-  const phoneQuery = typeof window === 'undefined' ? null : window.matchMedia(PHONE_QUERY);
-  const [phone, setPhone] = createSignal(phoneQuery?.matches ?? false);
+  const phone = createMediaQuery(PHONE_QUERY);
 
   let board: HTMLDivElement | undefined;
   let nextCustomId = 1;
@@ -223,11 +223,6 @@ function useTierListPage() {
     restoreFromHash();
     onCleanup(installItemSortable({ onDrop: applyDrop, onTap: pickUp }));
     onCleanup(installRowSortable({ onReorder: ids => setTiers(list => withTierOrder(list, ids)) }));
-    const onWidth = (event: MediaQueryListEvent): void => {
-      setPhone(event.matches);
-    };
-    phoneQuery?.addEventListener('change', onWidth);
-    onCleanup(() => phoneQuery?.removeEventListener('change', onWidth));
   });
 
   // Nothing is held on a pointer that drags, and a rotation to landscape must
@@ -656,8 +651,8 @@ function useTierContent({
 }) {
   const scrapedItems = createMemo<TierItem[]>(() => {
     // The online-meta index ships no `icons`; only event indexes do. The shared
-    // resolver falls back to the committed override map so sprites appear on
-    // every view rather than only on tournaments that predate nothing.
+    // resolver falls back to the committed override map, so sprites appear on
+    // every view.
     const iconMap = getArchetypeIconMap();
     return (archetypes() ?? []).map(entry => ({
       id: entry.name,

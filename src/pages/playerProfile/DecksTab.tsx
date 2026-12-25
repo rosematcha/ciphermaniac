@@ -113,9 +113,7 @@ function DeckGroup(props: DeckGroupProps) {
         <span class='deck-group-name' id={nameId}>
           {props.name}
         </span>
-        {/* Five figures set inline ran together into one sentence of numbers,
-            and started at a different x in every group. One slot each, at
-            least a fixed width, so they read as a column down the page. */}
+        {/* One slot each, at least a fixed width, so the figures read as a column down the page. */}
         <span class='deck-group-stats'>
           <span class='deck-group-stat'>
             <b>{props.archetype.eventCount}</b>

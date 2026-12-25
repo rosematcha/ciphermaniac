@@ -9,10 +9,8 @@ import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { getArchetypeIconMap, resolveArchetypeIcons } from '../../lib/data';
 import { ONLINE } from '../../lib/data/paths';
 import { isPlayEventId, type ListRecord } from '../../lib/data/lists';
-import { buildCanonicalCardId } from '../../../shared/deckCardId';
-import type { SynonymDatabase } from '../../../shared/data/cardIdentity.js';
 import { ordinal, shortDate } from '../../lib/format';
-import type { CardItem } from '../../types';
+import { toggled } from '../../lib/toggled';
 import { type ArchetypeUsageRow, formatWholePct as fmtWholePct } from './model';
 import {
   buildPlayedInGroups,
@@ -40,24 +38,13 @@ interface PlayedInProps {
   oneEvent: boolean;
   /** A copy count picked in Copies per deck: archetypes rank by their lists at it, and open filtered to it. */
   copies: number | null;
-  card: CardItem;
   cardUid: string | null;
-  db: SynonymDatabase | null;
   tournament: string;
 }
 
 function useToggleSet<T>() {
   const [set, setSet] = createSignal<Set<T>>(new Set());
-  const toggle = (key: T) =>
-    setSet(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
+  const toggle = (key: T) => setSet(prev => toggled(prev, key));
   return { has: (key: T) => set().has(key), toggle };
 }
 
@@ -102,9 +89,7 @@ export function PlayedIn(props: PlayedInProps) {
               listsLoading={props.listsLoading}
               oneEvent={props.oneEvent}
               copies={props.copies}
-              card={props.card}
               cardUid={props.cardUid}
-              db={props.db}
               tournament={props.tournament}
             />
           )}
@@ -131,9 +116,7 @@ interface RowProps {
   listsLoading: boolean;
   oneEvent: boolean;
   copies: number | null;
-  card: CardItem;
   cardUid: string | null;
-  db: SynonymDatabase | null;
   tournament: string;
 }
 
@@ -188,14 +171,7 @@ function PlayedInRow(props: RowProps) {
       </div>
       <Show when={props.open}>
         <div class='au-detail' id={detailId()}>
-          <CopySplit
-            group={props.group}
-            card={props.card}
-            db={props.db}
-            withLinks={!props.hasLists}
-            picked={picked()}
-            onPick={pick}
-          />
+          <CopySplit group={props.group} picked={picked()} onPick={props.hasLists ? pick : undefined} />
         </div>
         <Show when={props.hasLists}>
           <Show when={props.lists} fallback={props.listsLoading && <Skeleton height='108px' />}>
@@ -215,31 +191,17 @@ function PlayedInRow(props: RowProps) {
 
 /**
  * The copy split inside an opened row, 0× first when the archetype normally
- * plays the card. With lists, a count filters them; without a list index each
- * count deep-links into the archetype builder, the only route to lists there.
+ * plays the card. With lists, a count filters them.
  */
-function CopySplit(props: {
-  group: PlayedInGroup;
-  card: CardItem;
-  db: SynonymDatabase | null;
-  withLinks: boolean;
-  picked: number | null;
-  onPick: (copies: number) => void;
-}) {
+function CopySplit(props: { group: PlayedInGroup; picked: number | null; onPick?: (copies: number) => void }) {
   const item = () => props.group.usage.item;
-  // The builder's rules key by the GLOBAL canonical printing, so resolve the
-  // card's rolling print to its cluster canonical before building the id.
-  const cardId = createMemo(() => (props.withLinks ? buildCanonicalCardId(props.card, props.db) : null));
-  const href = (copies: number) =>
-    `/archetypes/${encodeURIComponent(props.group.usage.entry.name)}?b=${cardId()}:${copies === 0 ? 'x:g:0' : `i:e:${copies}`}`;
   return (
     <CopyStrip
       rows={copyRows(item(), normallyPlayed(item()))}
       total={item().total}
       compact
       picked={props.picked}
-      onPick={props.withLinks ? undefined : props.onPick}
-      href={cardId() ? href : undefined}
+      onPick={props.onPick}
     />
   );
 }

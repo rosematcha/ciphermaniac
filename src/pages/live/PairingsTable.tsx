@@ -103,11 +103,7 @@ export function SeatCell(props: { seat: LiveSeat; outcome: SeatOutcome | null; p
   );
 }
 
-/**
- * Following from the row itself. Until now a follow could only be set from
- * inside an open run, so following eight players meant opening eight of them —
- * and the "following only" filter was unusable until you had.
- */
+/** Following from the row itself. */
 export function FollowButton(props: { seat: LiveSeat }) {
   const { follows, toggle } = useLiveFollows();
   const key = () => seatKey(props.seat);

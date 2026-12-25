@@ -79,10 +79,6 @@ export function canonicalizeVariant(
   return [set, normalizeCardNumber(number) || null];
 }
 
-export function buildCardId(setCode: string, number: string | number | null | undefined): string {
-  return `${setCode.trim().toUpperCase()}~${normalizeCardNumber(number)}`;
-}
-
 // Split from the right so malformed names containing `::` cannot shift fields.
 export function parseCardUid(uid: string): { name: string; set: string; number: string } | null {
   const parts = uid.split('::');

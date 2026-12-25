@@ -65,20 +65,9 @@ export type {
   PlayerTournamentEntry
 } from '../../shared/playerTypes.js';
 
-interface TournamentReport {
+export interface ArchetypeReport {
   deckTotal: number;
   items: CardItem[];
-  generatedClientSide?: boolean;
-  raw?: {
-    generatedClientSide: true;
-    filterCount: number;
-  };
-}
-
-export interface ArchetypeReport extends TournamentReport {
-  items: (CardItem & {
-    deckInstances?: Array<{ deckId: string; count: number; archetype?: string }>;
-  })[];
 }
 
 export interface ArchetypeIndexEntry {

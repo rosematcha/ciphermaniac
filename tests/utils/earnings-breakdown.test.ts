@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { eventsInSeason, ordinalPlace, summarizeSeasons } from '../../src/utils/earningsBreakdown.ts';
+import { eventsInSeason, summarizeSeasons } from '../../src/utils/earningsBreakdown.ts';
 import type { EarningsEvent } from '../../shared/earningsTypes.ts';
 
 function event(over: Partial<EarningsEvent> = {}): EarningsEvent {
@@ -59,17 +59,4 @@ test('a season expansion keeps non-paying events, in source order', () => {
     rows.map(r => r.name),
     ['Regional Peoria', 'Regional Knoxville']
   );
-});
-
-test('placements read as ordinals, with the teens all th', () => {
-  assert.equal(ordinalPlace(1), '1st');
-  assert.equal(ordinalPlace(2), '2nd');
-  assert.equal(ordinalPlace(3), '3rd');
-  assert.equal(ordinalPlace(4), '4th');
-  assert.equal(ordinalPlace(11), '11th');
-  assert.equal(ordinalPlace(12), '12th');
-  assert.equal(ordinalPlace(13), '13th');
-  assert.equal(ordinalPlace(21), '21st');
-  assert.equal(ordinalPlace(112), '112th');
-  assert.equal(ordinalPlace(null), '—');
 });

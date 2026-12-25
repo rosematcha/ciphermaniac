@@ -4,6 +4,7 @@
  */
 
 import type { PlaceSuggestion } from './search';
+import { safeLocalStorage } from './viewState';
 
 const KEY = 'cm:events:recent';
 const LIMIT = 5;
@@ -24,15 +25,7 @@ function isSuggestion(value: unknown): value is PlaceSuggestion {
   );
 }
 
-function storage(): Storage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-export function loadRecents(store: Storage | undefined = storage()): PlaceSuggestion[] {
+export function loadRecents(store: Storage | undefined = safeLocalStorage()): PlaceSuggestion[] {
   try {
     const parsed: unknown = JSON.parse(store?.getItem(KEY) ?? '[]');
     return Array.isArray(parsed) ? parsed.filter(isSuggestion).slice(0, LIMIT) : [];
@@ -42,7 +35,10 @@ export function loadRecents(store: Storage | undefined = storage()): PlaceSugges
 }
 
 /** Put a place at the front of the recent list and return the new list. */
-export function rememberRecent(place: PlaceSuggestion, store: Storage | undefined = storage()): PlaceSuggestion[] {
+export function rememberRecent(
+  place: PlaceSuggestion,
+  store: Storage | undefined = safeLocalStorage()
+): PlaceSuggestion[] {
   const next = [place, ...loadRecents(store).filter(recent => recent.id !== place.id)].slice(0, LIMIT);
   try {
     store?.setItem(KEY, JSON.stringify(next));

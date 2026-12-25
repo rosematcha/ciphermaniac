@@ -55,7 +55,6 @@ export interface LeaguesIndex {
   shards: Record<string, string>;
 }
 
-const LEAGUE_RE = /^\d+$/;
 const SANCTION_RE = /^\d{2}-\d{2}-\d{6}$/;
 const SANCTION_IN_URL_RE = /\/(\d{2}-\d{2}-\d{6})\/?(?:[?#]|$)/;
 
@@ -103,10 +102,9 @@ interface Found {
 function leagueEvents(raw: readonly unknown[], zoneAt: ZoneLookup, cutoff: string): Found[] {
   return raw.flatMap(record => {
     const fields = (record && typeof record === 'object' ? record : {}) as Record<string, unknown>;
-    const league = typeof fields.league === 'number' ? String(fields.league) : String(fields.league ?? '').trim();
     const result = normalizeEvent(fields, zoneAt);
-    return LEAGUE_RE.test(league) && result.ok && result.event.date >= cutoff
-      ? [{ leagueId: league, event: result.event, raw: fields }]
+    return result.ok && result.event.leagueId && result.event.date >= cutoff
+      ? [{ leagueId: result.event.leagueId, event: result.event, raw: fields }]
       : [];
   });
 }

@@ -96,12 +96,6 @@ export function findCardBySetNumberCanonical(
 }
 
 /**
- * Normalize a card number so reprints with leading zeros (PAL/185 vs PAL/0185)
- * collapse, but promo-suffixed variants (PAL/185 vs PAL/185a) do NOT. Splits
- * the number into a digit prefix and an alphabetic suffix; strips leading zeros
- * from the digit prefix only.
- */
-/**
  * Resolve a (set, number) to its canonical (set, number) via the synonym DB.
  * Returns null if the input pair has no canonical mapping (i.e. it's already
  * canonical or unknown). Used by CardPage to redirect non-canonical URLs.

@@ -1,9 +1,9 @@
 import type { LocatorEvent } from './types';
 
 /** Registration and a tournament start commonly differ; unnamed weekly records can describe either. */
-const SESSION_MINUTES = 120;
+export const SESSION_MINUTES = 120;
 
-function minutes(time: string): number {
+export function minutes(time: string): number {
   const [hour = 0, minute = 0] = time.split(':').map(Number);
   return hour * 60 + minute;
 }

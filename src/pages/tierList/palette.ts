@@ -3,17 +3,11 @@
  *
  * Five registers. `ramp` is a generated six-step gradient and nothing else —
  * see {@link DEFAULT_RAMP}. The four the picker offers beyond it are hand-
- * tuned: two generated attempts failed the same way, a hue sweep at one
- * lightness going muddy, and letting lightness follow the hue fixing the
- * muddiness but still reading as arithmetic rather than as colour someone
- * chose. They come from two palettes that already solve this exact problem —
- * a warm-paper ground with earthy accents:
+ * tuned from two palettes made for a warm-paper ground with earthy accents:
  *
  * - Gruvbox (morhetz/gruvbox), the "neutral" accents as `vivid` — the working
- *   register. Everforest's light accents sat here first and read shrill: they
- *   are tuned as syntax *foreground* colours on cream, and a 124px plate is a
- *   very different job from a keyword. Gruvbox's mid-tones are warmer, sit down
- *   into the paper, and give a red that reads as brick rather than as an alert.
+ *   register. Its mid-tones are warm, sit down into the paper, and give a red
+ *   that reads as brick rather than as an alert.
  * - Gruvbox's "faded" accents as `deep`.
  * - Everforest (sainnhe/everforest) dark accents as `soft`, the quiet register.
  * - Gruvbox greys as `neutral`, for a deliberately colourless tier.
@@ -135,26 +129,22 @@ export const DEFAULT_TIER_NAMES: readonly string[] = ['S', 'A', 'B', 'C', 'D', '
  * are coprime, so every hue is still used exactly once, but consecutive tiers
  * land far apart on the wheel instead of adjacent — walking in hue order gave a
  * tidy ramp at six tiers and put two near-identical reds beside each other at
- * fourteen. Hues already spoken for by the default ramp are skipped so an added
- * tier never collides with one — the `ramp` register itself stays out, since a
- * seventh tier that lands mid-gradient reads as part of the descent.
+ * fourteen. The `ramp` register stays out, since a seventh tier that lands
+ * mid-gradient reads as part of the descent.
  */
 const STRIDE = 4;
 
-function walk(tone: SwatchTone, taken: ReadonlySet<string>): string[] {
+function walk(tone: SwatchTone): string[] {
   const set = SWATCHES.filter(s => s.tone === tone);
-  return set.map((_, i) => set[(i * STRIDE) % set.length]!.id).filter(id => !taken.has(id));
+  return set.map((_, i) => set[(i * STRIDE) % set.length]!.id);
 }
 
-export const AUTO_ORDER: readonly string[] = (() => {
-  const taken = new Set(DEFAULT_RAMP);
-  return [
-    ...walk('vivid', taken),
-    ...walk('deep', taken),
-    ...walk('soft', taken),
-    ...SWATCHES.filter(s => s.tone === 'neutral' && !taken.has(s.id)).map(s => s.id)
-  ];
-})();
+export const AUTO_ORDER: readonly string[] = [
+  ...walk('vivid'),
+  ...walk('deep'),
+  ...walk('soft'),
+  ...SWATCHES.filter(s => s.tone === 'neutral').map(s => s.id)
+];
 
 /** The first colour no existing tier is using, so a new tier is legible on arrival. */
 export function nextSwatchId(used: Iterable<string>): string {

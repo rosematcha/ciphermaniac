@@ -8,24 +8,11 @@ export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/**
- * Format a participant's W-L(-T) record.
- *
- * Default: full `W-L-T`, and `'—'` when wins/losses/ties are all absent.
- * `compact`: omits a zero tie count (`W-L`), and returns `null` when both wins
- * and losses are absent (ties alone don't count) — the shape storyline copy
- * expects so callers can branch on truthiness.
- */
-export function formatRecord(p: TournamentParticipant, opts?: { compact?: boolean }): string | null {
+/** Format a participant's `W-L-T` record; `'—'` when wins, losses and ties are all absent. */
+export function formatRecord(p: TournamentParticipant): string {
   const w = p.wins ?? null;
   const l = p.losses ?? null;
   const t = p.ties ?? null;
-  if (opts?.compact) {
-    if (w === null && l === null) {
-      return null;
-    }
-    return `${w ?? 0}-${l ?? 0}${t ? `-${t}` : ''}`;
-  }
   if (w === null && l === null && t === null) {
     return '—';
   }

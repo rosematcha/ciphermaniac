@@ -410,12 +410,7 @@ function ArchetypeBody(props: ArchetypeBodyProps) {
                 <Key each={sections()} by='title'>
                   {section => (
                     <div class='arche-tier'>
-                      <CardList
-                        title={section().title}
-                        items={section().items}
-                        emptyMessage='No cards in this report.'
-                        cutPct={CUT_PCT}
-                      />
+                      <CardList title={section().title} items={section().items} cutPct={CUT_PCT} />
                     </div>
                   )}
                 </Key>

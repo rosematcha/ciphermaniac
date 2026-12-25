@@ -115,7 +115,7 @@ test('tech candidates skip staples, basics and bare-name cards', () => {
     ])
   );
   assert.deepEqual(
-    techCandidates(lists).map(t => t.name),
+    techCandidates(lists).map(t => t.card.name),
     ['Judge']
   );
   assert.ok(isBasicEnergy('Basic Fire Energy') && !isBasicEnergy('Telepathic Psychic Energy'));
@@ -433,8 +433,6 @@ test('same-name canonical slots have independent shares and odd-slot scores', ()
   const both = list([a, b]);
   lists.push(both);
   const stats = slotStats(lists);
-  assert.equal(stats.nameShare(a.uid), 100);
-  assert.equal(stats.nameShare(b.uid), 10);
   assert.equal(stats.pairShare(a.uid, 3), 100);
   assert.equal(stats.pairShare(b.uid, 1), 10);
   assert.equal(stats.pairShare(a.uid, 1), 0);
@@ -477,7 +475,6 @@ function reprintLists(db: SynonymDatabase | null): ArchetypeList[] {
     assert.equal(mergedCards(lists[0].record)[0].count, 4);
     assert.equal(collapseSame60(lists).length, 1);
     const stats = slotStats(lists);
-    assert.equal(stats.nameShare('Iono'), 100);
     assert.equal(stats.pairShare('Iono', 4), 100);
     assert.deepEqual(oddSlots(lists[0].record, stats), []);
   });
@@ -487,7 +484,6 @@ test('a canonical UID matching its raw printing stays canonical with a populated
   const uid = 'Iono::PAL::185';
   const lists = reprintLists({ synonyms: { 'Iono::PAF::080': uid }, canonicals: {} });
   assert.equal(collapseSame60(lists).length, 1);
-  assert.equal(slotStats(lists).nameShare(uid), 100);
   assert.equal(slotStats(lists).pairShare(uid, 4), 100);
 });
 

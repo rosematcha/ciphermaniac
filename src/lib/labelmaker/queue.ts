@@ -201,31 +201,23 @@ function sizeKey(dims: LabelDims): string {
  * `page: tag`) and each label is assigned the page matching its own geometry.
  */
 export function buildPrintDocument(jobs: PrintJob[], title: string): string {
-  const sizes = new Map<string, LabelDims>();
-  for (const job of jobs) {
-    sizes.set(sizeKey(job.dims), job.dims);
-  }
-  const pageNames = new Map<string, string>();
-  let i = 0;
-  for (const key of sizes.keys()) {
-    pageNames.set(key, `lbl${i}`);
-    i += 1;
+  const pages = new Map<string, { name: string; dims: LabelDims }>();
+  for (const { dims } of jobs) {
+    if (!pages.has(sizeKey(dims))) {
+      pages.set(sizeKey(dims), { name: `lbl${pages.size}`, dims });
+    }
   }
 
-  const pageRules = [...sizes.entries()]
-    .map(([key, d]) => `@page ${pageNames.get(key)!} { size: ${d.wMm}mm ${d.hMm}mm; margin: 0; }`)
+  const pageRules = [...pages.values()]
+    .map(({ name, dims: d }) => `@page ${name} { size: ${d.wMm}mm ${d.hMm}mm; margin: 0; }`)
     .join('');
-  const sheetRules = [...sizes.entries()]
-    .map(
-      ([key, d]) =>
-        `.${pageNames.get(key)!} { page: ${pageNames.get(key)!}; }` +
-        `.${pageNames.get(key)!} img { width: ${d.wMm}mm; height: ${d.hMm}mm; }`
-    )
+  const sheetRules = [...pages.values()]
+    .map(({ name, dims: d }) => `.${name} { page: ${name}; }.${name} img { width: ${d.wMm}mm; height: ${d.hMm}mm; }`)
     .join('');
 
   const body = jobs
     .map(job => {
-      const cls = pageNames.get(sizeKey(job.dims))!;
+      const cls = pages.get(sizeKey(job.dims))!.name;
       return `<div class="sheet ${cls}"><img src="${job.dataUrl}" alt=""></div>`;
     })
     .join('');

@@ -13,7 +13,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  averageCopies,
   buildUsageRowsFromIndex,
   conversionCaveats,
   emptyDescription,
@@ -24,6 +23,7 @@ import {
   resolvePriceEntry,
   supportsConversion
 } from '../../src/pages/cardPage/model.ts';
+import { averageCopiesValue } from '../../src/lib/cardStats.ts';
 import type { SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import type { ArchetypeIndexEntry, ArchetypeReport, CardItem } from '../../src/types/index.ts';
 
@@ -146,7 +146,7 @@ test('usage rows join the index for deck totals', () => {
   const rows = buildUsageRowsFromIndex(payload, ARCHETYPES, CARD, DB);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].entry.name, 'Dragapult');
-  assert.equal(rows[0].report.deckTotal, 100);
+  assert.equal(rows[0].item.total, 100);
   assert.equal(rows[0].item.found, 90);
   assert.equal(rows[0].listCounts, undefined, 'a payload without tiers counts no lists');
 });
@@ -198,11 +198,11 @@ test('average copies weights each count by its players, and is null without a di
       { copies: 3, players: 3 }
     ]
   };
-  assert.equal(averageCopies(card), (1 * 1 + 3 * 3) / 4);
-  assert.equal(averageCopies({ dist: [] }), null);
-  assert.equal(averageCopies({}), null);
-  assert.equal(averageCopies({ dist: [{ copies: 3 }, { players: 2 }, { copies: 2, players: 2 }] }), 1);
-  assert.equal(averageCopies({ dist: [{ copies: 4, players: 0 }] }), null);
+  assert.equal(averageCopiesValue(card), (1 * 1 + 3 * 3) / 4);
+  assert.equal(averageCopiesValue({ dist: [] }), null);
+  assert.equal(averageCopiesValue({}), null);
+  assert.equal(averageCopiesValue({ dist: [{ copies: 3 }, { players: 2 }, { copies: 2, players: 2 }] }), 1);
+  assert.equal(averageCopiesValue({ dist: [{ copies: 4, players: 0 }] }), null);
 });
 
 test('conversion caveats flag a near-universal card and a tiny sample', () => {

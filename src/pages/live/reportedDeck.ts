@@ -11,8 +11,6 @@ export interface ReportedDeck {
    * of dead decks on the same footing as the twelve in the room.
    */
   played?: boolean;
-  /** Typed in by hand: a name the list did not have. */
-  custom?: boolean;
   /** Two Pokémon put together in the box: the label the pair is saved under, which may run in the other order. */
   pair?: string;
 }

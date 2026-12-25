@@ -27,16 +27,10 @@ export function DeckCombo(props: {
   selected?: ReportedDeck;
   placeholder: string;
   width?: string;
-  /** Whether a name the list lacks can be typed in and picked as it is, up to `custom` characters. */
-  custom?: number;
   onPick: (deck: ReportedDeck) => void;
 }) {
-  const create = () => {
-    const max = props.custom;
-    return max ? (query: string) => ({ label: query.trim().slice(0, max), custom: true }) : undefined;
-  };
   const weight = (deck: ReportedDeck) => deck.percent ?? 0;
-  const tier = (deck: ReportedDeck) => (deck.custom ? 2 : deck.played ? 0 : 1);
+  const tier = (deck: ReportedDeck) => (deck.played ? 0 : 1);
   const search = (query: string) => {
     const species = loadedSpecies();
     return species ? pairSearch(props.decks, query, species, { weight, tier }) : undefined;
@@ -53,7 +47,6 @@ export function DeckCombo(props: {
       selected={props.selected}
       adorn={deck => <ArchetypeIcons slugs={deckIcons(deck)} size={20} />}
       onPick={deck => props.onPick(deck.pair ? { label: deck.pair } : deck)}
-      create={create()}
       width={props.width}
     >
       {(deck, query) => <DeckOption deck={deck} query={query} />}
@@ -145,9 +138,7 @@ function DeckOption(props: { deck: ReportedDeck; query: string }) {
         {parts()[2]}
       </b>
       <span>
-        <Show when={!props.deck.custom} fallback='Custom'>
-          <Show when={props.deck.percent}>{share => `${Math.round(share())}%`}</Show>
-        </Show>
+        <Show when={props.deck.percent}>{share => `${Math.round(share())}%`}</Show>
       </span>
     </>
   );

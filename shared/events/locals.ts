@@ -17,6 +17,7 @@
 import { isoDay, pastCutoff } from './build';
 import { shardByCell } from './cells';
 import { isUtcLocal, normalizeEvent, type SkipReason, type ZoneLookup } from './normalize';
+import { minutes, SESSION_MINUTES } from './sessions';
 import type { LocalsCell, LocalsIndex, LocalSlot, LocalVenue, LocatorEvent } from './types';
 
 export type LocalSkipReason = SkipReason | 'league';
@@ -54,8 +55,6 @@ export interface LocalsBuildOptions {
 
 const DAY_MS = 86_400_000;
 const WEEK_DAYS = 7;
-/** How close to a listed event's start an unnamed record the same day is still the same session. */
-const SAME_SESSION_MINUTES = 120;
 
 function dayNumber(date: string): number {
   return Date.parse(`${date}T00:00:00Z`) / DAY_MS;
@@ -78,12 +77,6 @@ function nextOnWeekday(date: string, weekday: number): string {
 /** The last date on or before `date` that falls on `weekday`. */
 function lastOnWeekday(date: string, weekday: number): string {
   return addDays(date, -((weekdayOf(date) - weekday + WEEK_DAYS) % WEEK_DAYS));
-}
-
-function leagueOf(record: unknown): string {
-  const raw = (record as { league?: unknown } | null)?.league;
-  const league = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw.trim() : '';
-  return /^\d+$/.test(league) ? league : '';
 }
 
 /** The producer's window: the dates a listing could fall on. */
@@ -126,7 +119,7 @@ function collect(
       skip(result.reason);
       continue;
     }
-    const league = leagueOf(record);
+    const league = result.event.leagueId;
     if (result.event.kind !== 'local') {
       skip('kind');
     } else if (!league) {
@@ -144,16 +137,11 @@ function collect(
   return { byLeague, stats };
 }
 
-function minutesOf(time: string): number {
-  const [hours = 0, minutes = 0] = time.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
 function isSameSession(a: LocatorEvent, b: LocatorEvent): boolean {
   if (a.date !== b.date) {
     return false;
   }
-  return !a.time || !b.time || Math.abs(minutesOf(a.time) - minutesOf(b.time)) <= SAME_SESSION_MINUTES;
+  return !a.time || !b.time || Math.abs(minutes(a.time) - minutes(b.time)) <= SESSION_MINUTES;
 }
 
 /**

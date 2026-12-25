@@ -1,9 +1,9 @@
 import { formatIdFromKey } from '../../shared/formats/registry';
 import { createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { A } from '@solidjs/router';
-import { fetchArchetypes, getArchetypeIconMap, prettyTournamentName, resolveArchetypeIcons } from '../lib/data';
+import { fetchArchetypes, getArchetypeIconMap, resolveArchetypeIcons } from '../lib/data';
 import { useTournament } from '../lib/tournamentContext';
-import { ONLINE_META_LABEL, ONLINE_META_NAME } from '../lib/constants';
+import { ONLINE_META_NAME } from '../lib/constants';
 import type { ArchetypeIndexEntry } from '../types';
 import { Section } from '../components/Section';
 import { SearchInput } from '../components/Chip';
@@ -39,7 +39,7 @@ export function ArchetypesIndexPage() {
   // archetypes are a different game, so Standard art would mislabel them.
   const [onlineArchetypes] = createResource(
     () => tournament() !== ONLINE_META_NAME && !formatIdFromKey(tournament()),
-    needFallback => (needFallback ? fetchArchetypes(ONLINE_META_NAME) : [])
+    () => fetchArchetypes(ONLINE_META_NAME)
   );
   // Non-suspending reads: tournament-scoped, so keep the old grid in place
   // while a tournament switch refetches (see lib/resource.ts).
@@ -52,7 +52,6 @@ export function ArchetypesIndexPage() {
     }
     return map;
   });
-  const iconMap = getArchetypeIconMap;
   const [query, setQuery] = createSignal('');
   const [viewMode, setViewMode] = createPersistentViewMode('cm:archetypesView');
 
@@ -67,15 +66,6 @@ export function ArchetypesIndexPage() {
   );
   const winRateData = () => latestValue(winRates);
 
-  // Field total behind every archetype's meta share (the caption denominator).
-  const totalDecks = createMemo(() => {
-    const list = archetypesData();
-    if (!list || list.length === 0) {
-      return null;
-    }
-    return list.reduce((sum, a) => sum + (a.deckCount ?? 0), 0);
-  });
-
   onMount(() => {
     document.title = 'Pokémon TCG meta: most played decks | Ciphermaniac';
   });
@@ -88,8 +78,6 @@ export function ArchetypesIndexPage() {
     }
     return list.filter(a => foldSearch(a.label || a.name).includes(q));
   });
-
-  const scopeLabel = () => (tournament() === ONLINE_META_NAME ? ONLINE_META_LABEL : prettyTournamentName(tournament()));
 
   return (
     <>
@@ -138,15 +126,7 @@ export function ArchetypesIndexPage() {
           >
             <Show
               when={viewMode() === 'grid'}
-              fallback={
-                <ArchetypesListView
-                  items={filtered()}
-                  iconMap={iconMap()}
-                  winRates={winRateData()}
-                  totalDecks={totalDecks()}
-                  scopeLabel={scopeLabel()}
-                />
-              }
+              fallback={<ArchetypesListView items={filtered()} winRates={winRateData()} />}
             >
               <div class='arche-gallery'>
                 <div class='gallery-grid'>
@@ -178,13 +158,7 @@ const COLUMNS: (SkeletonColumn & { sort?: SortCol })[] = [
   { label: 'Win rate', class: 'num', sort: 'winRate', width: '56px' }
 ];
 
-function ArchetypesListView(props: {
-  items: ArchetypeIndexEntry[];
-  iconMap?: Map<string, string[]>;
-  winRates?: Map<string, WinRateAggregate>;
-  totalDecks: number | null;
-  scopeLabel: string;
-}) {
+function ArchetypesListView(props: { items: ArchetypeIndexEntry[]; winRates?: Map<string, WinRateAggregate> }) {
   const [sortCol, setSortCol] = createSignal<SortCol>('share');
   const [sortDir, setSortDir] = createSignal<SortDir>('descending');
 
@@ -255,7 +229,7 @@ function ArchetypesListView(props: {
                 <td class='num col-rank'>{i() + 1}</td>
                 <th scope='row' class='col-name'>
                   <span class='arche-name-cell'>
-                    <ArchetypeIcons slugs={resolveArchetypeIcons(entry, props.iconMap)} size={28} reserveSlot />
+                    <ArchetypeIcons slugs={resolveArchetypeIcons(entry, getArchetypeIconMap())} size={28} reserveSlot />
                     <A
                       href={`/archetypes/${encodeURIComponent(entry.name)}`}
                       class='cardname'

@@ -11,7 +11,7 @@ export interface LatLon {
 }
 
 export const KM_PER_MILE = 1.609344;
-const EARTH_RADIUS_KM = 6371.0088;
+export const EARTH_RADIUS_KM = 6371.0088;
 
 /** Countries whose road signs are in miles. Everywhere else reads kilometres. */
 const MILE_COUNTRIES = new Set(['US', 'GB', 'GG', 'IM', 'JE', 'LR', 'MM']);

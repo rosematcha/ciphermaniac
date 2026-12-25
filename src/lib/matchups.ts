@@ -113,7 +113,7 @@ export interface MatchupSummary {
   favored: number;
   even: number;
   unfavored: number;
-  /** favored + even + unfavored (rows meeting the games floor). */
+  /** favored + even + unfavored. */
   tracked: number;
   /**
    * Per-bucket sum of opponent field share (percent), for popularity-weighting the
@@ -123,30 +123,20 @@ export interface MatchupSummary {
   favoredShare: number;
   evenShare: number;
   unfavoredShare: number;
-  best: { label: string; winRate: number; matches: number } | null;
-  toughest: { label: string; winRate: number; matches: number } | null;
 }
 
 /**
- * Overview counts + best/toughest opponent, over rows meeting the games floor
- * (mirror included — a 50% mirror simply counts as even). Bucketing follows
- * {@link bucketWinRate}; best/toughest are the highest/lowest displayed win rate.
+ * Overview counts over the rows shown (mirror included — a 50% mirror simply
+ * counts as even). Bucketing follows {@link bucketWinRate}.
  */
-export function summarizeMatchups(rows: MatchupStat[], minGames = WR_MIN_GAMES): MatchupSummary {
+export function summarizeMatchups(rows: MatchupStat[]): MatchupSummary {
   let favored = 0;
   let even = 0;
   let unfavored = 0;
   let favoredShare = 0;
   let evenShare = 0;
   let unfavoredShare = 0;
-  let best: { label: string; winRate: number; matches: number } | null = null;
-  let toughest: { label: string; winRate: number; matches: number } | null = null;
-  let tracked = 0;
   for (const r of rows) {
-    if (r.matches < minGames) {
-      continue;
-    }
-    tracked += 1;
     const share = r.fieldShare ?? 0;
     const bucket = bucketWinRate(r.winRate);
     if (bucket === 'fav') {
@@ -159,14 +149,8 @@ export function summarizeMatchups(rows: MatchupStat[], minGames = WR_MIN_GAMES):
       unfavored += 1;
       unfavoredShare += share;
     }
-    if (!best || r.winRate > best.winRate) {
-      best = { label: r.opponentLabel, winRate: r.winRate, matches: r.matches };
-    }
-    if (!toughest || r.winRate < toughest.winRate) {
-      toughest = { label: r.opponentLabel, winRate: r.winRate, matches: r.matches };
-    }
   }
-  return { favored, even, unfavored, tracked, favoredShare, evenShare, unfavoredShare, best, toughest };
+  return { favored, even, unfavored, tracked: rows.length, favoredShare, evenShare, unfavoredShare };
 }
 
 export interface MatchupRowCore {
@@ -214,19 +198,10 @@ export function rowsFromMajorsProfile(profile: MatchupProfile, label: string): M
     const keyB = normalizeArchetypeKey(pair.archetypeB);
     const isMirror = keyA === keyB;
 
-    let usIsA: boolean;
-    if (isMirror) {
-      if (keyA !== me) {
-        continue;
-      }
-      usIsA = true;
-    } else if (keyA === me) {
-      usIsA = true;
-    } else if (keyB === me) {
-      usIsA = false;
-    } else {
+    if (keyA !== me && keyB !== me) {
       continue;
     }
+    const usIsA = keyA === me;
 
     const opponentLabel = isMirror ? pair.archetypeA : usIsA ? pair.archetypeB : pair.archetypeA;
 

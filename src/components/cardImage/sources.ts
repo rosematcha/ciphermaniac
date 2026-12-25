@@ -2,16 +2,14 @@
  * Where a card's art comes from, and in what order to try.
  *
  * Pure URL construction, split out of CardImage so the source decision can be
- * tested without a browser — an adversarial review pointed out the component
- * had no tests at all, and the `skipR2` opt-out shipped with a gap because of
- * it.
+ * tested without a browser.
  *
  * Why not hotlink the LimitlessTCG CDN: it sits behind Cloudflare
  * bot-management, which sets a `__cf_bm` cookie scoped to the public suffix
  * `digitaloceanspaces.com`. Browsers reject that cookie, and without the
  * session it establishes, concurrent image loads get 403-challenged — so a page
  * full of card art shows placeholders. The same-origin proxy sidesteps it (the
- * browser talks to us; we fetch the CDN) and its responses are edge-cached.
+ * browser talks to us; we fetch the CDN), at the cost of a Function call per picture.
  * There is deliberately no direct-CDN fallback tier: those requests are doomed
  * in real browsers.
  * @module src/components/cardImage/sources

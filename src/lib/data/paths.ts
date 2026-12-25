@@ -12,7 +12,6 @@
  * @module src/lib/data/paths
  */
 
-import { cardNumberIndexKey } from '../../../shared/data/cardIdentity.js';
 import { ONLINE_META_NAME } from '../constants';
 import { formatFolder, formatIdFromKey } from '../../../shared/formats/registry';
 
@@ -26,14 +25,4 @@ export function tournamentPath(name: string): string {
     return `/${formatFolder(format)}`;
   }
   return `/reports/${encodeURIComponent(name)}`;
-}
-
-/**
- * Normalize a card number for the SPA's `SET::NUMBER` synonym index keys.
- * Delegates to the shared helper so the keys the SPA builds can never drift
- * from the ones the index producers write; lowercase-suffixed URLs resolve
- * the same way the edge 301 does.
- */
-export function setNumberKey(value: string | number): string {
-  return cardNumberIndexKey(value);
 }

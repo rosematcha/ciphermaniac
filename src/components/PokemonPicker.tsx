@@ -17,8 +17,6 @@ interface PokemonPickerProps {
   label: string;
   value: string | null;
   onChange: (value: string | null) => void;
-  /** Show a clear button once something is picked. */
-  clearable?: boolean;
   /** Distinguishes the listbox ids when several pickers share a page. */
   id: string;
 }
@@ -117,7 +115,7 @@ export function PokemonPicker(props: PokemonPickerProps) {
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={onKeyDown}
         />
-        <Show when={props.clearable && props.value}>
+        <Show when={props.value}>
           <button type='button' class='lm-picker-clear' onClick={() => props.onChange(null)} aria-label='Remove'>
             ×
           </button>

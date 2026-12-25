@@ -77,9 +77,6 @@
     "max-params:103f3fe3a4b7df494562d637b947fde83252da9ee800505942af502badf6e02d:Function 'drawStage' has too many parameters (6). Maximum allowed is 4.",
     "max-params:6d039df043abe98b5213d8c7dc4b8a631729c42ff6f5349257a2917c8355e21a:Method 'paint' has too many parameters (7). Maximum allowed is 4."
   ],
-  "src/lib/format.ts": [
-    "complexity:9083994bef192fa1103d4fa47ecccee81460320de321b02e2c2afa2c15de203c:Function 'formatRecord' has a complexity of 17. Maximum allowed is 12."
-  ],
   "src/lib/labelmaker/renderLabel.ts": [
     "max-params:fd25ebf34ecfd8965ea2c9fff92bf45c24143060d921beb1a915f8df70921ab6:Function 'drawHalo' has too many parameters (5). Maximum allowed is 4.",
     "max-params:2093e9008e35e8d3c081d033336008b5ddb770bafeee096dc424ae243d0dbfda:Function 'drawStar' has too many parameters (6). Maximum allowed is 4.",
@@ -90,9 +87,6 @@
   "src/lib/majorsTrends.ts": [
     "complexity:7f76814cb5516e4df514ea939f269294f54985d5179245a7d85024129fff8821:Function 'computeMajorsMovers' has a complexity of 16. Maximum allowed is 12.",
     "complexity:bb7cf5febed7821aba38c85e74269b55e859d1ec5b79780938b1bd8cb8e53996:Arrow function has a complexity of 14. Maximum allowed is 12."
-  ],
-  "src/lib/matchups.ts": [
-    "complexity:08ba309cd01f2d551174decb9b6a29902f30ea1af5d29fc9f861842d4c25cd7c:Function 'rowsFromMajorsProfile' has a complexity of 13. Maximum allowed is 12."
   ],
   "src/lib/metaBinder.ts": [
     "max-lines-per-function:d7f87918de06d361ab020b07d84581fc24cb458c1b980bc350b5d07e234ea0fe:Function 'buildBinder' has too many lines (128). Maximum allowed is 100.",

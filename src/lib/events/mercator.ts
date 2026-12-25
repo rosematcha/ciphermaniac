@@ -16,7 +16,8 @@
  * @module lib/events/mercator
  */
 
-import type { LatLon } from './geo';
+import { wrapLongitude } from '../../../shared/events/cells';
+import { EARTH_RADIUS_KM, type LatLon } from './geo';
 
 export const TILE_SIZE = 256;
 export const MIN_ZOOM = 2;
@@ -24,7 +25,6 @@ export const MAX_ZOOM = 18;
 /** Only every this-many-th whole zoom has its tiles fetched; the rest scale up. */
 const TILE_LEVEL_STEP = 2;
 const MAX_LATITUDE = 85.05112878;
-const EARTH_RADIUS_KM = 6371.0088;
 
 export interface Point {
   x: number;
@@ -84,10 +84,6 @@ function worldSize(zoom: number): number {
   return TILE_SIZE * 2 ** zoom;
 }
 
-function wrapLon(lon: number): number {
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
-}
-
 /** World pixel coordinates of a point at a zoom. */
 export function project(point: LatLon, zoom: number): Point {
   const scale = worldSize(zoom);
@@ -105,7 +101,7 @@ export function unproject(point: Point, zoom: number): LatLon {
   const n = Math.PI - (2 * Math.PI * point.y) / scale;
   return {
     lat: (Math.atan(Math.sinh(n)) * 180) / Math.PI,
-    lon: wrapLon((point.x / scale) * 360 - 180)
+    lon: wrapLongitude((point.x / scale) * 360 - 180)
   };
 }
 

@@ -66,8 +66,7 @@ function row(
       total,
       pct,
       dist: dist.map(d => ({ ...d, percent: (d.players / found) * 100 }))
-    } as ArchetypeUsageRow['item'],
-    report: { deckTotal: found }
+    } as ArchetypeUsageRow['item']
   };
 }
 
@@ -178,7 +177,7 @@ test('with list counts from the usage index, groups rank and filter before the l
   );
 });
 
-test('distribution skips incomplete and empty buckets and keeps the first modal count on ties', () => {
+test('the modal count skips incomplete and empty buckets and keeps the first on ties', () => {
   const usage = row('Dragapult', 10, 50);
   usage.item.dist = [
     { players: 10 },
@@ -188,10 +187,6 @@ test('distribution skips incomplete and empty buckets and keeps the first modal 
     { copies: 3, players: 5 }
   ];
   const [group] = buildPlayedInGroups([usage], null, 'all');
-  assert.deepEqual(group.dist, [
-    { copies: 2, players: 5 },
-    { copies: 3, players: 5 }
-  ]);
   assert.equal(group.modal, usage.item.dist[3]);
   assert.deepEqual(buildPlayedInGroups([usage], [], 'all'), []);
 });

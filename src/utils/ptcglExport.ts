@@ -22,8 +22,6 @@ export interface PtcglEntry {
   count: number;
 }
 
-export type PtcglSection = CardSupercategory;
-
 /**
  * Strip leading zeros from a collector number while preserving any letter
  * suffix: "002" → "2", "118A" → "118A", "118" → "118".
@@ -36,16 +34,6 @@ export function ptcglNumber(n: string | number | null | undefined): string {
   return raw.replace(/^0+(?=\d)/, '');
 }
 
-/**
- * Map a card to one of PTCGL's three sections. Mirrors `classify()` in
- * SocialGraphicsPage — prefix-match `category` (which is heterogeneous: flat
- * "trainer" in live data, deep "trainer/supporter" in snapshots) or fall back
- * to `supertype`. Unknown cards default to Pokémon.
- */
-export function ptcglSection(entry: { category?: string; supertype?: string }): PtcglSection {
-  return cardSupercategory(entry);
-}
-
 function formatLine(entry: PtcglEntry): string {
   const num = ptcglNumber(entry.number);
   const set = entry.set ? String(entry.set).toUpperCase() : '';
@@ -56,36 +44,30 @@ function formatLine(entry: PtcglEntry): string {
   return `${entry.count} ${entry.name}`;
 }
 
-const SECTION_ORDER: { label: string; key: PtcglSection }[] = [
+const SECTION_ORDER: { label: string; key: CardSupercategory }[] = [
   { label: 'Pokémon', key: 'pokemon' },
   { label: 'Trainer', key: 'trainer' },
   { label: 'Energy', key: 'energy' }
 ];
 
 /**
- * Build the PTCGL decklist text plus per-section and grand totals.
+ * Build the PTCGL decklist text.
  */
-export function buildPtcglDeck(entries: PtcglEntry[]): {
-  text: string;
-  total: number;
-  sections: Record<PtcglSection, number>;
-} {
-  const buckets: Record<PtcglSection, PtcglEntry[]> = { pokemon: [], trainer: [], energy: [] };
+export function buildPtcglDeck(entries: PtcglEntry[]): string {
+  const buckets: Record<CardSupercategory, PtcglEntry[]> = { pokemon: [], trainer: [], energy: [] };
   for (const entry of entries) {
     if (!entry || !Number.isFinite(entry.count) || entry.count <= 0) {
       continue;
     }
-    buckets[ptcglSection(entry)].push(entry);
+    buckets[cardSupercategory(entry)].push(entry);
   }
 
-  const sections: Record<PtcglSection, number> = { pokemon: 0, trainer: 0, energy: 0 };
   const blocks: string[] = [];
   let total = 0;
 
   for (const { label, key } of SECTION_ORDER) {
     const list = [...buckets[key]].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     const sectionTotal = list.reduce((sum, e) => sum + e.count, 0);
-    sections[key] = sectionTotal;
     total += sectionTotal;
     if (!list.length) {
       continue;
@@ -94,6 +76,5 @@ export function buildPtcglDeck(entries: PtcglEntry[]): {
   }
 
   const body = blocks.join('\n\n');
-  const text = body ? `${body}\n\nTotal Cards: ${total}` : `Total Cards: ${total}`;
-  return { text, total, sections };
+  return body ? `${body}\n\nTotal Cards: ${total}` : `Total Cards: ${total}`;
 }

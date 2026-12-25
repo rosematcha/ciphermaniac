@@ -21,7 +21,12 @@ export interface SeatView {
   opponent?: LiveSeat;
 }
 
-function seatsNamed(matches: readonly LiveMatch[], names: readonly string[], countries: readonly string[]): SeatView[] {
+/** Every seat the names match, in table order, for telling a visitor that two players share one. */
+export function findSeats(
+  matches: readonly LiveMatch[],
+  names: readonly string[],
+  countries: readonly string[]
+): SeatView[] {
   const wanted = new Set(names.map(foldName));
   const found: SeatView[] = [];
   for (const match of matches) {
@@ -47,23 +52,8 @@ export function findSeat(
   names: readonly string[],
   countries: readonly string[]
 ): SeatView | null {
-  const found = seatsNamed(matches, names, countries);
+  const found = findSeats(matches, names, countries);
   return found.length === 1 ? found[0] : null;
-}
-
-/**
- * Every seat the names match, for telling a visitor that two players share one.
- * @param matches - The round's tables
- * @param names - Every name the player may be registered under
- * @param countries - Countries that do not contradict the player
- * @returns The matching seats, in table order
- */
-export function findSeats(
-  matches: readonly LiveMatch[],
-  names: readonly string[],
-  countries: readonly string[]
-): SeatView[] {
-  return seatsNamed(matches, names, countries);
 }
 
 /**
@@ -269,7 +259,7 @@ export async function lastSeatInEvent(
 ): Promise<RunTail | null> {
   const paired = async (n: number): Promise<LiveRound | null> => {
     const round = await readRound(n);
-    return round && seatsNamed(round.matches, names, countries).length > 0 ? round : null;
+    return round && findSeats(round.matches, names, countries).length > 0 ? round : null;
   };
   const tail = (round: LiveRound): RunTail | null => {
     const view = findSeat(round.matches, names, countries);

@@ -1,7 +1,9 @@
-import { createEffect, createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, type JSX, Match, onMount, Show, Switch } from 'solid-js';
 import { createStore, type SetStoreFunction } from 'solid-js/store';
 import { TabPanel, Tabs } from '@ciphermaniac/design/components/Tabs';
 import { prettySlugName } from '../components/PokemonPicker';
+import { downloadBlob } from '../lib/download';
+import { createMediaQuery } from '../lib/mediaQuery';
 import { defaultConfig, type LabelConfig } from '../lib/labelmaker/types';
 import { renderLabel } from '../lib/labelmaker/renderLabel';
 import { type LabelDims } from '../lib/labelmaker/printers';
@@ -26,7 +28,6 @@ import '../styles/pages/label-maker.css';
 
 type LabelJob = Pick<QueuedLabel, 'config' | 'size'>;
 
-/** Draw a label off-screen at full print resolution. */
 /**
  * Draw labels off-screen at full print resolution, each followed by its return
  * label when one is going out, at the same size so the pair shares a sheet.
@@ -65,16 +66,12 @@ async function savePdf(items: LabelJob[], name: string, contact: Contact | null)
     const pixels = canvas.getContext('2d')!.getImageData(0, 0, d.wDots, d.hDots);
     return { rgb: rgbaToRgb(pixels.data), w: d.wDots, h: d.hDots, wMm: d.wMm, hMm: d.hMm };
   });
-  const url = URL.createObjectURL(new Blob([await buildPdf(pages)], { type: 'application/pdf' }));
-  saveFile(url, `${name}.pdf`);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([await buildPdf(pages)], { type: 'application/pdf' }), `${name}.pdf`);
 }
 
 /** The queue exactly as stored, so it reads straight back through parseQueue. Contact details stay out. */
 function exportQueueFile(items: QueuedLabel[]) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }));
-  saveFile(url, 'deck-box-labels.json');
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }), 'deck-box-labels.json');
 }
 
 /** Asks for an exported list and hands back its labels, or reports a file with none in it. */
@@ -93,28 +90,6 @@ function pickQueueFile(onRead: (items: QueuedLabel[]) => void, onEmpty: () => vo
     });
   });
   input.click();
-}
-
-function newId(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `label-${String(Date.now())}-${String(Math.round(Math.random() * 1e6))}`;
-}
-
-/**
- * Desktop tool. The preview needs to be read at print scale to judge whether
- * the dither and the fitted title actually work, and a thermal label goes to a
- * printer on a computer anyway. Same call as Social Graphics.
- */
-function createIsNarrow() {
-  const narrowQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 899px)') : null;
-  const [isNarrow, setIsNarrow] = createSignal(narrowQuery?.matches ?? false);
-  onMount(() => {
-    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
-    narrowQuery?.addEventListener('change', onChange);
-    onCleanup(() => narrowQuery?.removeEventListener('change', onChange));
-  });
-  return isNarrow;
 }
 
 type EditorTab = 'design' | 'details' | 'printer' | 'queue';
@@ -194,7 +169,10 @@ export function LabelMakerPage() {
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [tab, setTab] = createSignal<EditorTab>('design');
-  const isNarrow = createIsNarrow();
+  // Desktop tool. The preview needs to be read at print scale to judge whether
+  // the dither and the fitted title actually work, and a thermal label goes to a
+  // printer on a computer anyway. Same call as Social Graphics.
+  const isNarrow = createMediaQuery('(max-width: 899px)');
 
   let canvasRef: HTMLCanvasElement | undefined;
 
@@ -312,7 +290,7 @@ export function LabelMakerPage() {
   }
 
   function saveToQueue() {
-    const entry: QueuedLabel = { id: editingId() ?? newId(), config: snapshot(), size: output.spec() };
+    const entry: QueuedLabel = { id: editingId() ?? crypto.randomUUID(), config: snapshot(), size: output.spec() };
     const current = queue();
     const at = current.findIndex(item => item.id === entry.id);
     commitQueue(at === -1 ? [...current, entry] : current.map((item, i) => (i === at ? entry : item)));

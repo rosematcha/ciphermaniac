@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { useSearchParams } from '@solidjs/router';
 import { BottomSheet } from '../components/BottomSheet';
 import { CardImage } from '../components/CardImage';
@@ -14,6 +14,7 @@ import {
 } from '../lib/data';
 import { ONLINE_META_NAME } from '../lib/constants';
 import { latestValue, resolved } from '../lib/resource';
+import { createMediaQuery } from '../lib/mediaQuery';
 import { type BinderArchetypeInput, type BinderCard, binderChecklist, buildBinder } from '../lib/metaBinder';
 import { escapeHtml } from '../lib/labelmaker/queue';
 import '../styles/card-grid.css';
@@ -42,13 +43,7 @@ export function MetaBinderPage() {
   const [sheetOpen, setSheetOpen] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
 
-  const narrowQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 860px)') : null;
-  const [isNarrow, setIsNarrow] = createSignal(narrowQuery?.matches ?? false);
-  onMount(() => {
-    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
-    narrowQuery?.addEventListener('change', onChange);
-    onCleanup(() => narrowQuery?.removeEventListener('change', onChange));
-  });
+  const isNarrow = createMediaQuery('(max-width: 860px)');
 
   onMount(() => {
     document.title = 'Pokémon TCG meta binder | Ciphermaniac';

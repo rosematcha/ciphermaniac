@@ -58,15 +58,3 @@ export function summarizeSeasons(events: EarningsEvent[], basis: EarningsBasis):
 export function eventsInSeason(events: EarningsEvent[], season: string): EarningsEvent[] {
   return events.filter(event => event.season === season);
 }
-
-const ORDINAL_SUFFIX: Record<number, string> = { 1: 'st', 2: 'nd', 3: 'rd' };
-
-/** `1` reads as `1st`. The teens are all `th`, including 11th through 13th. */
-export function ordinalPlace(place: number | null): string {
-  if (place == null) {
-    return '—';
-  }
-  const teens = place % 100;
-  const suffix = teens >= 11 && teens <= 13 ? 'th' : (ORDINAL_SUFFIX[place % 10] ?? 'th');
-  return `${place}${suffix}`;
-}

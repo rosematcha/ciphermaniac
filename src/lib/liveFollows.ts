@@ -1,4 +1,5 @@
 import { type Accessor, createSignal } from 'solid-js';
+import { toggled } from './toggled';
 
 const STORAGE_KEY = 'cm-live-follows';
 const VOTER_KEY = 'cm-live-voter';
@@ -11,14 +12,6 @@ export function parseStoredFollows(raw: string | null): string[] {
   } catch {
     return [];
   }
-}
-
-export function toggled(follows: ReadonlySet<string>, key: string): Set<string> {
-  const next = new Set(follows);
-  if (!next.delete(key)) {
-    next.add(key);
-  }
-  return next;
 }
 
 function readStored(): string[] {

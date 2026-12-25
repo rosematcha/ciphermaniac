@@ -196,7 +196,6 @@ test('careerSummary derives the record line, rates and median finish', () => {
   assert.equal(summary.day2Rate, 75);
   // Shares sorted: 0.001, 0.05, 0.1, 0.7 → upper median 0.1 → Top 10%.
   assert.equal(summary.medianFinish, 'Top 10%');
-  assert.equal(summary.titleEvent, 'Indianapolis Regionals');
 });
 
 test('career aggregates handle missing histories and events with no rounds', () => {

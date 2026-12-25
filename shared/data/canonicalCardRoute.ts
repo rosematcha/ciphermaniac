@@ -40,7 +40,6 @@
  */
 
 import { cardNumberIndexKey, parseCardUid, type SynonymDatabase } from './cardIdentity';
-import { isRecord } from './validate';
 
 /**
  * A resolved canonical card route.
@@ -247,29 +246,6 @@ export function routeIndexToJson(index: CanonicalRouteIndex): Record<string, str
   return Object.fromEntries(
     [...index].sort(([a], [b]) => (a < b ? -1 : 1)).map(([from, route]) => [from, `${route.set}/${route.number}`])
   );
-}
-
-/**
- * Read a published route table (`{ source, routes }`) back into an index; `null` when it is not
- * one, or when it breaks the guarantees {@link buildCanonicalRouteIndex} gives: no self-route, and
- * every target terminal, so no 301 lands on a URL that redirects again.
- * @param value - Parsed `assets/card-routes.json`
- * @returns The index {@link buildCanonicalRouteIndex} produced, or `null`
- */
-export function routeIndexFromJson(value: unknown): CanonicalRouteIndex | null {
-  if (!isRecord(value) || !isRecord(value.routes)) {
-    return null;
-  }
-  const index = new Map<string, CanonicalCardRoute>();
-  for (const [from, path] of Object.entries(value.routes)) {
-    const [set, number, extra] = typeof path === 'string' ? path.split('/') : [];
-    const key = cardRouteKey(set, number);
-    if (!key || extra !== undefined || key === from) {
-      return null;
-    }
-    index.set(from, { key, set, number });
-  }
-  return [...index.values()].some(route => index.has(route.key)) ? null : index;
 }
 
 /**

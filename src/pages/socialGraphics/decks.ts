@@ -107,12 +107,6 @@ export function deckConversion(players: readonly TournamentParticipant[], count:
   return rows.length > 0 ? { fieldRate, rows } : null;
 }
 
-/** One deck's record against another, from whichever side of the pair it sits on. */
-function recordOf(pair: MatchupPair, rowKey: string): { wins: number; matches: number } {
-  const wins = normalizeArchetypeKey(pair.archetypeA) === rowKey ? pair.winsA : pair.winsB;
-  return { wins, matches: pair.matches };
-}
-
 /**
  * Win rates between the given decks. Ties already count as half a win in
  * `winsA`/`winsB`.
@@ -135,9 +129,9 @@ export function matchupGrid(pairs: readonly MatchupPair[], decks: readonly strin
       if (!pair || pair.matches < MATCHUP_MIN_MATCHES) {
         return null;
       }
-      const { wins, matches } = recordOf(pair, row);
-      fewestMatches = Math.min(fewestMatches, matches);
-      return (wins / matches) * 100;
+      const wins = normalizeArchetypeKey(pair.archetypeA) === row ? pair.winsA : pair.winsB;
+      fewestMatches = Math.min(fewestMatches, pair.matches);
+      return (wins / pair.matches) * 100;
     })
   );
   return Number.isFinite(fewestMatches) ? { decks: [...decks], rates, fewestMatches } : null;

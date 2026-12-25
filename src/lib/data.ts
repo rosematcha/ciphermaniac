@@ -48,17 +48,12 @@ export {
   resolveArchetypeIcons
 } from './data/archetypes';
 export { fetchCardUsage, findByClusterUid } from './data/cards';
-export { fetchArchetypeDecks, fetchConversionIndex, fetchDay2CardStats, fetchParticipants } from './data/events';
+export { fetchConversionIndex, fetchDay2CardStats, fetchParticipants } from './data/events';
 export type { Day2CardStat } from './data/events';
 export { findCardBySetNumberCanonical, resolveCanonicalSetNumber } from './data/routes';
 // Tournament-key parsing lives in shared: the daily majors-trends pipeline
 // classifies and dates events the same way the selector does.
-export {
-  majorTournaments,
-  prettyTournamentName,
-  shortTournamentName,
-  tournamentDate
-} from '../../shared/data/tournamentKeys';
+export { majorTournaments, prettyTournamentName, tournamentDate } from '../../shared/data/tournamentKeys';
 export { fetchArchetypeMatchupsOnline, fetchArchetypeRounds, fetchMatchupProfiles } from './data/matchups';
 export type { MatchupProfile, MatchupProfilesPayload, OnlineMatchupRecord } from './data/matchups';
 

@@ -39,13 +39,9 @@ export interface OpponentMeta {
   percent: number | null;
 }
 
-export function resolveOpponentMeta(
-  label: string,
-  indexByKey: Map<string, ArchetypeIndexEntry>,
-  iconMap: Map<string, string[]> = getArchetypeIconMap()
-): OpponentMeta {
+export function resolveOpponentMeta(label: string, indexByKey: Map<string, ArchetypeIndexEntry>): OpponentMeta {
   const entry = indexByKey.get(normalizeArchetypeKey(label));
-  const iconSlugs = resolveArchetypeIcons({ label, name: entry?.name, icons: entry?.icons }, iconMap);
+  const iconSlugs = resolveArchetypeIcons({ label, name: entry?.name, icons: entry?.icons }, getArchetypeIconMap());
   return { label: entry?.label ?? label, slug: entry?.name ?? null, iconSlugs, percent: entry?.percent ?? null };
 }
 

@@ -180,13 +180,6 @@ body.tl-rowdrag {
 .tl-zone.over {
   background: color-mix(in srgb, var(--accent) 7%, var(--surface-2));
 }
-.tl-zone.empty::before {
-  content: attr(data-hint);
-  color: var(--muted);
-  font-size: 12px;
-  align-self: center;
-  padding-left: 4px;
-}
 
 .tl-item {
   position: relative;

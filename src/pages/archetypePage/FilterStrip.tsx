@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Index, type JSX, Match, onCleanup, onMou
 import { Portal } from 'solid-js/web';
 import { CardImage } from '../../components/CardImage';
 import { BottomSheet } from '../../components/BottomSheet';
+import { createMediaQuery } from '../../lib/mediaQuery';
 import type { ListsState } from './listsControls';
 import {
   type CardRule,
@@ -43,15 +44,6 @@ type Menu =
 
 const pct = (n: number): string => `${Math.round(n)}%`;
 
-function usePhone(): () => boolean {
-  const query = typeof matchMedia === 'function' ? matchMedia(PHONE_QUERY) : null;
-  const [phone, setPhone] = createSignal(query?.matches ?? false);
-  const onChange = (e: MediaQueryListEvent) => setPhone(e.matches);
-  query?.addEventListener('change', onChange);
-  onCleanup(() => query?.removeEventListener('change', onChange));
-  return phone;
-}
-
 interface FilterStripProps {
   pool: FilterPool | undefined;
   state: ListsState;
@@ -65,7 +57,7 @@ interface FilterStripProps {
  * menu for the tapped card. A phone takes the menus as bottom sheets.
  */
 export function FilterStrip(props: FilterStripProps) {
-  const phone = usePhone();
+  const phone = createMediaQuery(PHONE_QUERY);
   const [menu, setMenu] = createSignal<Menu | null>(null);
   const [query, setQuery] = createSignal('');
   let lastQuery = '';

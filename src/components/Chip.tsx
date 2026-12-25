@@ -1,10 +1,8 @@
-import { For, type JSX, type ParentComponent } from 'solid-js';
+import { type Component, For, type JSX, type ParentComponent } from 'solid-js';
 
 interface ChipProps {
   pressed?: boolean;
   onClick?: () => void;
-  label?: string;
-  ariaLabel?: string;
 }
 
 export const Chip: ParentComponent<ChipProps> = props => {
@@ -13,10 +11,9 @@ export const Chip: ParentComponent<ChipProps> = props => {
       type='button'
       class='chip'
       aria-pressed={props.pressed ? 'true' : 'false'}
-      aria-label={props.ariaLabel}
       onClick={() => props.onClick?.()}
     >
-      {props.children ?? props.label}
+      {props.children}
     </button>
   );
 };
@@ -27,7 +24,7 @@ interface ChipGroupProps {
   onSelect: (value: string) => void;
 }
 
-export const ChipGroup: ParentComponent<ChipGroupProps> = props => {
+export const ChipGroup: Component<ChipGroupProps> = props => {
   return (
     <div class='chips' role='group'>
       <For each={props.options}>

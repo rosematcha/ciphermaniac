@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { mockFetch, restoreFetch } from '../__utils__/test-helpers';
 
-import { enrichCardWithType, loadCardTypesDatabase } from '../../shared/data/cardTypesDatabase.js';
+import { type CardTypesDatabase, enrichCardWithType } from '../../shared/data/cardTypesDatabase.js';
 import { generateReportFromDecks } from '../../shared/data/reports/cardReport.js';
 import { gatherDecks } from '../../shared/onlineMeta/index.js';
 
@@ -24,45 +24,28 @@ test('Merge variant counts correctly across set/code variations', () => {
   assert.strictEqual(report.items[0].found, 3);
 });
 
-// Card type enrichment and cache behavior
-test('Card type enrichment from database and cache behavior', async () => {
-  // Simulate R2 REPORTS returning card-types.json
-  const cardDb = {
+test('Card type enrichment from database', () => {
+  const cardDb: CardTypesDatabase = {
     'S1::001': { cardType: 'trainer', subType: 'supporter', aceSpec: false, fullType: 'trainer.supporter' },
     'S2::010': { cardType: 'energy', subType: 'basic', fullType: 'energy.basic' },
-    'S3::005': { cardType: 'pokemon', fullType: 'pokemon.basic', evolutionInfo: { stage: 'basic' } },
+    'S3::005': { cardType: 'pokemon', fullType: 'pokemon.basic' },
     'S4::999': { cardType: 'trainer', subType: 'tool', aceSpec: true }
   };
 
-  const env: any = {
-    REPORTS: {
-      get: async (key: string) => {
-        if (key === 'assets/data/card-types.json') {
-          return {
-            text: async () => JSON.stringify(cardDb)
-          };
-        }
-        return null;
-      }
-    }
-  };
-
-  const loaded = await loadCardTypesDatabase(env);
-  assert.ok(loaded['S1::001']);
   // Enrich a card
   const card = { name: 'Test', set: 'S1', number: '001' } as any;
-  const enriched = enrichCardWithType(card, loaded);
+  const enriched = enrichCardWithType(card, cardDb);
   assert.strictEqual(enriched.category, 'trainer');
   assert.strictEqual(enriched.trainerType, 'supporter');
 
   // ACE SPEC detection from db
   const ace = { name: 'A Spec', set: 'S4', number: '999' } as any;
-  const enrichedAce = enrichCardWithType(ace, loaded);
+  const enrichedAce = enrichCardWithType(ace, cardDb);
   assert.strictEqual(enrichedAce.aceSpec, true);
 
   // Missing card types gracefully returns original
   const missing = { name: 'Unknown', set: 'XX', number: '123' } as any;
-  const enrichedMissing = enrichCardWithType(missing, loaded);
+  const enrichedMissing = enrichCardWithType(missing, cardDb);
   assert.strictEqual(enrichedMissing.name, 'Unknown');
 });
 

@@ -17,23 +17,7 @@ interface ArchetypeCardProps {
   eagerImage?: boolean;
 }
 
-function entryThumbnails(entry: ArchetypeIndexEntry | undefined): string[] {
-  return entry?.thumbnails ?? [];
-}
-
-/**
- * Archetype gallery card. Click → /archetypes/[slug].
- * Uses real card images via CardStack from the index's thumbnails list, falling
- * back to the online entry's thumbnails for event views that ship without them.
- */
-/**
- * Placeholder with the same box model as a real card.
- *
- * A flat `<Skeleton height='220px'>` was ~65px short of the card it stood in
- * for, and wrong by a different amount at every breakpoint — the thumbnail is
- * a 4:3 box, so a card's height tracks its column width. Reusing the card's
- * own classes keeps the two in step for free.
- */
+/** Placeholder built from the card's own classes, so its height matches at every width. */
 export function ArchetypeCardSkeleton() {
   return (
     <div class='arche arche-skeleton' aria-hidden='true'>
@@ -57,27 +41,17 @@ export function ArchetypeCardSkeleton() {
 }
 
 export function ArchetypeCard(props: ArchetypeCardProps) {
-  const slug = () => props.entry.name;
-
-  const thumbnails = (): string[] => {
-    const own = entryThumbnails(props.entry);
-    return own.length > 0 ? own : entryThumbnails(props.online);
-  };
+  const thumbnails = (): string[] =>
+    props.entry.thumbnails?.length ? props.entry.thumbnails : (props.online?.thumbnails ?? []);
 
   const share = () => formatPercent(props.entry.percent);
 
-  const decks = () => {
-    const n = props.entry.deckCount;
-    if (n === null || n === undefined) {
-      return null;
-    }
-    return n.toLocaleString();
-  };
+  const decks = () => props.entry.deckCount?.toLocaleString();
 
   return (
     <A
       class='arche'
-      href={`/archetypes/${encodeURIComponent(slug())}`}
+      href={`/archetypes/${encodeURIComponent(props.entry.name)}`}
       onMouseEnter={prefetchArchetypePage}
       onFocus={prefetchArchetypePage}
     >
@@ -86,7 +60,6 @@ export function ArchetypeCard(props: ArchetypeCardProps) {
             beyond. The first band keeps 3x phones under XS's 136 pixels; 48px would ask for SM. */}
         <CardStack
           thumbnails={thumbnails()}
-          size='sm'
           sizes='(max-width: 400px) 45px, (max-width: 640px) 48px, 92px'
           lazy={!props.eagerImage}
         />

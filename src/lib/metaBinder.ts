@@ -6,17 +6,9 @@
  * archetype-specific Pokémon grouped under their deck, tech cards off to the
  * side.
  *
- * Thresholds are carried over verbatim from the pre-rewrite tool
- * (`src/tools/metaBinderData.ts`, dropped in 586a898). They were tuned against
- * real binders and there's nothing to be gained by re-deriving them.
+ * The thresholds were tuned against real binders, which is the reason not to change them.
  *
- * What did change: the original read raw decklists and guessed at card types
- * from a hardcoded keyword list, because 2024-era reports carried no type data.
- * Modern `CardItem` has `category`, `trainerType` and `energyType` off the
- * card-types database, so this works from archetype reports alone — ~23KB per
- * archetype instead of a 23MB decks.json per event.
- *
- * Ace Specs get their own page, as in the original. `CardItem.aceSpec` comes off
+ * Ace Specs get their own page. `CardItem.aceSpec` comes off
  * the card-types database, which scripts/build-card-types.mjs populates from
  * Limitless's `is:ace` search — the card pages themselves carry no marker. The
  * flag covers special-energy Ace Specs too (Legacy Energy), so the check has to
@@ -158,19 +150,9 @@ function uidFor(item: CardItem): string {
 /**
  * A staple is played broadly AND deeply: above the deck-share floor across the
  * whole selection, and core to at least three archetypes.
- *
- * The original also required `usageByArchetype[1].ratio >= 0.35 || qualifying
- * >= 4`. That clause can never change the answer: the list is sorted by ratio
- * descending, so three entries at ≥0.6 already put index 1 at ≥0.6. It's
- * dropped here rather than ported as decoration — don't restore it from the
- * old file.
  */
 function isCrossArchetypeStaple(card: BinderCard): boolean {
-  if (card.deckShare < CROSS_ARCH_MIN_DECK_SHARE) {
-    return false;
-  }
-  const qualifying = card.usageByArchetype.filter(u => u.ratio >= HIGH_USAGE_RATIO);
-  return qualifying.length >= STAPLE_POKEMON_MIN_ARCHETYPES;
+  return card.deckShare >= CROSS_ARCH_MIN_DECK_SHARE && card.highUsageArchetypes >= STAPLE_POKEMON_MIN_ARCHETYPES;
 }
 
 /** Most-played first; ties broken by name so the order is stable across runs. */

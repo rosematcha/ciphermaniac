@@ -45,7 +45,6 @@ export function PokemonGroup(props: GroupProps) {
         id='primary'
         label='Main'
         value={props.config.pokemon1}
-        clearable
         onChange={v => {
           // Clearing the first slot promotes the second, so there's never a
           // hole with an icon sitting in the wrong position.
@@ -61,7 +60,6 @@ export function PokemonGroup(props: GroupProps) {
           id='secondary'
           label='Partner'
           value={props.config.pokemon2}
-          clearable
           onChange={v => props.setConfig('pokemon2', v)}
         />
       </Show>

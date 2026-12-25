@@ -245,9 +245,8 @@ function TierFields(props: {
 }
 
 /**
- * A custom archetype carries BOTH representations, always. Capturing only the
- * active view's meant an archetype invented under icons had nothing to show
- * under previews, and switching views left a hole where a tile should be.
+ * A custom archetype carries BOTH representations, always, so switching views
+ * never leaves a hole where its tile should be.
  */
 function ArchetypeFields(props: {
   existing: CustomArchetype | null;
