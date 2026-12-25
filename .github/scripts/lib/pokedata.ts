@@ -29,6 +29,9 @@ const QUERY = '_tcg/cups/challenges/pre';
  */
 export const MIN_COMPLETE_SHARE = 0.95;
 
+/** A page takes about ten seconds; past this it has stalled, and a retry is quicker than the job's own limit. */
+const PAGE_TIMEOUT_MS = 60_000;
+
 // Same shape as the Limitless proxy's: a plain library UA is what bot
 // protection blocks first.
 const HEADERS = {
@@ -128,7 +131,8 @@ async function fetchLocalPageOnce(page: number, fetchImpl: typeof globalThis.fet
   const response = await fetchImpl(POKEDATA_TABLE_API, {
     method: 'POST',
     headers: { ...HEADERS, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...LOCAL_QUERY, page })
+    body: JSON.stringify({ ...LOCAL_QUERY, page }),
+    signal: AbortSignal.timeout(PAGE_TIMEOUT_MS)
   });
   if (!response.ok) {
     throw new Error(`local page ${page}: HTTP ${response.status}`);
@@ -225,13 +229,14 @@ function isCount(value: unknown): value is number {
 }
 
 /**
- * Parse one page body, rejecting anything that is not the documented shape.
+ * Parse one page body, rejecting anything that is not the documented shape. Pokedata often prints a
+ * PHP warning ahead of a complete answer, so parsing starts at the answer's own first brace.
  * @throws {Error} On non-JSON (the PHP error page) or a missing field
  */
 export function parsePage(body: string): PokedataPage {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(body);
+    parsed = JSON.parse(body.slice(Math.max(0, body.indexOf('{"metadata"'))));
   } catch {
     throw new Error(`not JSON: ${body.slice(0, 120).replace(/\s+/g, ' ')}`);
   }
@@ -250,7 +255,7 @@ export function parsePage(body: string): PokedataPage {
 
 /** One request for one page, validated. Throws on anything but the page asked for. */
 async function fetchOnce(page: number, fetchImpl: typeof globalThis.fetch): Promise<PokedataPage> {
-  const response = await fetchImpl(pageUrl(page), { headers: HEADERS });
+  const response = await fetchImpl(pageUrl(page), { headers: HEADERS, signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -266,7 +271,7 @@ const describeError = (error: unknown) => (error instanceof Error ? error.messag
 
 /** Retried with backoff on network failures, 429, 5xx, and bad bodies. */
 async function withAttempts<T>(what: string, once: () => Promise<T>, options: PokedataOptions): Promise<T> {
-  const { attempts = 4, sleep = sleepFor, log = () => undefined } = options;
+  const { attempts = 6, sleep = sleepFor, log = () => undefined } = options;
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
