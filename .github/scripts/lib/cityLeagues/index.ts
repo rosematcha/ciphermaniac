@@ -5,8 +5,8 @@
  * the window's events, each event's page for its top 16, and each placing's
  * decklist. Decklists never change once posted, so they are cached in R2
  * under `sources/city-leagues/` and never fetched twice. An event page is
- * cached once it shows a full top 16 with every list linked, or once it is a
- * week old, so an event Limitless is still filling in is read again; a daily
+ * cached once it shows a full top 16 with every deck named and linked, or once
+ * it is a week old, so an event Limitless is still filling in is read again; a
  * run fetches the listing and whatever is new.
  *
  * Window: the last `windowDays` days, today included. Limitless posts results
@@ -34,6 +34,8 @@ const FAILURE_RATIO = 0.25;
 const FAILURE_ALLOWANCE = 2;
 /** Placings an event page lists when its field reached the top cut. */
 const TOP_CUT = 16;
+/** Cards in a whole list. A shorter one may still be being typed in, so the next run reads it again. */
+const DECK_SIZE = 60;
 /** Days after which an event page is cached as it stands. */
 const EVENT_SETTLE_DAYS = 7;
 
@@ -51,7 +53,7 @@ export interface GatherCityLeaguesOptions {
   /**
    * Most event and list pages to fetch this run. Pages past it wait for the next
    * run, and their events are left out as pending rather than failed, so the
-   * first fill of an empty cache spreads over several daily runs. Default: no limit.
+   * first fill of an empty cache spreads over several runs. Default: no limit.
    */
   fetchBudget?: number;
 }
@@ -182,14 +184,15 @@ async function loadCached<I, T>(
 
 /**
  * Whether an event page is final enough to cache: a full top 16 with every
- * list linked, or old enough that whatever is missing will stay missing. A
- * smaller event lists its whole field, so it is read daily until then.
+ * deck named and linked, or old enough that whatever is missing will stay
+ * missing. A smaller event lists its whole field, so every run reads it until then.
  */
 export function isSettledEvent(event: CityLeagueEvent, now: Date): boolean {
   if (!event.placings.length) {
     return false;
   }
-  const full = event.placings.length >= TOP_CUT && event.placings.every(placing => placing.listId);
+  const full =
+    event.placings.length >= TOP_CUT && event.placings.every(placing => placing.listId && placing.icons.length);
   return full || now.getTime() >= Date.parse(event.date) + EVENT_SETTLE_DAYS * DAY_MS;
 }
 
@@ -270,7 +273,7 @@ export async function gatherCityLeagues(options: GatherCityLeaguesOptions): Prom
     prefix: LIST_PREFIX,
     idOf: id => id,
     fetch: id => fetchList(id, fetchText),
-    keep: list => list.cards.length > 0,
+    keep: list => list.cards.reduce((sum, card) => sum + card.count, 0) === DECK_SIZE,
     budget
   });
 

@@ -99,7 +99,7 @@ const FORMAT_ICONS: Record<string, Record<string, string[]>> = {
  * fetcher's spacing this is about fifteen minutes; an empty cache fills over a
  * few daily runs.
  */
-const CITY_LEAGUE_FETCH_BUDGET = 600;
+export const CITY_LEAGUE_FETCH_BUDGET = 600;
 
 /**
  * Paging for a closed era, which Limitless lists years deep behind newer

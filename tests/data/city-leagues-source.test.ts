@@ -109,6 +109,8 @@ test('an event page is settled once it shows a linked top 16, or after a week', 
   const unlinked = { ...event, placings: event.placings.map((p, i) => (i === 15 ? { ...p, listId: null } : p)) };
   assert.ok(!isSettledEvent(unlinked, new Date('2026-11-02T23:00:00Z')));
   assert.ok(isSettledEvent(unlinked, new Date('2026-11-03T00:00:00Z')));
+  const unnamed = { ...event, placings: event.placings.map((p, i) => (i === 15 ? { ...p, icons: [] } : p)) };
+  assert.ok(!isSettledEvent(unnamed, new Date('2026-11-02T23:00:00Z')));
   assert.ok(!isSettledEvent({ ...event, placings: [] }, new Date('2026-12-01T00:00:00Z')));
 });
 
@@ -425,6 +427,17 @@ test('gather: a recent event with an unlinked placing is read again next run', a
   assert.ok(site.requests.includes(`${LIMITLESS}/tournaments/jp/5150`));
   assert.equal(second.decks.filter(deck => deck.hasDecklist).length, 16);
   assert.ok(store.data.has('sources/city-leagues/events/5150.json'));
+});
+
+test('gather: a list still short of sixty cards is read again next run', async () => {
+  const store = memoryStore();
+  const lists = () => [...store.data.keys()].filter(key => key.startsWith('sources/city-leagues/lists/')).length;
+  const site = fixtureSite(listingWith(1));
+  const typing = async (url: string) => (await site.fetchText(url)).replace('card-count">4<', 'card-count">3<');
+  await gatherCityLeagues({ store, fetchText: typing, now: NOW });
+  assert.equal(lists(), 0);
+  await gatherCityLeagues({ store, fetchText: site.fetchText, now: NOW });
+  assert.equal(lists(), 15);
 });
 
 test('gather: leaves out events outside the window', async () => {

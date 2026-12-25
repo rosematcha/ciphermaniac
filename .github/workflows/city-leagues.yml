@@ -1,0 +1,30 @@
+name: City Leagues
+# Reads new City League lists from Limitless into sources/city-leagues/ ahead of Daily Data.
+#
+# Deliberately outside the r2-bucket-writers group: it writes only that cache, which Daily Data
+# fills itself when this hasn't run, and its polite pace would hold up every deploy and data job.
+# GitHub starts crons 4 to 10 hours late, so each of these lands before Daily Data's 12:17 UTC.
+on:
+  schedule:
+    - cron: '37 0,16,20 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: city-leagues
+  cancel-in-progress: false
+jobs:
+  fetch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME || 'ciphermaniac-reports' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup
+      - name: Fetch new City League lists
+        run: npx tsx .github/scripts/run-city-leagues.ts
