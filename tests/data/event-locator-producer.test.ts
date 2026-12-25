@@ -26,6 +26,10 @@ import { pageBody, rawEventWithId, rawLocalEvent, rawLocalSeries } from '../__ut
 const PHP_FATAL =
   '<br />\n<b>Fatal error</b>:  Uncaught TypeError: mysqli::real_escape_string(): Argument #1 ($string) must be of type string';
 
+/** Printed ahead of a complete answer. */
+const PHP_WARNING =
+  '<br />\n<b>Warning</b>:  preg_match(): Allocation of JIT memory failed, PCRE JIT will be disabled<br />\n';
+
 const noSleep = async () => undefined;
 
 function respond(body: string, status = 200): Response {
@@ -38,6 +42,8 @@ test('a page must be JSON of the documented shape', () => {
   assert.equal(page.totalPages, 1);
   assert.equal(page.events.length, 1);
   assert.throws(() => parsePage(PHP_FATAL), /not JSON: <br \/> <b>Fatal error/);
+  assert.equal(parsePage(PHP_WARNING + pageBody([rawEventWithId(1)], 1, 1)).events.length, 1);
+  assert.throws(() => parsePage(PHP_WARNING + pageBody([rawEventWithId(1)], 1, 1).slice(0, -9)), /not JSON/);
   assert.throws(() => parsePage('{"events":[]}'), /unexpected response shape/);
   assert.throws(
     () => parsePage('{"metadata":{"total_items":1,"total_pages":1},"events":{}}'),
