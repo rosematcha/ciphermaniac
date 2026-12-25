@@ -23,14 +23,9 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateNormalizedEvent } from '../../shared/data/contracts.ts';
 import { buildEventArtifacts, orderArchetypeCards } from '../../shared/data/reports/eventArtifacts.ts';
-import { type CardFacetMap, producerFacets } from '../../shared/data/cardOrder.ts';
+import { producerFacets } from '../../shared/data/cardOrder.ts';
 import type { CardTypesDatabase } from '../../shared/data/cardTypesDatabase.ts';
 import { type LabsSourceEvent, labsSourceToNormalized } from '../../shared/data/adapters/labsSource.ts';
-import { buildArchetypeReports } from '../../shared/data/archetypes/build.ts';
-import { buildCardUsageIndex } from '../../shared/data/reports/cardUsage.ts';
-import { buildConversionIndex } from '../../shared/data/reports/conversion.ts';
-import { type DeckEntry, generateReportFromDecks } from '../../shared/data/reports/cardReport.ts';
-import { makeRollingResolver } from '../../shared/data/canonicalPrint.ts';
 import type { SynonymDatabase } from '../../shared/data/cardIdentity.ts';
 import { createR2Client, readJson } from './lib/r2.mjs';
 import { canonicalStringify } from '../../shared/data/canonicalJson.ts';
@@ -43,20 +38,13 @@ interface BuildArgs {
   /** 'normalized' (default) or 'labs-source' (run the adapter first). */
   from?: 'normalized' | 'labs-source';
   outDir?: string;
-  synonyms?: string;
-  /** Canonicalize card UIDs as of the event's date (rolling canonicals). */
-  rolling?: boolean;
-  /** Path to an `assets/print-prices/{date}.json` artifact for --rolling. */
-  printPrices?: string;
   /** Path to `assets/data/card-types.json`, for deck-ordered archetype cards. */
   cardTypes?: string;
 }
 
-const VALUE_FLAGS: Record<string, 'input' | 'outDir' | 'synonyms' | 'printPrices' | 'cardTypes'> = {
+const VALUE_FLAGS: Record<string, 'input' | 'outDir' | 'cardTypes'> = {
   '--input': 'input',
   '--out-dir': 'outDir',
-  '--synonyms': 'synonyms',
-  '--print-prices': 'printPrices',
   '--card-types': 'cardTypes'
 };
 
@@ -64,10 +52,6 @@ function parseArgs(argv: string[]): BuildArgs {
   const args: Partial<BuildArgs> = { from: 'normalized' };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
-    if (flag === '--rolling') {
-      args.rolling = true;
-      continue;
-    }
     const value = argv[++i];
     if (flag === '--from') {
       if (value !== 'normalized' && value !== 'labs-source') {
@@ -105,21 +89,13 @@ async function loadJson(path: string): Promise<unknown> {
  */
 export async function buildFromFile(args: BuildArgs): Promise<Map<string, unknown>> {
   const raw = await loadJson(args.input);
-  const synonymDb = args.synonyms ? ((await loadJson(args.synonyms)) as SynonymDatabase) : null;
   // A Labs source record is adapted (all policy applied) before validation.
-  const candidate = args.from === 'labs-source' ? labsSourceToNormalized(raw as LabsSourceEvent, { synonymDb }) : raw;
+  const candidate = args.from === 'labs-source' ? labsSourceToNormalized(raw as LabsSourceEvent) : raw;
   const result = validateNormalizedEvent(candidate);
   if (!result.ok) {
     throw new Error(`Invalid normalized event (${result.errors.length} errors):\n  ${result.errors.join('\n  ')}`);
   }
-  const printPrices = args.printPrices
-    ? (((await loadJson(args.printPrices)) as { prices?: Record<string, number | null> }).prices ?? null)
-    : null;
-  const artifacts = buildEventArtifacts(result.value, {
-    synonymDb,
-    rollingCanonicals: args.rolling === true,
-    printPrices
-  });
+  const artifacts = buildEventArtifacts(result.value, { synonymDb: null });
   const cardTypes = args.cardTypes ? ((await loadJson(args.cardTypes)) as CardTypesDatabase) : null;
   orderArchetypeCards(artifacts, producerFacets(cardTypes, warnEventCli), warnEventCli);
   return artifacts;
@@ -247,152 +223,6 @@ export async function publishLabsSource(
   });
   orderArchetypeCards(artifacts, producerFacets(await readCardTypes(read), warnEventCli), warnEventCli);
   return publishEventArtifacts(store, eventFolder(source), artifacts);
-}
-
-/** A legacy `decks.json` deck row, only the fields reindex/rebake need. */
-interface ReindexDeck {
-  archetype?: string;
-  cards?: { name?: string; set?: string | null; number?: string | number | null; count?: number }[];
-  madePhase2?: boolean;
-  madeTopCut?: boolean;
-  hasDecklist?: boolean;
-}
-
-/** The Python-profile archetype build options shared by reindex and rebake. */
-const PYTHON_ARCHETYPE_PROFILE = {
-  nameCasing: 'preserve',
-  minDecksFraction: 0,
-  percentMode: 'fraction6',
-  sortMode: 'deckCountThenLabel',
-  displayNames: 'trimmed',
-  emptyBaseFallback: null
-} as const;
-
-/**
- * Rebuild `cardUsage.json` and `conversion.json` from a stored `decks.json`,
- * using the current synonym database. This is the shared-builder replacement
- * for `reprocess-event-indexes.py`'s core (which re-bakes derived indexes when
- * synonyms change) — parity-verified against production. Returns the two bodies;
- * `conversion` is null when the event has no Day 2.
- * @param decks - The stored decks
- * @param synonymDb - Current synonyms (or null)
- * @returns The rebuilt indexes
- */
-export function reindexFromDecks(
-  decks: ReindexDeck[],
-  synonymDb: SynonymDatabase | null
-): { cardUsage: unknown; conversion: unknown } {
-  const built = buildArchetypeReports(
-    decks.map(deck => ({
-      cards: (deck.cards ?? []).map(c => ({
-        name: c.name,
-        set: c.set ?? undefined,
-        number: c.number ?? undefined,
-        count: c.count
-      })),
-      archetype: deck.archetype
-    })),
-    synonymDb,
-    PYTHON_ARCHETYPE_PROFILE
-  );
-  const cardUsage = buildCardUsageIndex(built.files);
-  const conversion = buildConversionIndex(
-    decks.map(deck => ({
-      cards: (deck.cards ?? []).map(c => ({ name: c.name, set: c.set ?? undefined, number: c.number ?? undefined })),
-      madePhase2: deck.madePhase2
-    })),
-    synonymDb
-  );
-  return { cardUsage, conversion };
-}
-
-/**
- * Rebake one stored event's card-facing artifacts with ROLLING canonicals: card
- * UIDs are re-resolved as of the event's date (the oldest print that was
- * standard-legal and reasonably priced THEN), so historical events key and
- * display the period-correct print. Every produced payload carries a
- * `canonicalizedAt` marker so the frontend skips read-time re-canonicalization
- * (which would rewrite the rolling print back to the current global canonical).
- *
- * Produces, relative to the event folder: `master.json`,
- * `archetypes/<base>/cards.json`, `cardUsage.json`, `conversion.json` (only
- * when the event has a Day 2), and the `slices/{phase2,topcut}/` master +
- * archetype cards derived from the canonical deck body. Deliberately untouched:
- * `decks.json` (authentic raw printings), `archetypes/index.json` (thumbnails/
- * icons need the richer Python config), `cardIndex.json` (name-keyed),
- * players/matches/meta.
- * @param decks - The stored `decks.json` rows
- * @param synonymDb - The synonym DB (cluster identity + current prints)
- * @param asOfDate - The event's start date (ISO)
- * @param options - Optional inputs
- * @param options.printPrices - Event-date prices from `assets/print-prices/{date}.json`
- * @param options.cardFacets - Card facets for deck-ordered archetype cards (category order without them)
- * @returns Bodies keyed by path relative to the event folder
- */
-export function rebakeFromDecks(
-  decks: ReindexDeck[],
-  synonymDb: SynonymDatabase,
-  asOfDate: string,
-  options: { printPrices?: Record<string, number | null> | null; cardFacets?: CardFacetMap | null } = {}
-): Map<string, unknown> {
-  const resolveUid = makeRollingResolver(synonymDb, asOfDate, options.printPrices ?? null);
-  const out = new Map<string, unknown>();
-
-  const bundle = (subset: ReindexDeck[], prefix: string): void => {
-    const deckEntries: DeckEntry[] = subset.map(deck => ({ cards: (deck.cards ?? []) as DeckEntry['cards'] }));
-    const deckTotal = subset.filter(deck => deck.hasDecklist !== false).length;
-    const master = generateReportFromDecks(deckEntries, deckTotal, synonymDb, { resolveUid });
-    master.canonicalizedAt = asOfDate;
-    out.set(`${prefix}master.json`, master);
-
-    const built = buildArchetypeReports(
-      subset.map(deck => ({
-        cards: (deck.cards ?? []).map(c => ({
-          name: c.name,
-          set: c.set ?? undefined,
-          number: c.number ?? undefined,
-          count: c.count
-        })),
-        archetype: deck.archetype
-      })),
-      synonymDb,
-      { ...PYTHON_ARCHETYPE_PROFILE, resolveUid }
-    );
-    for (const file of built.files) {
-      file.data.canonicalizedAt = asOfDate;
-      out.set(`${prefix}archetypes/${file.base}/cards.json`, file.data);
-    }
-    // Slices publish no cardUsage.json in production; only the root does.
-    if (prefix === '') {
-      out.set(`${prefix}cardUsage.json`, { ...buildCardUsageIndex(built.files), canonicalizedAt: asOfDate });
-    }
-  };
-
-  bundle(decks, '');
-  for (const [name, keep] of [
-    ['phase2', (deck: ReindexDeck) => deck.madePhase2 === true],
-    ['topcut', (deck: ReindexDeck) => deck.madeTopCut === true]
-  ] as const) {
-    const sliceDecks = decks.filter(keep);
-    if (sliceDecks.length > 0) {
-      bundle(sliceDecks, `slices/${name}/`);
-    }
-  }
-
-  const conversion = buildConversionIndex(
-    decks.map(deck => ({
-      cards: (deck.cards ?? []).map(c => ({ name: c.name, set: c.set ?? undefined, number: c.number ?? undefined })),
-      madePhase2: deck.madePhase2
-    })),
-    synonymDb,
-    { resolveUid }
-  );
-  if (conversion !== null) {
-    conversion.canonicalizedAt = asOfDate;
-    out.set('conversion.json', conversion);
-  }
-  orderArchetypeCards(out, options.cardFacets ?? null, warnEventCli);
-  return out;
 }
 
 const DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}),\s+/;

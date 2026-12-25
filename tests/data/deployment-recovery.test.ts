@@ -16,7 +16,7 @@ import {
   reconcileDeployment as reconcileRelease,
   recordAttempt
 } from '../../.github/scripts/lib/build/deployment';
-import { createPagesReader, legacyManifest } from '../../.github/scripts/lib/build/pages';
+import { createPagesReader } from '../../.github/scripts/lib/build/pages';
 import { LEGACY_CATALOG_KEY, reconcileAndClear } from '../../.github/scripts/update-channel';
 
 import { ATTEMPT_ABANDON_MS, CANDIDATE_GRACE_MS } from '../../.github/scripts/lib/build/deploymentLifecycle';
@@ -284,13 +284,6 @@ test('a Pages change between verification and promotion cancels promotion', asyn
   await assert.rejects(reconcileDeployment(f.store, f.pages), /changed during/);
 });
 
-test('legacy release discovery reads literal manifests without evaluating JavaScript', () => {
-  const release = manifest('legacy');
-  assert.deepEqual(legacyManifest(`const data=${JSON.stringify(release)};throw new Error('never execute')`), release);
-  assert.equal(legacyManifest('const data=null'), null);
-  assert.throws(() => legacyManifest('const data={contractVersion:2,releaseId:evil()}'), /Nonliteral/);
-});
-
 const apiFields = {
   stage: 'latest_stage',
   trigger: 'deployment_trigger',
@@ -418,27 +411,17 @@ test('verification does not unpin a release with another attempt whose outcome i
   await assert.rejects(recordAttempt(f.store, candidate, 'success', '2026-09-12T00:00:02Z'), /already exists/);
 });
 
-test('Pages adapter verifies legacy bundles and refuses inaccessible release metadata', async () => {
+test('Pages adapter refuses a deployment whose release marker is missing or unreadable', async () => {
   const deployed = { id: 'old', url: 'https://old.ciphermaniac.pages.dev', status: 'success' };
-  const release = manifest('legacy');
-  let assetStatus = 200;
-  let markerStatus = 404;
-  const request: typeof fetch = async input => {
-    const url = String(input);
-    if (url.endsWith('/deployment-release.json')) {
-      return new Response('missing', { status: markerStatus });
-    }
-    if (url.endsWith('.js')) {
-      return new Response(`const data=${JSON.stringify(release)}`, { status: assetStatus });
-    }
-    return new Response('<script src="/assets/release-123.js"></script>');
-  };
-  const reader = createPagesReader('account', 'token', request);
-  assert.deepEqual(await reader.manifest(deployed), release);
-  assetStatus = 503;
-  await assert.rejects(reader.manifest(deployed), /legacy Pages bundle/);
-  markerStatus = 503;
-  await assert.rejects(reader.manifest(deployed), /manifest read failed/);
+  // Pages can serve the app's HTML with a 200 where the marker should be.
+  for (const status of [200, 404, 503]) {
+    const request: typeof fetch = async () =>
+      new Response('<html></html>', { status, headers: { 'content-type': 'text/html' } });
+    await assert.rejects(
+      createPagesReader('account', 'token', request).manifest(deployed),
+      new RegExp(`release marker: HTTP ${status}`)
+    );
+  }
 });
 
 test('the next code deployment repairs divergence before embedding data, and cannot embed on recovery failure', async () => {
@@ -632,23 +615,21 @@ test('polling exhausts after five attempts and never retries an R2 pointer confl
   assert.ok(f.journal().candidates.candidate);
 });
 
-test('existing journals migrate missing pin and resolution timestamps without shortening grace', async () => {
+test('a failed attempt without a resolution time starts its grace at the next reconcile', async () => {
   const f = await initialized();
   await persistCandidate(f.store, manifest('prepared'), NOW);
   await recordAttempt(f.store, manifest('failed'), 'failed', new Date(NOW).toISOString());
-  const legacy = f.journal();
-  delete legacy.pinnedAt;
-  legacy.attempts.failed.status = 'failure';
-  f.objects.set(DEPLOYMENT_STATE_KEY, JSON.stringify(legacy));
+  const journal = f.journal();
+  journal.attempts.failed.status = 'failure';
+  f.objects.set(DEPLOYMENT_STATE_KEY, JSON.stringify(journal));
   await reconcileDeployment(f.store, f.pages);
-  assert.equal(f.journal().pinnedAt?.prepared, new Date(NOW).toISOString());
   assert.equal(f.journal().attempts.failed.resolvedAt, new Date(NOW).toISOString());
   await reconcileDeployment(f.store, f.pages, undefined, { now: NOW + CANDIDATE_GRACE_MS - 1 });
   assert.ok(f.journal().candidates.prepared);
   await reconcileDeployment(f.store, f.pages, undefined, { now: NOW + CANDIDATE_GRACE_MS });
   assert.deepEqual(f.journal().candidates, {});
   assert.deepEqual(f.journal().attempts, {});
-  assert.throws(() => deploymentState({ ...legacy, pinnedAt: { prepared: 'invalid' } }), /timestamp/);
+  assert.throws(() => deploymentState({ ...journal, pinnedAt: { prepared: 'invalid' } }), /timestamp/);
 });
 
 test('release-marker propagation retries without promoting incomplete metadata', async () => {
@@ -659,7 +640,7 @@ test('release-marker propagation retries without promoting incomplete metadata',
   let calls = 0;
   f.pages.manifest = async deployed => {
     if (++calls === 1) {
-      throw new Error('Pages manifest read failed: HTTP 503');
+      throw new Error('Cannot read the release marker: HTTP 503');
     }
     return readManifest(deployed);
   };

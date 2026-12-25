@@ -220,13 +220,6 @@ export async function reconcileDeployment(
   } else {
     await store.writeIfMatch('current.json', proposed, pointer.etag);
   }
-  await saveState(store, current => {
-    // Journals from the previous schema have no pin timestamps. Start their grace now.
-    const pinnedAt = { ...current.pinnedAt };
-    for (const id of Object.keys(current.candidates)) {
-      pinnedAt[id] ??= new Date(now).toISOString();
-    }
-    return compactDeploymentState({ ...current, pinnedAt }, now);
-  });
+  await saveState(store, current => compactDeploymentState(current, now));
   return manifest;
 }

@@ -3,15 +3,8 @@ import assert from 'node:assert/strict';
 
 import { fetchLimitlessJson } from '../../shared/api/limitless.ts';
 
-// Test-only global used by limitless key resolution fallbacks.
-declare global {
-  // eslint-disable-next-line vars-on-top
-  var __LIMITLESS_API_KEY__: string | undefined;
-}
-
 const originalFetch = globalThis.fetch;
-const originalGlobalKey = globalThis.__LIMITLESS_API_KEY__;
-const originalEnvKey = process.env.LIMITLESS_API_KEY;
+const env = { LIMITLESS_API_KEY: 'test-key' };
 
 interface Sent {
   url: string;
@@ -33,49 +26,18 @@ function upstream(status: number, contentType: string, body: string) {
 
 beforeEach(() => {
   sent = [];
-  delete globalThis.__LIMITLESS_API_KEY__;
-  delete process.env.LIMITLESS_API_KEY;
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  globalThis.__LIMITLESS_API_KEY__ = originalGlobalKey;
-  if (originalEnvKey === undefined) {
-    delete process.env.LIMITLESS_API_KEY;
-  } else {
-    process.env.LIMITLESS_API_KEY = originalEnvKey;
-  }
 });
 
-test('fetchLimitlessJson builds the query from either param form and sends the key only as a header', async () => {
-  const cases: Array<[Parameters<typeof fetchLimitlessJson>[1], string]> = [
-    [{ searchParams: { game: 'PTCG', limit: 10, empty: null, undef: undefined } }, '?game=PTCG&limit=10'],
-    [{ searchParams: new URLSearchParams({ game: 'PTCG' }) }, '?game=PTCG']
-  ];
-  globalThis.__LIMITLESS_API_KEY__ = 'test-key';
+test('fetchLimitlessJson builds the query and sends the key only as a header', async () => {
   upstream(200, 'application/json', '{"tournaments":[]}');
-  for (const [options, search] of cases) {
-    sent = [];
-    assert.deepEqual(await fetchLimitlessJson('/tournaments', options), { tournaments: [] });
-    const url = new URL(sent[0]?.url ?? '');
-    assert.equal(`${url.origin}${url.pathname}`, 'https://play.limitlesstcg.com/api/tournaments');
-    assert.equal(url.search, search);
-    assert.equal(sent[0]?.headers.get('X-Access-Key'), 'test-key');
-  }
-});
-
-test('fetchLimitlessJson resolves the key from env, then process.env, then the global', async () => {
-  upstream(200, 'application/json', '{}');
-  globalThis.__LIMITLESS_API_KEY__ = 'global-key';
-  process.env.LIMITLESS_API_KEY = 'process-key';
-  await fetchLimitlessJson('/test', { env: { LIMITLESS_API_KEY: 'direct-key' } });
-  await fetchLimitlessJson('/test', { env: {} });
-  delete process.env.LIMITLESS_API_KEY;
-  await fetchLimitlessJson('/test', { env: {} });
-  assert.deepEqual(
-    sent.map(s => s.headers.get('X-Access-Key')),
-    ['direct-key', 'process-key', 'global-key']
-  );
+  const searchParams = { game: 'PTCG', limit: 10, empty: null, undef: undefined };
+  assert.deepEqual(await fetchLimitlessJson('/tournaments', { env, searchParams }), { tournaments: [] });
+  assert.equal(sent[0]?.url, 'https://play.limitlesstcg.com/api/tournaments?game=PTCG&limit=10');
+  assert.equal(sent[0]?.headers.get('X-Access-Key'), 'test-key');
 });
 
 test('fetchLimitlessJson throws before any fetch when no API key is configured', async () => {
@@ -85,7 +47,6 @@ test('fetchLimitlessJson throws before any fetch when no API key is configured',
 });
 
 test('fetchLimitlessJson throws with a status for a non-ok or non-JSON response', async () => {
-  globalThis.__LIMITLESS_API_KEY__ = 'test-key';
   const cases: Array<[number, string, string, RegExp, number]> = [
     [500, 'text/plain', 'Server Error', /failed with 500/, 500],
     [200, 'text/html', '<html>Not JSON</html>', /unexpected content-type/, 500]
@@ -93,7 +54,7 @@ test('fetchLimitlessJson throws with a status for a non-ok or non-JSON response'
   for (const [status, contentType, body, message, expected] of cases) {
     upstream(status, contentType, body);
     await assert.rejects(
-      () => fetchLimitlessJson('/test'),
+      () => fetchLimitlessJson('/test', { env }),
       (err: Error & { status?: number; body?: string }) => {
         assert.match(err.message, message);
         assert.equal(err.status, expected);

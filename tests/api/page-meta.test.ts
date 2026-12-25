@@ -6,6 +6,7 @@ import { load } from 'cheerio';
 import { onRequest as archetype } from '../../functions/archetypes/[slug].ts';
 import { onRequest as card } from '../../functions/cards/[set]/[number].ts';
 import { onRequest as live } from '../../functions/live/[[path]].ts';
+import type { Bucket } from '../../functions/lib/page.ts';
 import { createPlayerPage } from '../../functions/players/[id].ts';
 import { never } from '../__utils__/deferred.ts';
 import { playerRouteShard } from '../../shared/playerObjectRoutes.ts';
@@ -34,15 +35,13 @@ const FILES: Record<string, unknown> = {
 /** A file's text: a string as it is, anything else as JSON. */
 const body = (file: unknown) => (typeof file === 'string' ? file : JSON.stringify(file));
 
-function bucket(files: Record<string, unknown> = FILES) {
-  return {
-    get: async (key: string) => (key in files ? { text: async () => body(files[key]) } : null)
-  } as unknown as R2Bucket;
+function bucket(files: Record<string, unknown> = FILES): Bucket {
+  return { get: async key => (key in files ? { text: async () => body(files[key]) } : null) };
 }
 
 type Handler = (context: never) => Promise<Response>;
 interface Visit {
-  REPORTS?: R2Bucket;
+  REPORTS?: Bucket;
   origin?: string;
   file?: string;
 }
@@ -146,7 +145,7 @@ test('a live event does not pass for the home page', async () => {
 });
 
 test('a body that is no use names nothing, and is read again', async () => {
-  const cases: Array<[string, unknown, (REPORTS: R2Bucket) => ReturnType<typeof visit>, string]> = [
+  const cases: Array<[string, unknown, (REPORTS: Bucket) => ReturnType<typeof visit>, string]> = [
     [MASTER, [], REPORTS => visitCard('BLK', '083', '', { REPORTS }), 'BLK 083'],
     [DECKS, {}, REPORTS => visitDeck("N's_Zoroark", '', { REPORTS }), "N's Zoroark"],
     [shardOf('999'), [], REPORTS => visitPlayer('999', { REPORTS }), 'Player']
@@ -192,7 +191,7 @@ test('a missing picture index is looked for once a minute, and a failed read kee
     looked += Number(key === 'share-pictures/index.json');
     return stored.get(key);
   };
-  const REPORTS = { get } as unknown as R2Bucket;
+  const REPORTS = { get };
   const image = async () => (await visitCard('BLK', '083', '', { REPORTS })).image;
   const site = await image();
   assert.deepEqual([await image(), looked], [site, 1]);
@@ -210,7 +209,7 @@ test('a missing picture index is looked for once a minute, and a failed read kee
 
 test('a slow lookup does not hold up the page', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const REPORTS = { get: () => never() } as unknown as R2Bucket;
+  const REPORTS = { get: () => never<null>() };
   const page = visitDeck("N's_Zoroark", '', { REPORTS });
   t.mock.timers.tick(500);
   assertUnnamed(await page, "N's Zoroark");
@@ -220,8 +219,8 @@ test('a slow picture costs a page only its picture, and holds up no redirect', a
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const stored = bucket();
   const REPORTS = {
-    get: (key: string) => (key.startsWith('share-pictures/') ? never() : stored.get(key))
-  } as unknown as R2Bucket;
+    get: (key: string) => (key.startsWith('share-pictures/') ? never<null>() : stored.get(key))
+  };
   assert.equal((await visitCard('TWM', '130', '', { REPORTS })).status, 301);
   const page = visitCard('BLK', '083', '', { REPORTS });
   await new Promise(resolve => {

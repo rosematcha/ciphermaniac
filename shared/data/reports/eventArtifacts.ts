@@ -39,9 +39,7 @@ import { type CardFacetMap, deckOrderedItems } from '../cardOrder';
 const ARCHETYPE_BUILD_PROFILE: Omit<ArchetypeBuildOptions, 'masterReport'> = {
   nameCasing: 'lower',
   minDecksFraction: 0,
-  percentMode: 'fraction',
-  sortMode: 'deckCountThenLabel',
-  displayNames: 'raw'
+  sortMode: 'deckCountThenLabel'
 };
 
 /** Legacy `decks.json` deck row (the shape current consumers read). */
@@ -277,20 +275,6 @@ function addListIndex(artifacts: Map<string, unknown>, event: NormalizedEvent, d
   if (listIndex !== null) {
     artifacts.set('lists.json', listIndex);
   }
-}
-
-/**
- * The rounds files a fresh build would write, from an event's published decks
- * and matches, for events built before the files existed. Grouping by
- * archetype reads neither synonyms nor canonical prints, so none are needed.
- * @param decks - The event's decks.json rows
- * @param playerMatches - The event's playerMatches.json rows
- * @returns Rounds bodies keyed by path relative to the event folder
- */
-export function eventRoundsFiles(decks: DeckArtifactRow[], playerMatches: PlayerMatchRow[]): Map<string, unknown> {
-  const roundsOf = archetypeRoundsBuilder(decks, playerMatches);
-  const bundle = buildReportBundle(decks, null, '', { canonicalization: null, roundsOf });
-  return new Map([...bundle].filter(([path]) => path.endsWith('/rounds.json')));
 }
 
 /** A rolling-canonical binding for one event: the date plus its bound resolver. */

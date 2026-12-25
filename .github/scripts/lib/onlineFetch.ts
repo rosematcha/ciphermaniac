@@ -12,8 +12,7 @@ export async function fetchLimitlessJson(
   if (!directory) {
     return fetchRemote(path, options);
   }
-  const params = options.searchParams instanceof URLSearchParams ? [...options.searchParams] : options.searchParams;
-  const key = join(directory, `${inputFingerprint({ path, params: params ?? null })}.json`);
+  const key = join(directory, `${inputFingerprint({ path, params: options.searchParams ?? null })}.json`);
   try {
     return JSON.parse(await readFile(key, 'utf8')) as unknown;
   } catch (error) {
