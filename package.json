@@ -58,14 +58,14 @@
     "test:lighthouse": "node .github/scripts/run-lighthouse.mjs"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/client-s3": "^3.1195.0",
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "9.39.5",
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.66.1",
     "@smithy/node-http-handler": "^4.12.1",
     "@types/node": "^26.6.12",
-    "@typescript-eslint/eslint-plugin": "8.76.0",
-    "@typescript-eslint/parser": "8.76.0",
+    "@typescript-eslint/eslint-plugin": "8.77.0",
+    "@typescript-eslint/parser": "8.77.0",
     "c8": "^12.0.0",
     "cheerio": "^1.0.0",
     "dependency-cruiser": "18.9.1",
@@ -74,11 +74,11 @@
     "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-solid": "^0.20.1",
     "geo-tz": "^8.1.11",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "husky": "^9.1.7",
     "istanbul-lib-coverage": "3.2.2",
-    "knip": "^6.56.2",
-    "lint-staged": "^17.7.0",
+    "knip": "^6.57.0",
+    "lint-staged": "^17.7.1",
     "prettier": "^3.10.3",
     "sentry": "4.9.0",
     "sharp": "^0.35.6",
@@ -86,9 +86,9 @@
     "tsx": "^4.23.16",
     "typescript": "^5.9.2",
     "typescript-7": "npm:typescript@^7.1.2",
-    "vite": "^8.4.4",
+    "vite": "^8.4.5",
     "vite-plugin-solid": "^2.11.17",
-    "wrangler": "4.176.1"
+    "wrangler": "4.176.2"
   },
   "engines": {
     "node": ">=22.0.0"
