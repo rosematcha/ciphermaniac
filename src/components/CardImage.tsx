@@ -82,6 +82,8 @@ interface CardImageProps {
    * Tier widths: xs 136w (~17KB), sm 274w (~52KB), lg 460w (~118KB).
    */
   sizes?: string;
+  /** Lets an export redraw the art through a canvas, which refuses other origins' images without it. */
+  crossorigin?: 'anonymous';
 }
 
 // Art decoded this soon after mount skips the fade. Cached art took up to 405 ms at 6x CPU throttling.
@@ -249,6 +251,8 @@ export function CardImage(props: CardImageProps) {
     >
       <img
         ref={img}
+        // Before src, or the first request goes out without it.
+        crossorigin={props.crossorigin}
         src={src()}
         srcset={
           props.sizes && attemptIndex() === 0

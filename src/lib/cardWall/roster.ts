@@ -8,8 +8,7 @@
  * were resolved against the Online - Last 14 Days report on 2026-12-03 by
  * taking each name's most-played printing, which is the art players recognize.
  *
- * Numbers are the CDN's zero-padded form, so they can go straight into a
- * /thumbnails path (see cardWall/images).
+ * Numbers are the CDN's zero-padded form.
  * @module src/lib/cardWall/roster
  */
 

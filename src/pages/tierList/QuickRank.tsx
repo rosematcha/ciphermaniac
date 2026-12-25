@@ -51,7 +51,8 @@ function ArchetypeFace(props: { item: TierItem }): JSX.Element {
         when={props.item.kind === 'art'}
         fallback={<ArchetypeIcons slugs={props.item.icons ?? []} size={72} placeholder />}
       >
-        <CardImage set={props.item.set ?? ''} number={props.item.number ?? ''} size='sm' />
+        {/* Asked for as the board's tile asks, so placing a card reuses this copy. */}
+        <CardImage set={props.item.set ?? ''} number={props.item.number ?? ''} size='sm' crossorigin='anonymous' />
       </Show>
       <b>{props.item.label}</b>
     </div>
