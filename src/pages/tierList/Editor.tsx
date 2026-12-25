@@ -349,7 +349,7 @@ function ArchetypeFields(props: {
               const [set, number] = ref.split('/');
               return (
                 <span class='tl-pick'>
-                  <CardImage set={set ?? ''} number={number ?? ''} size='xs' lazy skipR2 />
+                  <CardImage set={set ?? ''} number={number ?? ''} size='xs' lazy />
                   {props.canonicals.find(c => `${c.set}/${c.number}` === ref)?.name ?? ref}
                   <button
                     type='button'
@@ -377,7 +377,7 @@ function ArchetypeFields(props: {
                 const [before, hit, after] = splitMatch(card.name, query);
                 return (
                   <>
-                    <CardImage set={card.set} number={card.number} size='xs' lazy skipR2 />
+                    <CardImage set={card.set} number={card.number} size='xs' lazy />
                     <b>
                       {before}
                       <mark>{hit}</mark>

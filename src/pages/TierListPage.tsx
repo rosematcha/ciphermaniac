@@ -858,7 +858,7 @@ function renderTierList(state: ReturnType<typeof useTierListPage>) {
                 label={c => c.name}
                 weight={c => c.arts.length}
                 selected={activeCard()}
-                adorn={c => <CardImage set={c.arts[0]!.set} number={c.arts[0]!.number} size='xs' lazy skipR2 />}
+                adorn={c => <CardImage set={c.arts[0]!.set} number={c.arts[0]!.number} size='xs' lazy />}
                 width='250px'
                 onPick={c => setCardKey(c.key)}
               >
@@ -866,7 +866,7 @@ function renderTierList(state: ReturnType<typeof useTierListPage>) {
                   const [before, hit, after] = splitMatch(card.name, query);
                   return (
                     <>
-                      <CardImage set={card.arts[0]!.set} number={card.arts[0]!.number} size='xs' lazy skipR2 />
+                      <CardImage set={card.arts[0]!.set} number={card.arts[0]!.number} size='xs' lazy />
                       <b>
                         {before}
                         <mark>{hit}</mark>

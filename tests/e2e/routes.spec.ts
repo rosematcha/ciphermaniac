@@ -2015,10 +2015,17 @@ test('the export inlines card art at the size it is drawn, not the size of its f
   // and a vintage card is a 180 KB file drawn 46px wide. A Formats board put
   // 5 MB into that SVG, and an Android phone went down exporting one.
   const heavy = `<svg xmlns="http://www.w3.org/2000/svg" width="460" height="644"><!--${'x'.repeat(100_000)}--><rect width="460" height="644" fill="#c33"/></svg>`;
-  await page.route('**/thumbnails/**', route =>
-    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: heavy })
+  // Served as R2 serves it, from another origin: a canvas refuses that art unless it was asked for with CORS.
+  await page.route('**/card-images/**/*.avif', route =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'access-control-allow-origin': '*' },
+      body: heavy
+    })
   );
   await page.addInitScript(() => {
+    sessionStorage.setItem('cm:avif', '1');
+    sessionStorage.setItem('cm:r2CardImagesAvif', '1');
     const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
     Object.defineProperty(HTMLImageElement.prototype, 'src', {
       get() {

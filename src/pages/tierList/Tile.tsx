@@ -101,7 +101,7 @@ function PreviewTile(props: TileProps): JSX.Element {
 function ArtTile(props: TileProps): JSX.Element {
   return (
     <div class='tl-item tl-art' classList={{ 'tl-held': props.held }} data-id={props.item.id} title={props.item.label}>
-      <CardImage set={props.item.set ?? ''} number={props.item.number ?? ''} size='sm' lazy skipR2 />
+      <CardImage set={props.item.set ?? ''} number={props.item.number ?? ''} size='sm' lazy crossorigin='anonymous' />
       <div class='cap'>{props.item.label}</div>
     </div>
   );
@@ -115,7 +115,7 @@ function CardStack(props: { thumbs: readonly string[] }): JSX.Element {
           const [set, number] = thumb.split('/');
           return (
             <div class='card-stack-slot'>
-              <CardImage set={set ?? ''} number={number ?? ''} size='xs' lazy skipR2 />
+              <CardImage set={set ?? ''} number={number ?? ''} size='xs' lazy crossorigin='anonymous' />
             </div>
           );
         }}
