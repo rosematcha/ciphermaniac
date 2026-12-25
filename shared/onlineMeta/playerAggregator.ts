@@ -29,8 +29,8 @@ import type {
  * Participants without a `playerId` are dropped — they can't be reliably
  * joined across events.
  *
- * The build is incremental: only players whose tournament membership has
- * changed since the last run get rewritten.
+ * The build is incremental: a player's files are rewritten only when their
+ * contents changed since the last run.
  */
 
 interface ParticipantRow {
@@ -142,23 +142,17 @@ const INDEX_KEY = 'players/index.json';
 // autocomplete). Full index.json is kept for compatibility / other consumers.
 const SLIM_INDEX_KEY = 'players/index-slim.json';
 
-/**
- * Emit the slim index alongside the full one. Written compact on the standard
- * 6-hour live-data cache. Called on every run (including the no-change fast
- * path) so the file exists as soon as this code ships, not only after the next
- * real rebuild.
- */
+/** Emit the slim index and its top slice alongside the full one. */
 async function writeSlimIndex(env: unknown, index: PlayerIndexEntry[]): Promise<void> {
-  await putJson(env, SLIM_INDEX_KEY, encodeSlimIndex(index), {
-    cacheControl: 'public, max-age=21600'
-  });
-  await putJson(env, TOP_PLAYERS_KEY, encodeSlimIndex(topPlayers(index)), { cacheControl: 'public, max-age=21600' });
+  await putJson(env, SLIM_INDEX_KEY, encodeSlimIndex(index));
+  await putJson(env, TOP_PLAYERS_KEY, encodeSlimIndex(topPlayers(index)));
 }
+
 // Players with only one event dominate the long tail and inflate the index ~2x
 // without adding signal — they're still reachable via direct /players/:id URLs.
 const INDEX_MIN_EVENTS = 2;
 
-function archetypeBase(displayName?: string): { base: string; displayName: string } | null {
+function archetypeBase(displayName?: string | null): { base: string; displayName: string } | null {
   if (!displayName) {
     return null;
   }
@@ -298,7 +292,6 @@ async function loadFingerprint(env: unknown, key: string, fingerprintOf?: Finger
 
 interface Accumulator {
   playerId: string;
-  names: Map<string, number>;
   countries: Map<string, number>;
   latestName: { name: string; date: string } | null;
   latestCountry: { country: string; date: string } | null;
@@ -316,7 +309,6 @@ function ensureAcc(map: Map<string, Accumulator>, playerId: string): Accumulator
   if (!acc) {
     acc = {
       playerId,
-      names: new Map(),
       countries: new Map(),
       latestName: null,
       latestCountry: null,
@@ -368,20 +360,6 @@ function buildArchetypes(entries: PlayerTournamentEntry[]): PlayerArchetypeBreak
   return Array.from(groups.values()).sort((a, b) => b.eventCount - a.eventCount);
 }
 
-function pickPrimaryName(acc: Accumulator): string {
-  if (acc.latestName) {
-    return acc.latestName.name;
-  }
-  // Fall back to the most-common observed name rather than arbitrary insertion order.
-  let best: { name: string; count: number } | null = null;
-  for (const [name, count] of acc.names) {
-    if (!best || count > best.count) {
-      best = { name, count };
-    }
-  }
-  return best?.name ?? `Player ${acc.playerId}`;
-}
-
 /**
  * Diacritic-insensitive name key for the deck-ownership guard. Upstream deck
  * rows and participant rows don't always agree on accents ("José" vs "Jose"),
@@ -398,7 +376,7 @@ function foldName(s: string): string {
 
 /** The name a player is published under this build: the override, else the latest observed. */
 function currentName(acc: Accumulator): string {
-  return overriddenPlayerName(acc.playerId) ?? pickPrimaryName(acc);
+  return overriddenPlayerName(acc.playerId) ?? acc.latestName?.name ?? `Player ${acc.playerId}`;
 }
 
 /**
@@ -654,7 +632,7 @@ interface OpponentLookup {
 /**
  * One match row as the player's round. The opponent is resolved through the
  * event's standings so the round carries their career id and finish; their
- * current name is filled in at write time (see buildMatches).
+ * current name is filled in at write time (see buildRounds).
  */
 function toPlayerRound(row: MatchRow, opponents: Map<string, OpponentLookup>): PlayerRound {
   const opponentKey = normalizePlayerId(row.opponentId);
@@ -680,14 +658,6 @@ function matchJoinKey(participant: ParticipantRow, joinByTpId: boolean): string 
   return normalizePlayerId(participant.playerId);
 }
 
-/**
- * Fold one event's match rows into the per-player accumulators.
- *
- * Rows join to participants by whichever id convention the event uses, and a
- * row whose recorded pilot name does not fold-match the participant's is
- * dropped rather than attributed to the wrong career (the two id namespaces
- * overlap numerically, so a wrong convention would otherwise misfile rounds).
- */
 function matchLookups(slice: TournamentSlice, joinByTpId: boolean) {
   const participantsByKey = new Map<string, ParticipantRow>();
   const opponents = new Map<string, OpponentLookup>();
@@ -712,6 +682,14 @@ function includedPlayer(raw: unknown, affected?: Set<string>): string | null {
   return id;
 }
 
+/**
+ * Fold one event's match rows into the per-player accumulators.
+ *
+ * Rows join to participants by whichever id convention the event uses, and a
+ * row whose recorded pilot name does not fold-match the participant's is
+ * dropped rather than attributed to the wrong career (the two id namespaces
+ * overlap numerically, so a wrong convention would otherwise misfile rounds).
+ */
 function accumulateMatches(accs: Map<string, Accumulator>, slice: TournamentSlice, affected?: Set<string>): void {
   if (!slice.matches.length) {
     return;
@@ -778,11 +756,7 @@ function toPlayerDeckCards(cards: DeckRow['cards']): PlayerDeckCard[] {
     }));
 }
 
-/**
- * Count one observation of a name or country and return it, or null when the
- * value is blank. The caller decides whether it is the latest, because the
- * accumulator stores the two under different field names.
- */
+/** Count one observation of a country and return it, or null when the value is blank. */
 function countObservation(
   counts: Map<string, number>,
   value: string | null | undefined,
@@ -841,8 +815,7 @@ function accumulateParticipant(
   const acc = ensureAcc(accs, canonicalPlayerId(rawPlayerId));
   const joinedDeck = joinDeck(participant, rawPlayerId, decksByJoinKey, joinByTpId);
 
-  const archetypeLabel = joinedDeck?.archetype ?? participant.deckName ?? null;
-  const archetypeInfo = archetypeBase(archetypeLabel ?? undefined);
+  const archetypeInfo = archetypeBase(joinedDeck?.archetype ?? participant.deckName);
   if (archetypeInfo) {
     acc.archetypeNames.set(archetypeInfo.base, archetypeInfo.displayName);
   }
@@ -855,9 +828,9 @@ function accumulateParticipant(
     acc.decks.set(slice.key, cards);
   }
 
-  const nameSeen = countObservation(acc.names, participant.name, slice.date);
-  if (isNewer(nameSeen, acc.latestName)) {
-    acc.latestName = { name: nameSeen!.value, date: nameSeen!.date };
+  const name = participant.name?.trim();
+  if (name && isNewer(slice, acc.latestName)) {
+    acc.latestName = { name, date: slice.date };
   }
   const countrySeen = countObservation(acc.countries, participant.country, slice.date);
   if (isNewer(countrySeen, acc.latestCountry)) {
@@ -988,18 +961,6 @@ function orphanDeleteKeys(prevPlayers: Record<string, string[]>, manifestPlayers
   return deletes;
 }
 
-/**
- * Build every player's profile, decks and the player index from the published
- * tournament slices, and write them to R2.
- *
- * Incremental by default: an unchanged tournament set with unchanged content
- * fingerprints short-circuits entirely, and within a rebuild only players whose
- * events changed are rewritten.
- * @param env - Storage binding
- * @param options - Concurrency limits, `forceFullRebuild` to ignore the manifest, and
- *   `fingerprintOf` to fingerprint tournaments by something other than their meta
- * @returns Counts describing what this run scanned and wrote
- */
 interface AggregateOptions {
   concurrency?: number;
   r2Concurrency?: number;
@@ -1225,6 +1186,18 @@ async function rebuildPlayers(
   };
 }
 
+/**
+ * Build every player's profile, decks and the player index from the published
+ * tournament slices, and write them to R2.
+ *
+ * Incremental by default: an unchanged tournament set with unchanged content
+ * fingerprints short-circuits entirely, and a rebuild writes only the files whose
+ * contents changed.
+ * @param env - Storage binding
+ * @param options - Concurrency limits, `forceFullRebuild` to ignore the manifest, and
+ *   `fingerprintOf` to fingerprint tournaments by something other than their meta
+ * @returns Counts describing what this run scanned and wrote
+ */
 export async function buildPlayerAggregates(
   env: unknown,
   options: AggregateOptions = {}

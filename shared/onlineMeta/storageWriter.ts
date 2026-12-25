@@ -7,11 +7,9 @@ const DEFAULT_R2_CONCURRENCY = 6;
  * data regenerates roughly daily, so a 6-hour client cache means repeat
  * visitors load instantly while staying same-day fresh.
  *
- * NOTE: dated snapshot bodies under `reports/Snapshots/YYYY-MM-DD/` are NOT
- * immutable — the rotation-snapshot build reruns the same date after data
- * corrections. Marking them `immutable, max-age=1y` (as this code previously
- * did) meant a corrected snapshot body could be served stale by browsers/CDN
- * for up to a year (P-15). All keys now use the same 6-hour live policy.
+ * Dated snapshot bodies under `reports/Snapshots/YYYY-MM-DD/` get the same
+ * cache: a build can rerun a date after a correction, so they are not immutable
+ * (P-15).
  */
 const LIVE_JSON_CACHE_CONTROL = 'public, max-age=21600';
 
@@ -123,27 +121,13 @@ export async function batchDelete(
   await runWithConcurrency(normalized, limit, async key => deleteObject(env, key));
 }
 
-export interface PutJsonOptions {
-  /** Pretty-print with 2-space indent. Defaults to false (compact). */
-  pretty?: boolean;
-  /** Override the default cache-control. */
-  cacheControl?: string;
-}
-
-export async function putJson(env: unknown, key: string, data: unknown, options: PutJsonOptions = {}): Promise<void> {
+export async function putJson(env: unknown, key: string, data: unknown): Promise<void> {
   const bucket = (env as EnvWithReports)?.REPORTS;
   if (!bucket?.put) {
     throw new Error('REPORTS bucket not configured');
   }
-  const payload = options.pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data);
-  // Every key uses the 6-hour live policy. Dated snapshot bodies are rerunnable
-  // (corrections re-publish under the same date), so they must not be immutable
-  // (P-15).
-  await bucket.put(key, payload, {
-    httpMetadata: {
-      contentType: 'application/json',
-      cacheControl: options.cacheControl ?? LIVE_JSON_CACHE_CONTROL
-    }
+  await bucket.put(key, JSON.stringify(data), {
+    httpMetadata: { contentType: 'application/json', cacheControl: LIVE_JSON_CACHE_CONTROL }
   });
 }
 
@@ -155,8 +139,7 @@ export interface BatchPutEntry {
 export async function batchPutJson(
   env: unknown,
   entries: BatchPutEntry[],
-  concurrency: number = DEFAULT_R2_CONCURRENCY,
-  options: PutJsonOptions = {}
+  concurrency: number = DEFAULT_R2_CONCURRENCY
 ): Promise<void> {
   if (!Array.isArray(entries) || entries.length === 0) {
     return;
@@ -168,5 +151,5 @@ export async function batchPutJson(
   }
 
   const limit = Math.max(1, Number(concurrency) || DEFAULT_R2_CONCURRENCY);
-  await runWithConcurrency(normalized, limit, async entry => putJson(env, entry.key, entry.data, options));
+  await runWithConcurrency(normalized, limit, async entry => putJson(env, entry.key, entry.data));
 }

@@ -16,6 +16,7 @@ import { computeSuccessTags } from '../../../../shared/data/contracts';
 import { isJapanOnlySet } from '../../../../shared/data/japanOnlyCards';
 import { type CardTypesDatabase, enrichCardWithType } from '../../../../shared/data/cardTypesDatabase.js';
 import { inferEnergyType, inferTrainerType, isAceSpecName } from '../../../../shared/analysis/cardTypeInference.js';
+import { hashDeck } from '../../../../shared/onlineMeta/tournamentFetcher';
 import type { CardEntry, GatheredDeck, OnlineTournamentSummary } from '../../../../shared/onlineMeta/types';
 import { resolveJpCard } from './prints';
 import type { CityLeagueEvent, CityLeagueList, EventPlacing, JpPrintMap, ListCard } from './types';
@@ -94,10 +95,7 @@ export function archetypeFromIcons(icons: string[]): { name: string; id: string 
 
 function addInferredType(entry: CardEntry): void {
   if (entry.category === 'trainer') {
-    const trainerType = inferTrainerType(entry.name);
-    if (trainerType) {
-      entry.trainerType = trainerType;
-    }
+    entry.trainerType = inferTrainerType(entry.name);
   } else if (entry.category === 'energy') {
     const energyType = inferEnergyType(entry.name, entry.set);
     if (energyType) {
@@ -149,17 +147,6 @@ export function toCardEntries(
     }
   }
   return [...merged.values()];
-}
-
-/** Same digest as the online producer's `hashDeck`, so equal lists share an id across sources. */
-export async function hashDeck(cards: CardEntry[], fallbackKey = ''): Promise<string> {
-  const canonical = cards
-    .map(card => `${card.count}x${card.name || ''}::${card.set || ''}::${card.number || ''}`)
-    .sort()
-    .join('|');
-  const source = canonical || fallbackKey || 'unknown-deck';
-  const digest = await globalThis.crypto.subtle.digest('SHA-1', new TextEncoder().encode(source));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 interface DeckInput {
