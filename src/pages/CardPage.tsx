@@ -44,7 +44,13 @@ import type { CardItem } from '../types';
 import { Badge } from '../components/Badge';
 import { nameFromTournamentKey } from '../lib/format';
 import { averageCopiesValue, categoryName } from '../lib/cardStats';
-import { buildPrintingRows, formatPrintPrice, type PrintingRow, withPrintOrder } from '../utils/printings';
+import {
+  buildPrintingRows,
+  formatPrintPrice,
+  type PrintingRow,
+  type PrintPrices,
+  withPrintOrder
+} from '../utils/printings';
 import { Skeleton } from '@ciphermaniac/design/components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 import { CardImage, printOnR2 } from '../components/CardImage';
@@ -375,7 +381,7 @@ function CardPageBody(props: {
   card: CardItem;
   db: SynonymDatabase | null;
   /** Per-print prices; null when the release keeps them in `db`. */
-  prints: Record<string, number | null> | null | undefined;
+  prints: PrintPrices | null | undefined;
   setNumber: string;
   previewPrint: PrintingRow | null;
   onPreview: (print: PrintingRow | null) => void;

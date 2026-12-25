@@ -82,6 +82,12 @@ export declare function putJson(
   options?: PutJsonOptions
 ): Promise<void>;
 
+export declare function putPackedCopy(
+  client: S3Client,
+  bucket: string,
+  copy: { from: string; to: string; cacheControl: string; rewrite: (text: string) => string }
+): Promise<void>;
+
 export declare function putJsonIfChanged(
   client: S3Client,
   bucket: string,
