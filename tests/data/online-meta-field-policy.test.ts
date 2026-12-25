@@ -112,6 +112,15 @@ test('gatherDecks refuses to publish when too many standings fetches fail', asyn
   );
 });
 
+test('gatherDecks counts a standings answer that is not a list as a failed fetch', async () => {
+  const events = Array.from({ length: 8 }, (_, i) => tournament(`t${i}`, 16));
+  const byTournament = Object.fromEntries(events.map(event => [event.id, { error: 'try again later' }]));
+  await assert.rejects(
+    () => gatherDecks(env, events, {}, { fetchJson: standingsFetcher(byTournament) }),
+    /Standings fetch failed for 8\/8/
+  );
+});
+
 test('gatherDecks includes entries without decklists when archetype metadata is available', async () => {
   const listless = [
     { placing: 1, name: 'A', player: 'p1', deck: { id: 'dragapult-dusknoir', name: 'Other' } },

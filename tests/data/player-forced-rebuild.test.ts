@@ -233,3 +233,37 @@ test('a strict build keeps a participant who has an id but no name', async () =>
   );
   assert.equal(result.tournamentsSkipped, 0);
 });
+
+test('an update that cannot read the player index writes a whole one, and no player again', async () => {
+  const third = '2026-03-10, Regional Third';
+  const later = '2026-02-10, Regional Later';
+  const both = [participant(1, 'Ash Ketchum'), participant(2, 'Tim Franklin')];
+  const store = makeStore(both);
+  store['reports/tournaments.json'] = JSON.stringify([EVENT, later, third]);
+  for (const [key, players] of [
+    [later, both],
+    [third, [participant(3, 'Mia Reyes')]]
+  ] as const) {
+    store[`reports/${key}/players.json`] = JSON.stringify(players);
+    store[`reports/${key}/decks.json`] = JSON.stringify([]);
+    store[`reports/${key}/meta.json`] = JSON.stringify({});
+  }
+  const env = makeEnv(store);
+  // The first run has no index to read, and must not need one.
+  await buildPlayerAggregates(env, { fingerprintOf: key => key });
+  const index = store['players/index.json'];
+  assert.equal(JSON.parse(index).length, 2);
+
+  // Only the third event changes, so the two players in the index are not this run's to rebuild.
+  for (const damaged of ['', '[{"playerId":']) {
+    if (damaged) {
+      store['players/index.json'] = damaged;
+    } else {
+      Reflect.deleteProperty(store, 'players/index.json');
+    }
+    const fingerprintOf = (key: string) => (key === third ? `corrected ${damaged}` : key);
+    const { profilesWritten } = await buildPlayerAggregates(env, { fingerprintOf });
+    assert.equal(store['players/index.json'], index);
+    assert.equal(profilesWritten, 0);
+  }
+});

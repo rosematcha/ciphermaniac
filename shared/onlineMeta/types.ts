@@ -98,7 +98,6 @@ export interface DiagnosticsCollector {
   /** Tournaments dropped by the hand-maintained exclusion config. */
   excludedTournaments?: ExcludedTournament[];
   standingsFetchFailures?: Array<{ tournamentId: string; name: string; message: string }>;
-  invalidStandingsPayload?: Array<{ tournamentId: string; name: string }>;
   entriesWithoutDecklists?: Array<{ tournamentId: string; player: string }>;
   entriesWithoutPlacing?: Array<{ tournamentId: string; name: string; player: string }>;
   tournamentsBelowMinimum?: Array<{ tournamentId: string; name: string; players?: number | null; fieldSize?: number }>;
