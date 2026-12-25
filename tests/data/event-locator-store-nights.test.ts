@@ -85,6 +85,15 @@ test('a store’s own nights stand in for the locals Pokedata lists for its leag
   assert.equal(own[0]?.fee, '5');
 });
 
+test('a store that has entered no nights keeps the locals Pokedata lists, marked as its own', () => {
+  const stores = { ...STORES, stores: STORES.stores.map(store => ({ ...store, nights: [] })) };
+  const { locals } = withStoreNights([], [event({ leagueId: '6238620', id: 'pd-1' })], stores, RANGE);
+  assert.deepEqual(
+    locals.map(item => [item.id, item.storeId]),
+    [['pd-1', 'store-cp']]
+  );
+});
+
 test('a night gives way to its league’s Cup or Challenge that day, and the Cup is marked as the store’s', () => {
   const cup = event({ kind: 'cup', leagueId: '6238620', date: '2026-10-11', time: '11:00', id: 'cup' });
   const prerelease = event({ kind: 'prerelease', leagueId: '6238620', date: '2026-10-18', time: '11:00', id: 'pre' });

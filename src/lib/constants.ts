@@ -13,6 +13,9 @@
  */
 export const R2_ORIGIN: string = import.meta.env?.VITE_DATA_ORIGIN || 'https://r2.ciphermaniac.com';
 
+/** Origin of the events site's own bucket, which holds the stores index the event locator reads. */
+export const EVENTS_DATA_ORIGIN: string = import.meta.env?.VITE_DATA_ORIGIN || 'https://events-data.ciphermaniac.com';
+
 // The online-meta key and label live in shared/data/tournamentKeys, alongside
 // the functions that parse the tournament-key format — the daily pipeline needs
 // them too, and it must not reach up into the frontend for them.

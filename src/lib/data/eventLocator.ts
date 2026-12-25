@@ -10,6 +10,7 @@
  * @module src/lib/data/eventLocator
  */
 
+import { EVENTS_DATA_ORIGIN } from '../constants';
 import { createDataClient, FETCH_TTL_MS } from './client';
 import { expandLocals } from '../../../shared/events/locals';
 import { STORES_INDEX_KEY, type StoresIndex } from '../../../shared/events/stores';
@@ -28,6 +29,7 @@ import {
 } from '../../../shared/events/types';
 
 const client = createDataClient({ resolvePath: path => path });
+const storesClient = createDataClient({ baseUrl: EVENTS_DATA_ORIGIN, resolvePath: path => path });
 
 /** Bound index staleness even when an older response has a six-hour HTTP lifetime. */
 function indexPath(key: string): string {
@@ -68,7 +70,7 @@ export async function fetchLocatorEvents(index: LocatorIndex, cells: readonly st
 
 /** The stores that run their events on Ciphermaniac, or null when none is published (shared/events/storeNights.ts). */
 export async function fetchStoresIndex(): Promise<StoresIndex | null> {
-  const index = await client.fetchJsonOptional<StoresIndex>(indexPath(STORES_INDEX_KEY));
+  const index = await storesClient.fetchJsonOptional<StoresIndex>(indexPath(STORES_INDEX_KEY));
   return index?.version === 1 ? index : null;
 }
 

@@ -102,7 +102,8 @@ export function withStoreNights(
       .filter(event => event.storeId && YIELDS_TO.has(event.kind))
       .map(event => `${event.leagueId} ${event.date}`)
   );
-  const others = locals.filter(event => !(event.leagueId && byLeague.has(event.leagueId)));
+  // A store that has entered no nights yet leaves Pokedata's standing too.
+  const others = locals.filter(event => !byLeague.get(event.leagueId ?? '')?.nights.length).map(mark);
   const own = [...byLeague.values()].flatMap(store => storeLocals(store, busy, range.today, range.horizon));
   return { listed: markedListed, locals: [...others, ...own] };
 }

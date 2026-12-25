@@ -293,7 +293,7 @@ export function EventLocatorPage() {
           />
         </div>
         <FilterSeam {...filters} count={count()} onOpen={() => setFiltersOpen(true)} />
-        <div class='el-results'>
+        <div class='el-results' data-uicheck-ignore='text-clip: the list scrolls, so its next rows sit below the fold'>
           <FilterBar {...filters} count={count()} />
           <Results
             index={index}

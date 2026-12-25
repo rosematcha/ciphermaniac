@@ -218,15 +218,15 @@ test('locals cells are optional: a missing one is an empty area, and no index me
   assert.ok(!requested.some(path => path.includes('10_20')), 'unlisted cells are never requested');
 });
 
-test('the stores index is read from its own path', async () => {
+test("the stores index is read from the events site's own bucket", async () => {
   const requested: string[] = [];
   const index = { version: 1, updatedAt: '2026-10-04T00:00:00.000Z', stores: [] };
   mock.method(globalThis, 'fetch', async (url: string | URL) => {
-    requested.push(new URL(String(url), 'https://r2.test').pathname);
+    requested.push(String(url));
     return new Response(JSON.stringify(index));
   });
   assert.deepEqual(await fetchStoresIndex(), index);
-  assert.ok(requested.some(path => path.endsWith('/events/stores/v1/index.json')));
+  assert.ok(requested[0]?.startsWith('https://events-data.ciphermaniac.com/events/stores/v1/index.json'));
 });
 
 test('an index in an unknown format is refused', async () => {
