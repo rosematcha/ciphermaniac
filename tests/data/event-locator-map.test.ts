@@ -177,7 +177,7 @@ test('a departing level can be laid out at the current view', () => {
 
 test('tile columns wrap around the world and rows stay on it', () => {
   const tiles = visibleTiles({ center: { lat: 80, lon: 179.99 }, zoom: 2 }, { width: 1200, height: 900 });
-  assert.ok(tiles.every(t => t.x >= 0 && t.x < 4));
+  assert.deepEqual([...new Set(tiles.map(t => t.x))].sort(), [0, 1, 2, 3], 'both sides of the date line are drawn');
   assert.ok(tiles.every(t => t.y >= 0 && t.y < 4));
   assert.equal(new Set(tiles.map(t => t.key)).size, tiles.length, 'keys are unique');
 });

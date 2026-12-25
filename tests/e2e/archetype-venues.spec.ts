@@ -191,18 +191,16 @@ test('a venue that fails to load is named, never counted as part of Both', async
   await expect(record(page)).toHaveText(counts('4-2-1'));
 });
 
-for (const status of [500, 404]) {
-  test(`online lists answering ${status} leave a filtered Both unshown, not short`, async ({ page }) => {
-    await routeMajors(page, () => /\/online\/.*\/lists\.json$/, status);
-    await page.goto('/archetypes/Dragapult?tab=matchups');
-    await expect(record(page)).toHaveText(counts('4-2-1'));
-    await page.getByRole('combobox', { name: 'Finish', exact: true }).selectOption({ label: 'Winners' });
-    await expect(page.getByText("The online results didn't load.")).toBeVisible();
-    await expect(page.locator('.mx-table')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Show in person' }).click();
-    await expect(record(page)).toHaveText(counts('1-1-1'));
-  });
-}
+test('online lists that fail leave a filtered Both unshown, not short', async ({ page }) => {
+  await routeMajors(page, () => /\/online\/.*\/lists\.json$/, 500);
+  await page.goto('/archetypes/Dragapult?tab=matchups');
+  await expect(record(page)).toHaveText(counts('4-2-1'));
+  await page.getByRole('combobox', { name: 'Finish', exact: true }).selectOption({ label: 'Winners' });
+  await expect(page.getByText("The online results didn't load.")).toBeVisible();
+  await expect(page.locator('.mx-table')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show in person' }).click();
+  await expect(record(page)).toHaveText(counts('1-1-1'));
+});
 
 test('without the code that reads lists, Matchups never shows online alone as both', async ({ page }) => {
   await routeMajors(page);

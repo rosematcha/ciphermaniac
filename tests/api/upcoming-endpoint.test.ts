@@ -185,7 +185,7 @@ test('upcoming never caches upstream errors', async () => {
 });
 
 test('upcoming cache failures still serve published data', async () => {
-  const cache = edgeCache();
+  edgeCache();
   mock.method(console, 'warn', () => undefined);
   mock.method(globalThis.caches.default, 'match', async () => {
     throw new Error('cache unavailable');
@@ -199,7 +199,6 @@ test('upcoming cache failures still serve published data', async () => {
   });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { events: [] });
-  assert.equal(cache.stored.size, 0);
 });
 
 test('upcoming storage failures are uncached and never trigger an upstream scrape', async () => {

@@ -342,7 +342,7 @@ test('a placing becomes a deck shaped like the online producer’s', async () =>
     set: 'JP-M6',
     number: '64',
     category: 'trainer',
-    trainerType: lantern?.trainerType
+    trainerType: 'item'
   });
 });
 

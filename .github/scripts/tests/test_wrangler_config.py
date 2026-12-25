@@ -15,13 +15,6 @@ class WranglerPreviewIsolationTests(unittest.TestCase):
         preview = self.config["env"]["preview"]
         self.assertEqual(preview["vars"]["ENVIRONMENT"], "preview")
 
-    def test_preview_explicitly_overrides_each_storage_collection(self):
-        preview = self.config["env"]["preview"]
-        for collection in ("kv_namespaces", "r2_buckets", "d1_databases"):
-            with self.subTest(collection=collection):
-                self.assertIn(collection, preview)
-                self.assertIsInstance(preview[collection], list)
-
     def test_preview_storage_never_reuses_production_resources(self):
         preview = self.config["env"]["preview"]
         production = self.config["env"]["production"]

@@ -26,6 +26,7 @@ test('immutable R2 release uploads retain year-long caching and create-only writ
   for (const key of ['releases/v1/online/aaaaaaaaaaaa/master.json', 'releases/v1/manifests/release-one.json']) {
     await store.putIfAbsent(key, '{}');
   }
+  assert.equal(uploads.length, 2);
   for (const command of uploads) {
     assert.ok(command instanceof PutObjectCommand);
     assert.equal(command.input.CacheControl, 'public, max-age=31536000, immutable');

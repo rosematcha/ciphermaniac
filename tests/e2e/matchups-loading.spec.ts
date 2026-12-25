@@ -47,7 +47,7 @@ async function serve(page: Page) {
 const record = (page: Page) => page.getByRole('row', { name: /^Crustle/ }).locator('.mx-rec');
 const count = (asked: string[], file: string) => asked.filter(path => path.endsWith(file)).length;
 
-test('a Matchups link shows its table and menu without the card names @mobile', async ({ page }) => {
+test('a Matchups link shows its table and menu without the card names', async ({ page }) => {
   const { asked, sendNames } = await serve(page);
   await page.goto('/archetypes/Dragapult?tab=matchups');
   await expect(record(page)).toHaveText(/\b4-2-1\b/);

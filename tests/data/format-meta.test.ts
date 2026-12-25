@@ -147,7 +147,7 @@ test('a sets window opens at the release of the oldest of the newest release gro
   assert.equal(windowDays({ kind: 'sets', count: 4 }, NOW), 214);
 });
 
-test('promo and energy sets and same-day sets never open a release group of their own', () => {
+test('sets that turn legal on the same day make one release group', () => {
   const groups = releaseGroups('2025-11-01');
   // Mega Evolution, its energy and promos share one date; Black Bolt and White Flare share another.
   assert.equal(groups.filter(date => date === '2025-09-26T00:00:00.000Z').length, 1);
@@ -441,6 +441,16 @@ test("a format's trends name cards by its own prints, as its card reports do", a
   assert.deepEqual([candy?.set, candy?.number], ['SS', '088']);
 });
 
+/** A Regional's page as the parser reads it: two lists of 60, without the fixture's 30 KB of markup. */
+const SMALL_PAGE = `<div class="infobox-line">16th December 2023 1985 Players</div>${[1, 2]
+  .map(
+    place => `<div class="tournament-decklist"><div class="decklist-toggle">${place}th Player ${place}</div>
+      <div class="decklist" data-title="Charizard Pidgeot"><div data-text-decklist><div class="decklist-column">
+      <div class="decklist-column-heading">Pokémon (60)</div><div class="decklist-card" data-set="MEW" data-number="4">
+      <span class="card-count">60</span><span class="card-name">Charmander</span></div></div></div></div></div>`
+  )
+  .join('')}`;
+
 const EFG = FORMAT_SCOPES.find(format => format.id === 'efg') as FormatScope;
 
 const CHARIZARD = { id: 'charizard', name: 'Charizard', icons: ['charizard'] };
@@ -547,7 +557,7 @@ test('a parsed Regional keeps each list with its finish, player and archetype', 
 });
 
 test('EFG built while Limitless failed is published but built again next run', async () => {
-  const fixture = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const fixture = SMALL_PAGE;
   const fetchPageText = async () => fixture;
   const bucket = eraStore();
   const flaky = efgLimitless({ failStandings: 'ditto-forces' });
@@ -650,7 +660,7 @@ test('a major names Prism Star cards as Limitless Play does', () => {
 });
 
 test('EFG built from an answer short of anything is built again next run', async () => {
-  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const page = SMALL_PAGE;
   const fetchPageText = async () => page;
   const event = '/tournaments/late-night';
   const rows = (await efgLimitless().fetchJson(`${event}/standings`)) as object[];
@@ -679,7 +689,7 @@ test('EFG built from an answer short of anything is built again next run', async
 });
 
 test('EFG rebuilt without one event keeps the complete report it has', async () => {
-  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const page = SMALL_PAGE;
   const fetchPageText = async () => page;
   const bucket = eraStore();
   const options = (answers = {}) => runOptions(bucket.store, efgLimitless({ answers }).fetchJson, [EFG]);
@@ -762,7 +772,7 @@ for (const trickled of ['play', 'pages']) {
 }
 
 test('an era waits for the site to learn its cards, then settles', async () => {
-  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const page = SMALL_PAGE;
   const bucket = memoryStore({
     'assets/data/card-types.json': { 'OBF::125': { cardType: 'pokemon', stage: 'Basic' } }
   });
@@ -786,7 +796,7 @@ test('an era waits for the site to learn its cards, then settles', async () => {
 });
 
 test('an era settles after a week of builds when a card never gets its data', async () => {
-  const page = readFileSync(new URL('../fixtures/limitless-majors/decklists-393.html', import.meta.url), 'utf8');
+  const page = SMALL_PAGE;
   const { store } = memoryStore({
     'assets/data/card-types.json': { 'OBF::125': { cardType: 'pokemon', stage: 'Basic' } }
   });

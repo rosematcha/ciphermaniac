@@ -129,7 +129,17 @@ test('publishes immutable bodies before conditionally registering a pending even
     ['decks.json', []]
   ]);
   const folder = '2026-01-01, Event';
-  const first = await publishEventArtifacts(store, folder, artifacts, '2026-09-12T00:00:00Z');
+  const bodiesFirst: typeof store = {
+    ...store,
+    async createIfAbsent(key, value) {
+      assert.ok(
+        [...bodies.keys()].some(body => body.endsWith('/_complete.json')),
+        'registered before its bodies'
+      );
+      return store.createIfAbsent(key, value);
+    }
+  };
+  const first = await publishEventArtifacts(bodiesFirst, folder, artifacts, '2026-09-12T00:00:00Z');
   assert.match(first, /^\/releases\/v1\/events\/2026-01-01, Event\/[a-f0-9]{12}$/);
   assert.ok(currentPointer());
   assert.equal(currentPointer()?.events?.[folder], first);

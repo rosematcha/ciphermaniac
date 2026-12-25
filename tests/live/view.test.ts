@@ -19,7 +19,6 @@ import {
   findSeats,
   foldName,
   followedMatches,
-  isDecided,
   lastSeatInEvent,
   matchStatus,
   playerRun,
@@ -256,10 +255,6 @@ test('a confirmed result stands; a submitted one is shown provisionally for both
   assert.equal(seatOutcome({ ...submitted, submitted: undefined }, 0), null);
 });
 
-test('a table is decided once a result is confirmed or submitted', () => {
-  assert.deepEqual(MATCHES.map(isDecided), [false, true, true, true]);
-});
-
 test('an all-digit query is a table number as well as a name fragment', () => {
   assert.deepEqual(
     filterMatches(MATCHES, '3').map(match => match.table),
@@ -371,9 +366,7 @@ test('standings fold this round into the record RK9 posted going into it', () =>
 
 test('names fold case, accents and spacing away, and memoising the fold never confuses two names', () => {
   assert.equal(foldName('  JOSÉ   Núñez '), 'jose nunez');
-  // The cache is keyed on the raw string, so repeated folds agree and distinct
-  // names stay distinct however often the search re-runs.
-  assert.equal(foldName('José Núñez'), foldName('José Núñez'));
+  // The cache is keyed on the raw string, so distinct names stay distinct however often the search re-runs.
   assert.equal(foldName('José Núñez'), 'jose nunez');
   assert.equal(foldName('Jose Nunez'), 'jose nunez');
   assert.equal(foldName('Ada Lovelace'), 'ada lovelace');

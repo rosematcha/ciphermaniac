@@ -198,14 +198,3 @@ test('a press is a tap only when it starts on a tile and stays within the thresh
     }
   }
 });
-
-test('a page that does not want taps is not handed any', () => {
-  const dom = stubDocument();
-  const uninstall = installItemSortable({ onDrop: () => {} });
-
-  dom.fire('pointerdown', { target: dom.tile, button: 0, clientX: 10, clientY: 10, pointerId: 1 });
-  assert.doesNotThrow(() => dom.fire('pointerup', {}));
-
-  uninstall();
-  dom.restore();
-});

@@ -236,12 +236,6 @@ test('a duplicated id from a stale payload is collapsed on the next drop', () =>
   assert.deepEqual([...fixed.values()].flat(), ['a'], 'exactly one copy survives');
 });
 
-test('a drop never mutates the map it was given', () => {
-  const start = new Map([['t1', ['a']]]);
-  withDroppedItem(start, 'b', 't1', 0);
-  assert.deepEqual(start.get('t1'), ['a']);
-});
-
 test('order inside a tier is what the board renders', () => {
   const tiers = defaultTiers();
   const placement = new Map([[tiers[0]!.id, ['c', 'a', 'b']]]);

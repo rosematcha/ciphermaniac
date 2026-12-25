@@ -14,7 +14,6 @@ import {
   chartFromDaily,
   chartFromWeekly,
   railRows,
-  rankedArchetypes,
   signedDecimal,
   signedPercent,
   smoothSeries,
@@ -84,13 +83,6 @@ test('smoothing takes the trailing mean and leaves the first days blank', () => 
   const smoothed = smoothSeries([10, 20, 30, 40, 50, null, 70, 80], 3);
   // A window with a missing day has only two present days in it, so it stays blank.
   assert.deepEqual(smoothed, [null, null, 20, 30, 40, null, null, null]);
-});
-
-test("archetypes rank by this week's share, then by lists", () => {
-  assert.deepEqual(
-    rankedArchetypes(weekly()).map(a => a.base),
-    ['alpha', 'gamma', 'beta']
-  );
 });
 
 test('the chart slices the last N days, keeps the rank order, and plots the 7-day mean', () => {

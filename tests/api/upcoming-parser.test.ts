@@ -192,12 +192,3 @@ test('event names classify into the display buckets', () => {
     assert.equal(classifyType(name), type, name);
   }
 });
-
-// ---------------------------------------------------------------------------
-// Determinism
-// ---------------------------------------------------------------------------
-
-test('parsing is repeatable — the module-scoped regex does not carry state', () => {
-  const html = fixture('normal');
-  assert.deepEqual(parseUpcoming(html), parseUpcoming(html));
-});

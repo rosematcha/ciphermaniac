@@ -63,7 +63,7 @@ test.beforeEach(async ({ context, page }) => {
   });
 });
 
-test('San Antonio shows venue-local times and scheduled events replace weekly sessions', async ({ page }, testInfo) => {
+test('San Antonio shows venue-local times and scheduled events replace weekly sessions', async ({ page }) => {
   await page.goto('/tools/event-locator');
   await expect(page.locator('.el-row').first()).toBeVisible();
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
@@ -90,10 +90,9 @@ test('San Antonio shows venue-local times and scheduled events replace weekly se
   await expect(time2play).toHaveCount(3);
   await expect(time2play.first().locator('.el-time')).toHaveText('Unclear');
   await time2play.first().locator('.el-row').click();
+  await expect(time2play.first()).toContainText('Conflicting times');
   await expect(time2play.first()).toContainText('1:00 pm / 2:30 pm');
   await expect(time2play.first().getByRole('button', { name: 'Add to calendar' })).toBeDisabled();
-  await time2play.first().screenshot({ path: testInfo.outputPath('time2play.png'), animations: 'disabled' });
-  await challengeDay.screenshot({ path: testInfo.outputPath('combat-power-challenge.png'), animations: 'disabled' });
 
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: 'Challenges', exact: true }).click();

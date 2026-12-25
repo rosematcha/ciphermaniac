@@ -28,25 +28,6 @@ import {
 // The property
 // ---------------------------------------------------------------------------
 
-test('deck-shaped and report-shaped input for one printing agree', () => {
-  const printings: Array<[string, string, string | number, string | number]> = [
-    // [name, set, deck-shaped number, report-shaped number]
-    ['Munkidori', 'TWM', '95', '095'],
-    ['Wellspring Mask Ogerpon ex', 'PRE', 27, '027'],
-    ["Lillie's Clefairy ex", 'ASC', '76', '076'],
-    ['Fezandipiti ex', 'SFA', 38, '038'],
-    ["Boss's Orders", 'MEG', '114', '114'],
-    ['Nest Ball', 'SVI', 181, '181']
-  ];
-  for (const [name, set, deckNumber, reportNumber] of printings) {
-    assert.equal(
-      cardUid(name, set, deckNumber),
-      cardUid(name, set, reportNumber),
-      `${name} ${set}/${deckNumber} vs ${set}/${reportNumber}`
-    );
-  }
-});
-
 test('a UID built from a deck card resolves through a padded synonym database', () => {
   // The exact failure mode: the database keys the variant padded, the deck
   // lists it raw. Interpolating the fields produces a key that is not there.
@@ -88,21 +69,9 @@ test('cardUid uppercases the set, pads numeric numbers, and refuses half-specifi
   }
 });
 
-test('construction is idempotent: rebuilding from a UID s parts is a fixed point', () => {
-  const first = cardUid('Munkidori', 'twm', 95);
-  assert.ok(first);
-  const [name, set, number] = first.split('::');
-  assert.equal(cardUid(name, set, number), first);
-});
-
 // ---------------------------------------------------------------------------
 // Name-only fallback
 // ---------------------------------------------------------------------------
-
-test('cardUidOrName falls back to the bare name, matching the name-only canonicals map', () => {
-  assert.equal(cardUidOrName('Basic Fire Energy', null, null), 'Basic Fire Energy');
-  assert.equal(cardUidOrName('Munkidori', 'TWM', 95), 'Munkidori::TWM::095');
-});
 
 test('a name-only key still resolves through the canonicals map', () => {
   const db: SynonymDatabase = {

@@ -3,7 +3,7 @@
  * lists would show it: for the pricing tests' many-event checks.
  */
 
-import { type CardOutcome, type Placement, tierOf } from '../../../shared/draft/cards';
+import { type CardOutcome, type CardTier, type Placement, tierOf } from '../../../shared/draft/cards';
 import { champion, type EventState, newEvent, step } from './event';
 import { CARD_LIST, copiesIn, day2Field, makePlayers, type Player, records, standings } from './sim';
 
@@ -49,16 +49,30 @@ function day2Placement(rank: number, inCut: boolean): Placement {
 
 const ORDER: Placement[] = ['win', 'finals', 'top4', 'cut', 'topcut', 'top16', 'top32', 'day2'];
 
-/** Which decks in the card's counted set run it, and how far the best of them went. */
-export function cardOutcome({ event, players }: Played, cardIndex: number): CardOutcome {
+/** Who card picks count over at a played event, by tier; worked out once an event, since every card asks. */
+const known = new WeakMap<Played, Record<CardTier, { id: number; place: Placement }[]>>();
+function countedIn(played: Played) {
+  const held = known.get(played);
+  if (held) {
+    return held;
+  }
+  const { event, players } = played;
   const cutPlace = cutPlacements(event);
-  const counted =
-    tierOf(CARD_LIST[cardIndex]) === 'cut'
-      ? [...cutPlace.entries()].map(([id, place]) => ({ id, place }))
-      : standings(day2Field(players, event.swiss), records(players, event.swiss)).map((id, rank) => ({
-          id,
-          place: day2Placement(rank, cutPlace.has(id))
-        }));
+  const counted = {
+    cut: [...cutPlace.entries()].map(([id, place]) => ({ id, place })),
+    day2: standings(day2Field(players, event.swiss), records(players, event.swiss)).map((id, rank) => ({
+      id,
+      place: day2Placement(rank, cutPlace.has(id))
+    }))
+  };
+  known.set(played, counted);
+  return counted;
+}
+
+/** Which decks in the card's counted set run it, and how far the best of them went. */
+export function cardOutcome(played: Played, cardIndex: number): CardOutcome {
+  const { event, players } = played;
+  const counted = countedIn(played)[tierOf(CARD_LIST[cardIndex])];
   const running = counted
     .map(c => ({ ...c, copies: copiesIn(event.seed, players[c.id], cardIndex) }))
     .filter(c => c.copies > 0)

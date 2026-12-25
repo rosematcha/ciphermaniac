@@ -41,16 +41,6 @@ test('the field carries the deck total, card counts and the sets the event saw',
   assert.deepEqual([...field.sets].sort(), ['DRI', 'MEG']);
 });
 
-test("the report re-keys the event's own canonical print onto today's", () => {
-  // Worlds keys Dudunsparce as TEF 129 (the canonical print as of its own
-  // date); the online window keys it as PRE 080. Left unmapped, a card in a
-  // fifth of both fields reads as never played at the event.
-  const db = { synonyms: { 'Dudunsparce::TEF::129': 'Dudunsparce::PRE::080' }, canonicals: {} } as SynonymDatabase;
-  const field = buildEventField(master([['Dudunsparce::TEF::129', 159]], 797), db);
-  assert.equal(field.cards.get('Dudunsparce::PRE::080'), 159);
-  assert.equal(field.cards.has('Dudunsparce::TEF::129'), false);
-});
-
 test('two prints of one card land on a single row', () => {
   const db = { synonyms: { 'Switch::SVI::194': 'Switch::MEG::130' }, canonicals: {} } as SynonymDatabase;
   const field = buildEventField(

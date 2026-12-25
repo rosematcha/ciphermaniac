@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 for (const exhausted of [false, true]) {
-  test(`card hero ${exhausted ? 'exhausts each fallback once' : 'decodes the first successful fallback'} @mobile`, async ({
+  test(`card hero ${exhausted ? 'exhausts each fallback once' : 'decodes the first successful fallback'}`, async ({
     page
   }) => {
     await page.addInitScript(() => sessionStorage.setItem('cm:r2CardImagesAvif', '0'));
@@ -110,7 +110,7 @@ test('card art falls back to the proxy when the mirror is empty', async ({ page 
   expect(asked).not.toEqual([]);
 });
 
-test('a browser that cannot decode AVIF keeps card art on the PNG proxy @mobile', async ({ page }) => {
+test('a browser that cannot decode AVIF keeps card art on the PNG proxy', async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setDisabledImageTypes', { imageTypes: ['avif'] });
   // The marker is known before the first card mounts, so only the decode check holds art back.
