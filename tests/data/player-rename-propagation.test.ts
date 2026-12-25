@@ -139,23 +139,91 @@ test('the manifest records the override table it was built under, and an edit to
   assert.equal(rebuild.skippedNoChanges, false, 'an override edit must not be skipped as "no changes"');
 });
 
-test('a manifest from before names were recorded rewrites every profile once', async () => {
+test('a manifest from before body hashes were recorded rewrites every profile once', async () => {
+  const store = makeStore();
+  const env = makeEnv(store);
+  await buildPlayerAggregates(env, { builderRevision: 'before' });
+
+  // A manifest written by the previous version of this code: nothing says what the stored files read.
+  const manifest = JSON.parse(store['players/_manifest.json']);
+  const { bodies } = manifest;
+  delete manifest.bodies;
+  store['players/_manifest.json'] = JSON.stringify(manifest);
+
+  const rebuild = await buildPlayerAggregates(env, { builderRevision: 'after' });
+  assert.equal(rebuild.profilesWritten, 2, 'with nothing to compare, every profile is rewritten to seed the map');
+  assert.deepEqual(JSON.parse(store['players/_manifest.json']).bodies, bodies);
+});
+
+test('a builder edit that changes no output rewrites no player', async () => {
+  const store = makeStore();
+  const cards = [{ count: 4, name: 'Dreepy', set: 'ASC', number: '158', category: 'pokemon' }];
+  store[`reports/${SHARED}/decks.json`] = JSON.stringify([
+    { deckId: 'deck-1', playerId: 1, player: 'Ash Ketchum', archetype: 'Dragapult', cards }
+  ]);
+  const env = makeEnv(store);
+  await buildPlayerAggregates(env, { builderRevision: 'before' });
+  const [profile, decks] = [store['players/1/profile.json'], store['players/1/decks.json']];
+  assert.ok(decks);
+
+  const rebuild = await buildPlayerAggregates(env, { builderRevision: 'after' });
+  assert.equal(rebuild.skippedNoChanges, false);
+  assert.equal(rebuild.profilesWritten, 0);
+  assert.equal(store['players/1/profile.json'], profile);
+  assert.equal(store['players/1/decks.json'], decks);
+  assert.equal(JSON.parse(store['players/_manifest.json']).builderRevision, 'after');
+});
+
+test('a forced rebuild rewrites every profile, whatever the stored hashes say', async () => {
   const store = makeStore();
   const env = makeEnv(store);
   await buildPlayerAggregates(env);
+  assert.equal((await buildPlayerAggregates(env, { forceFullRebuild: true })).profilesWritten, 2);
+});
 
-  // A manifest written by the previous version of this code: fingerprints and
-  // keys are all current, but there is no name map to diff against, so nobody
-  // can be shown to be unrenamed.
-  const manifest = JSON.parse(store['players/_manifest.json']);
-  delete manifest.names;
-  delete manifest.identityRevision;
-  store['players/_manifest.json'] = JSON.stringify(manifest);
+/** A build that stops after its player files are written and deleted, before the index and manifest. */
+async function interruptedBuild(store: Record<string, string>): Promise<void> {
+  const { REPORTS } = makeEnv(store);
+  const put = async (key: string, data: string | ArrayBuffer | ArrayBufferView) => {
+    if (key === 'players/index.json') {
+      throw new Error('PUT refused');
+    }
+    return REPORTS.put(key, data);
+  };
+  await assert.rejects(buildPlayerAggregates({ REPORTS: { ...REPORTS, put } }), /PUT refused/);
+}
 
-  const rebuild = await buildPlayerAggregates(env);
-  assert.equal(rebuild.skippedNoChanges, false, 'a missing identity revision must not short-circuit');
-  assert.equal(rebuild.profilesWritten, 2, 'with nothing to diff, every profile is rewritten to seed the map');
+test('files an interrupted build replaced are put back when the data goes back to what it was', async () => {
+  const store = makeStore();
+  const env = makeEnv(store);
+  const original = store[`reports/${SHARED}/players.json`];
+  const meta = store[`reports/${SHARED}/meta.json`];
+  await buildPlayerAggregates(env);
 
-  const seeded = JSON.parse(store['players/_manifest.json']);
-  assert.deepEqual(seeded.names, { '1': 'Ash Ketchum', '2': 'Tim Franklin' });
+  store[`reports/${SHARED}/players.json`] = original.replace('Ash Ketchum', 'Ash Corrected');
+  store[`reports/${SHARED}/meta.json`] = JSON.stringify({ fetchedAt: '2026-01-12T00:00:00.000Z' });
+  await interruptedBuild(store);
+  assert.match(store['players/1/profile.json'], /Ash Corrected/);
+
+  store[`reports/${SHARED}/players.json`] = original;
+  store[`reports/${SHARED}/meta.json`] = meta;
+  await buildPlayerAggregates(env);
+  assert.match(store['players/1/profile.json'], /Ash Ketchum/);
+});
+
+test('files an interrupted build deleted are written again when the player comes back', async () => {
+  const store = makeStore();
+  const env = makeEnv(store);
+  const original = store[`reports/${SHARED}/players.json`];
+  await buildPlayerAggregates(env);
+
+  store[`reports/${SHARED}/players.json`] = JSON.stringify([participant(2, 'Tim Franklin', 2)]);
+  store[`reports/${SHARED}/meta.json`] = JSON.stringify({ fetchedAt: '2026-01-12T00:00:00.000Z' });
+  await interruptedBuild(store);
+  assert.equal(store['players/1/profile.json'], undefined);
+
+  store[`reports/${SHARED}/players.json`] = original;
+  store[`reports/${SHARED}/meta.json`] = JSON.stringify({ fetchedAt: '2026-01-13T00:00:00.000Z' });
+  await buildPlayerAggregates(env);
+  assert.match(store['players/1/profile.json'], /Ash Ketchum/);
 });

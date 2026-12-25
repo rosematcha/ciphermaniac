@@ -1,6 +1,7 @@
 import { normalizeArchetypeName, sanitizeForFilename } from '../cardUtils.js';
 import { canonicalPlayerId, IDENTITY_OVERRIDES_REVISION, overriddenPlayerName } from './playerIdentity';
 import { encodeSlimIndex } from '../playerTypes';
+import { sha256HexString } from '../data/hash';
 import { runWithConcurrency } from './tournamentFetcher';
 import { TOP_PLAYERS_KEY, topPlayers } from './playerTop';
 import { batchDelete, batchPutJson, getJson, getJsonResult, putJson } from './storageWriter';
@@ -114,16 +115,13 @@ interface TournamentSlice {
 interface PlayerAggregateManifestV2 extends PlayerAggregateManifest {
   /** tournament key → content fingerprint at last successful build. */
   fingerprints?: Record<string, string>;
-  /**
-   * playerId → the name published for them at last successful build. Diffed
-   * against today's names to find who was renamed, because a rename has to
-   * reach the opponent lists of players whose own events did not change.
-   * Absent on a manifest written before this field existed.
-   */
+  /** playerId → display name as last published, for rounds against players an update run leaves alone. */
   names?: Record<string, string>;
   /** {@link IDENTITY_OVERRIDES_REVISION} at last successful build. */
   identityRevision?: string;
   builderRevision?: string;
+  /** playerId → {@link bodyHash} of the files last written, so a rebuild rewrites only what reads differently. */
+  bodies?: Record<string, string>;
 }
 
 /**
@@ -408,10 +406,9 @@ function currentName(acc: Accumulator): string {
  * are published today. A rename or an identity override therefore reaches every
  * opponent list at once, and no prior name survives in a published body.
  *
- * That only holds because the incremental pass knows to rewrite a profile when
- * someone it names was renamed — see the third clause of `planWrites`' skip, and
- * `IDENTITY_OVERRIDES_REVISION` for the override half. Naming them here is not
- * enough on its own; the run has to decide to write them.
+ * That only holds because `affectedPlayers` rebuilds everyone who shared an event
+ * with a changed player, and `IDENTITY_OVERRIDES_REVISION` rebuilds everyone after
+ * an override. `planWrites` then sees the new name in the body and writes it.
  */
 function buildRounds(
   acc: Accumulator,
@@ -897,60 +894,17 @@ interface WritePlan {
   deckWrites: Array<{ key: string; data: PlayerDecks }>;
   deckDeletes: string[];
   manifestPlayers: Record<string, string[]>;
-  /** playerId → the name published this run, for the next run to diff against. */
+  /** playerId → the name published this run, for rounds against players a later run leaves alone. */
   manifestNames: Record<string, string>;
+  manifestBodies: Record<string, string>;
 }
 
-/**
- * Every player whose published name differs from the one the last manifest
- * recorded, or `null` when that manifest recorded no names at all and the
- * question cannot be answered.
- *
- * `null` means "assume everyone": it happens once, on the first run after this
- * field shipped, and rewriting every profile then is what seeds the map.
- */
-function renamedSince(
-  accs: Map<string, Accumulator>,
-  prevNames: Record<string, string> | undefined,
-  currentNames: Record<string, string>
-): Set<string> | null {
-  if (!prevNames) {
-    return null;
-  }
-  const renamed = new Set<string>();
-  for (const playerId of accs.keys()) {
-    const previous = prevNames[playerId];
-    if (previous !== undefined && previous !== currentNames[playerId]) {
-      renamed.add(playerId);
-    }
-  }
-  return renamed;
+/** What a player's two files say, leaving out when they were built. */
+function bodyHash(profile: PlayerProfile, decks: PlayerDecks | null): string {
+  const said = [{ ...profile, generatedAt: '' }, decks && { ...decks, generatedAt: '' }];
+  return sha256HexString(JSON.stringify(said)).slice(0, 16);
 }
 
-/** Whether any opponent this player has a round against was renamed this run. */
-function facedRenamed(acc: Accumulator, renamed: Set<string>): boolean {
-  for (const played of acc.rounds.values()) {
-    for (const round of played) {
-      if (round.opponentId && renamed.has(round.opponentId)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Decide, for every accumulated player, whether they belong in the index and
- * whether their objects need rewriting this run.
- *
- * A player is skipped only when their tournament set is unchanged from the last
- * run AND none of their events had their content corrected (P-04) — key
- * equality alone would miss a corrected event under an unchanged folder name —
- * AND neither they nor anyone they have a round against was renamed. That last
- * clause is what keeps `buildRounds`' promise: a profile embeds its opponents'
- * names as published today, so a rename has to rewrite every profile that names
- * the renamed player, not only the profiles whose own events moved.
- */
 function addIndexEntry(index: PlayerIndexEntry[], profile: PlayerProfile, acc: Accumulator): void {
   if (profile.summary.eventCount >= INDEX_MIN_EVENTS) {
     index.push({
@@ -968,43 +922,44 @@ function addIndexEntry(index: PlayerIndexEntry[], profile: PlayerProfile, acc: A
   }
 }
 
+/**
+ * Decide, for every accumulated player, whether they belong in the index and whether their files
+ * need rewriting. A file is left alone when the one already stored says the same thing, whatever
+ * made this run rebuild it: a republished event, a rename elsewhere, or an edit to this code.
+ */
 function planWrites(
   accs: Map<string, Accumulator>,
   generatedAt: string,
-  previous: { players: Record<string, string[]>; changed: Set<string>; names?: Record<string, string> }
+  previous: PlayerAggregateManifestV2 | null
 ): WritePlan {
-  const { players: prevPlayers, changed: changedTournaments, names: prevNames } = previous;
   const plan: WritePlan = {
     index: [],
     profileWrites: [],
     deckWrites: [],
     deckDeletes: [],
     manifestPlayers: {},
-    manifestNames: {}
+    manifestNames: {},
+    manifestBodies: {}
   };
   for (const acc of accs.values()) {
     plan.manifestNames[acc.playerId] = currentName(acc);
   }
-  const renamed = renamedSince(accs, prevNames, plan.manifestNames);
-  const names = { ...prevNames, ...plan.manifestNames };
+  const names = { ...previous?.names, ...plan.manifestNames };
 
   for (const acc of accs.values()) {
     const profile = buildProfile(acc, accs, generatedAt, names);
-    const tournamentKeys = profile.tournaments.map(entry => entry.tournamentId).sort();
-    plan.manifestPlayers[acc.playerId] = tournamentKeys;
+    const decks = buildDecks(acc, generatedAt);
+    const body = bodyHash(profile, decks);
+    plan.manifestPlayers[acc.playerId] = profile.tournaments.map(entry => entry.tournamentId).sort();
+    plan.manifestBodies[acc.playerId] = body;
 
     addIndexEntry(plan.index, profile, acc);
 
-    const prevKeys = prevPlayers[acc.playerId];
-    const keysUnchanged = prevKeys && arrayEquals(tournamentKeys, [...prevKeys].sort());
-    const contentUnchanged = !profile.tournaments.some(entry => changedTournaments.has(entry.tournamentId));
-    const namesUnchanged = renamed !== null && !renamed.has(acc.playerId) && !facedRenamed(acc, renamed);
-    if (keysUnchanged && contentUnchanged && namesUnchanged) {
+    if (previous?.bodies?.[acc.playerId] === body) {
       continue;
     }
 
     plan.profileWrites.push({ key: `players/${profile.playerId}/profile.json`, data: profile });
-    const decks = buildDecks(acc, generatedAt);
     if (decks) {
       plan.deckWrites.push({ key: `players/${profile.playerId}/decks.json`, data: decks });
     } else {
@@ -1016,25 +971,6 @@ function planWrites(
   }
 
   return plan;
-}
-
-/**
- * Which loaded tournaments changed content since the last manifest. With no
- * previous fingerprints (old manifest, or a forced rebuild) every tournament
- * counts as changed, so every player is rewritten.
- */
-function changedTournamentKeys(
-  loadedTournamentKeys: string[],
-  prevFingerprints: Record<string, string> | undefined,
-  fingerprints: Record<string, string>
-): Set<string> {
-  const changed = new Set<string>();
-  for (const key of loadedTournamentKeys) {
-    if (!prevFingerprints || (prevFingerprints[key] ?? '') !== (fingerprints[key] ?? '')) {
-      changed.add(key);
-    }
-  }
-  return changed;
 }
 
 /**
@@ -1118,6 +1054,7 @@ async function loadBuildSlices(
   const concurrency = options.concurrency ?? 4;
   const incremental =
     previous?.names &&
+    previous.bodies &&
     previous.fingerprints &&
     options.fingerprintOf &&
     previous.identityRevision === IDENTITY_OVERRIDES_REVISION &&
@@ -1140,7 +1077,10 @@ async function loadBuildSlices(
   );
   const needed = new Set([...affected].flatMap(id => previous.players[id] ?? []));
   const remaining = keys.filter(key => !changed.has(key) && needed.has(key));
-  return { slices: [...changedSlices, ...(await runWithConcurrency(remaining, concurrency, load))], affected };
+  const slices = [...changedSlices, ...(await runWithConcurrency(remaining, concurrency, load))];
+  // In list order, as a full build reads them, so both write the same bytes.
+  slices.sort((a, b) => keys.indexOf(a?.key ?? '') - keys.indexOf(b?.key ?? ''));
+  return { slices, affected };
 }
 
 function preserveUnchanged(
@@ -1155,6 +1095,7 @@ function preserveUnchanged(
     if (!affected.has(id)) {
       target.manifestPlayers[id] = events;
       target.manifestNames[id] = previous.names![id];
+      target.manifestBodies[id] = previous.bodies![id];
     }
   }
 }
@@ -1163,9 +1104,9 @@ async function publishPlayerPlan(
   env: unknown,
   plan: WritePlan,
   previous: Pick<PlayerAggregateManifestV2, 'players'> | null,
-  options: { manifest: PlayerAggregateManifestV2; concurrency: number }
+  options: { manifest: PlayerAggregateManifestV2; stored: PlayerAggregateManifestV2 | null; concurrency: number }
 ): Promise<void> {
-  const { manifest, concurrency } = options;
+  const { manifest, stored, concurrency } = options;
   // The id tiebreak makes the order total, so full and incremental builds write the same bytes.
   plan.index.sort(
     (a, b) =>
@@ -1173,12 +1114,19 @@ async function publishPlayerPlan(
       b.eventCount - a.eventCount ||
       a.playerId.localeCompare(b.playerId)
   );
-  await batchPutJson(env, [...plan.profileWrites, ...plan.deckWrites], concurrency);
-  await batchDelete(
-    env,
-    [...plan.deckDeletes, ...orphanDeleteKeys(previous?.players ?? {}, plan.manifestPlayers)],
-    concurrency
-  );
+  const writes = [...plan.profileWrites, ...plan.deckWrites];
+  const deletes = [...plan.deckDeletes, ...orphanDeleteKeys(previous?.players ?? {}, plan.manifestPlayers)];
+  if (stored) {
+    // If this run stops partway, no hash may vouch for a file it touched, and without fingerprints
+    // the next run reads every event, even when the data or the code goes back to what it was.
+    const bodies = { ...stored.bodies };
+    for (const key of [...writes.map(write => write.key), ...deletes]) {
+      delete bodies[key.split('/')[1]];
+    }
+    await putJson(env, MANIFEST_KEY, { ...stored, fingerprints: undefined, bodies });
+  }
+  await batchPutJson(env, writes, concurrency);
+  await batchDelete(env, deletes, concurrency);
   await putJson(env, INDEX_KEY, plan.index);
   await writeSlimIndex(env, plan.index);
   await putJson(env, MANIFEST_KEY, manifest);
@@ -1246,9 +1194,7 @@ async function rebuildPlayers(
   assertEveryEventLoaded(slices, options);
   const { accs, fingerprints, scanned } = foldSlices(slices, keys, affected ? previous : null, affected);
   const generatedAt = new Date().toISOString();
-  const priorFingerprints = previous?.builderRevision === options.builderRevision ? previous?.fingerprints : undefined;
-  const changed = changedTournamentKeys(Object.keys(fingerprints), priorFingerprints, fingerprints);
-  const plan = planWrites(accs, generatedAt, { players: previous?.players ?? {}, changed, names: previous?.names });
+  const plan = planWrites(accs, generatedAt, previous);
   if (affected && previous) {
     preserveUnchanged(plan, previous, affected, (await getJson<PlayerIndexEntry[]>(env, INDEX_KEY)) ?? []);
   }
@@ -1258,11 +1204,13 @@ async function rebuildPlayers(
     players: plan.manifestPlayers,
     fingerprints,
     names: plan.manifestNames,
+    bodies: plan.manifestBodies,
     identityRevision: IDENTITY_OVERRIDES_REVISION,
     builderRevision: options.builderRevision
   };
   await publishPlayerPlan(env, plan, orphanBase(options.stored, keys, slices), {
     manifest,
+    stored: options.stored,
     concurrency: options.r2Concurrency ?? 6
   });
   return {
