@@ -619,8 +619,7 @@ function CardHeroArt(props: { card: CardItem; shown: PrintingRow | null }) {
           </div>
         }
       >
-        {/* skipR2: a selected printing may be one the conversion pipeline never
-            covered, so go to the origin unless the mirror says it has it. */}
+        {/* skipR2: once the mirror says it lacks a selected printing, go to the origin for it. */}
         <CardImage
           set={set()}
           number={number()}

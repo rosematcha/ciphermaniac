@@ -46,54 +46,55 @@ function toSession(readiness: R2Readiness): string {
 // Named apart from the WebP era's key, whose stored answers describe art that may not exist as AVIF.
 const READY_KEY = 'cm:r2CardImagesAvif';
 
-function readSession(key: string): string | null {
+type Store = 'localStorage' | 'sessionStorage';
+
+function readStored(store: Store, key: string): string | null {
   try {
-    return sessionStorage.getItem(key);
+    return globalThis[store].getItem(key);
   } catch {
     return null;
   }
 }
 
-function writeSession(key: string, value: string): void {
+function writeStored(store: Store, key: string, value: string): void {
   try {
-    sessionStorage.setItem(key, value);
+    globalThis[store].setItem(key, value);
   } catch {
     /* storage unavailable */
   }
 }
 
-/** One storage read and at most one readiness request per page, including failures. */
-export function createReadinessProbe(onReady: (readiness: R2Readiness) => void): () => void {
+/**
+ * One storage read and at most one readiness request per page, including failures.
+ * @param onAnswer - Called with null when the bucket is not ready, and not at all when it can't be asked
+ */
+export function createReadinessProbe(onAnswer: (readiness: R2Readiness | null) => void): () => void {
   let started = false;
   return () => {
     if (typeof window === 'undefined' || started) {
       return;
     }
     started = true;
-    const cached = readSession(READY_KEY);
+    const cached = readStored('sessionStorage', READY_KEY);
     const known = fromSession(cached);
-    if (known) {
-      onReady(known);
-    } else if (cached !== '0') {
-      // Nothing stored, or a value this code cannot read: ask the bucket.
-      // Revalidated, so a copy this browser cached before the bucket changed cannot answer for it.
-      void fetch(`${R2_CARD_IMAGES}/_ready`, { cache: 'no-cache' })
-        .then(async res => {
-          if (!res.ok) {
-            writeSession(READY_KEY, '0');
-            return;
-          }
-          // A body without the AVIF flag is a WebP-era copy still in a cache: the next page asks again.
-          const readiness = readinessOf(await res.json().catch(() => null));
-          if (readiness) {
-            writeSession(READY_KEY, toSession(readiness));
-            onReady(readiness);
-          }
-        })
-        .catch(() => {
-          /* leave the proxy as the source this page */
-        });
+    if (known || cached === '0') {
+      onAnswer(known);
+      return;
     }
+    // Nothing stored, or a value this code cannot read: ask the bucket.
+    // Revalidated, so a copy this browser cached before the bucket changed cannot answer for it.
+    void fetch(`${R2_CARD_IMAGES}/_ready`, { cache: 'no-cache' })
+      .then(async res => {
+        // A body without the AVIF flag is a WebP-era copy still in a cache: the next page asks again.
+        const readiness = res.ok ? readinessOf(await res.json().catch(() => null)) : null;
+        if (readiness || !res.ok) {
+          writeStored('sessionStorage', READY_KEY, readiness ? toSession(readiness) : '0');
+        }
+        onAnswer(readiness);
+      })
+      .catch(() => {
+        /* no answer: art that fails to load still falls back to the proxy */
+      });
   };
 }
 
@@ -142,18 +143,19 @@ export function decodesAvif(): Promise<boolean> {
 const AVIF_KEY = 'cm:avif';
 
 /**
- * Reports {@link decodesAvif}, from the session once known, so a reload decides before the first
- * card mounts and a hover preload never samples a different answer than the card it warms.
- * @param onResult - Called once, synchronously when the session already knows
+ * Reports {@link decodesAvif}, from storage once known, so a later visit decides before the first
+ * card mounts and a hover preload never samples a different answer than the card it warms. A yes
+ * is kept for new tabs too; a no lasts the session, because browsers get updated.
+ * @param onResult - Called once, synchronously when the answer is stored
  */
 export function checkAvif(onResult: (decodes: boolean) => void): void {
-  const cached = readSession(AVIF_KEY);
+  const cached = readStored('localStorage', AVIF_KEY) ?? readStored('sessionStorage', AVIF_KEY);
   if (cached === '1' || cached === '0') {
     onResult(cached === '1');
     return;
   }
   void decodesAvif().then(decodes => {
-    writeSession(AVIF_KEY, decodes ? '1' : '0');
+    writeStored(decodes ? 'localStorage' : 'sessionStorage', AVIF_KEY, decodes ? '1' : '0');
     onResult(decodes);
   });
 }
