@@ -11,10 +11,10 @@ import { cityLeagueWindow, gatherCityLeagues, isSettledEvent } from '../../.gith
 import {
   archetypeFromIcons,
   buildDeck,
-  hashDeck,
   pokemonNameOf,
   toCardEntries
 } from '../../.github/scripts/lib/cityLeagues/decks';
+import { hashDeck } from '../../shared/onlineMeta/tournamentFetcher';
 import {
   canonicalJpNumber,
   emptyPrintMap,

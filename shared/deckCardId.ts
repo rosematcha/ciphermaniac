@@ -5,9 +5,6 @@
  * key the filter aggregator uses. `canonicalizeDeckCard` rewrites a deck card to
  * its canonical printing so a cardId built from a canonicalized report item (the
  * data layer canonicalizes reports at read time) matches the deck-side card.
- *
- * Both were originally local to AdvancedPanel; lifted here so the card-impact
- * analyzer counts cards exactly the same way.
  */
 import { buildCardId, cardUid, getCanonicalCardFromData, parseCardUid } from './data/cardIdentity';
 
