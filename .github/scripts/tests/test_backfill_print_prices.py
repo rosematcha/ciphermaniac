@@ -32,38 +32,15 @@ bpp = _load_module()
 
 class ExtractEventDatesTest(unittest.TestCase):
     def test_reads_sorted_unique_dates_and_splits_off_pre_archive_ones(self):
-        cases = [
-            (
-                "strings, dicts and undated entries",
-                [
-                    "2025-09-13, Regional Championship Monterrey",
-                    {"folder": "2025-05-17, Some Regional"},
-                    {"name": "2025-05-17, Duplicate Date Event"},  # dedupes with above
-                    {"path": "2024-06-01, Path-keyed Event"},
-                    "No date at the front of this one",
-                    {"folder": "malformed"},
-                    42,  # non-string/dict entry is ignored
-                ],
-                ["2024-06-01", "2025-05-17", "2025-09-13"],
-                [],
-            ),
-            (
-                "pre-archive floor",
-                [
-                    "2024-02-07, One day before the floor",
-                    "2024-02-08, On the floor (kept)",
-                    "2023-11-01, Well before",
-                ],
-                ["2024-02-08"],
-                ["2023-11-01", "2024-02-07"],
-            ),
-            ("wrapped object form", {"tournaments": ["2025-01-01, New Year Cup"]}, ["2025-01-01"], []),
-            # A ten-char prefix that isn't a real date must not slip through.
-            ("impossible date", ["2025-13-99, Impossible date"], [], []),
-        ]
-        for label, tournaments, dates, skipped_old in cases:
-            with self.subTest(label):
-                self.assertEqual(bpp.extract_event_dates(tournaments), (dates, skipped_old))
+        # The release manifest maps each folder to its root; the folders carry the dates.
+        events = {
+            "2025-09-13, Regional Championship Monterrey": "/releases/v1/events/a",
+            "2024-02-08, On the floor (kept)": "/releases/v1/events/b",
+            "2024-02-07, One day before the floor": "/releases/v1/events/c",
+            "2025-09-13, Same weekend": "/releases/v1/events/d",
+            "2025-13-99, Impossible date": "/releases/v1/events/e",
+        }
+        self.assertEqual(bpp.extract_event_dates(events), (["2024-02-08", "2025-09-13"], ["2024-02-07"]))
 
 
 class BuildUidUniverseTest(unittest.TestCase):
@@ -135,22 +112,25 @@ class BuildDatePricesTest(unittest.TestCase):
 class RepairRetryTest(unittest.TestCase):
     MARKER = "build/v1/producers/repair-print-prices.json"
 
-    def run_main(self, dates, previous_marker, present):
+    def run_main(self, dates, previous_marker, present, events=(), prices=1.0):
         puts = self.puts = []
         client = Mock()
         client.put_object.side_effect = lambda **kw: puts.append((kw["Key"], json.loads(kw["Body"])))
         found = bpp.r2.ReadResult("found", previous_marker, None)
+        requested = ["--dates", ",".join(dates)] if dates else []
+        day_prices = {"Pikachu::SVI::050": prices} if prices else {}
+        release = {"events": dict.fromkeys(events, "/releases")}
         with tempfile.TemporaryDirectory() as cache_dir, \
-                patch.object(sys, "argv", ["bpp", "--dates", ",".join(dates), "--marker", self.MARKER,
-                                           "--cache-dir", cache_dir]), \
+                patch.object(sys, "argv", ["bpp", *requested, "--marker", self.MARKER, "--cache-dir", cache_dir]), \
                 patch.multiple(bpp, find_7z=Mock(return_value="7z"), load_synonyms=Mock(return_value={}),
                                map_sets_to_group_ids=Mock(return_value=({}, [])),
                                download_archive=Mock(return_value=Path("archive.7z")),
-                               extract_group_prices=Mock(return_value={})), \
+                               extract_group_prices=Mock(return_value={}),
+                               build_date_prices=Mock(return_value=day_prices)), \
                 patch.multiple(bpp.up, initialize_r2_client=Mock(return_value=client),
                                load_all_event_cards=Mock(return_value=set()),
                                fetch_tcgcsv_results=Mock(return_value=[])), \
-                patch.multiple(bpp.r2, load_production_release=Mock(return_value={"events": {}}),
+                patch.multiple(bpp.r2, load_production_release=Mock(return_value=release),
                                read_json=Mock(return_value=found),
                                object_exists=Mock(side_effect=lambda _c, _b, key: key in present)):
             bpp.main()
@@ -164,6 +144,13 @@ class RepairRetryTest(unittest.TestCase):
         self.assertEqual(puts[0], (self.MARKER, {"status": "building", "pending": pending}))
         self.assertEqual([key for key, _ in puts[1:]],
                          ["assets/print-prices/2026-11-02.json", "assets/print-prices/2026-11-03.json"])
+
+    def test_no_requested_dates_means_every_event_date(self):
+        puts = self.run_main([], None, set(), events=["2026-11-01, Regional Championship Somewhere"])
+        self.assertEqual([key for key, _ in puts], [self.MARKER, "assets/print-prices/2026-11-01.json"])
+
+    def test_a_date_without_prices_is_left_for_a_later_run(self):
+        self.assertEqual(self.run_main(["2026-11-01"], None, set(), prices=None), [])
 
     def test_a_malformed_requested_date_rejects_the_run_before_any_write(self):
         for malformed in ["2026-02-30", "2026-1-05", "2026-11-09" + "9" * 250]:

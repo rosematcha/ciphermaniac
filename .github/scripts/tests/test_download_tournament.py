@@ -17,7 +17,7 @@ download_tournament = _load_download_module()
 
 
 class DownloadTournamentTests(unittest.TestCase):
-    def test_parse_start_date_supports_cross_month_ranges(self):
+    def test_start_date_supports_cross_month_ranges(self):
         cases = [
             ("February 27–March 1, 2026", "2026-02-27"),
             ("November 30–December 1, 2024", "2024-11-30"),
@@ -25,7 +25,7 @@ class DownloadTournamentTests(unittest.TestCase):
         ]
         for text, expected in cases:
             with self.subTest(text=text):
-                self.assertEqual(download_tournament.parse_start_date(text), (expected, text))
+                self.assertEqual(download_tournament.extract_start_date_from_text(text), expected)
 
 
 if __name__ == "__main__":
