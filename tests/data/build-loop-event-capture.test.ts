@@ -12,6 +12,7 @@ import {
   assertNoEventRegression,
   captureScope,
   dropStaleRouteTable,
+  playersCaptured,
   validateEventSources
 } from '../../.github/scripts/build-loop.ts';
 import { routeTableSource } from '../../.github/scripts/lib/synonymObjects.ts';
@@ -174,4 +175,22 @@ test('a scope copy that fails for good starts no further copies and writes no ma
   const copies = sent.filter(line => line.startsWith('CopyObjectCommand'));
   assert.ok(copies.length <= 48, `${copies.length} copies started`);
   assert.ok(!sent.some(line => line.includes('_complete.json') && line.startsWith('PutObjectCommand')));
+});
+
+test('the served players are kept only when they were captured after the last player build', async () => {
+  const root = '/releases/v1/players/aaaaaaaaaaaa';
+  const kept = (built: string, captured: string) => {
+    const times: Record<string, string> = {
+      'players/_manifest.json': built,
+      'releases/v1/players/aaaaaaaaaaaa/_complete.json': captured
+    };
+    const send = async ({ input }: { input: { Key: string } }) => ({
+      ETag: 'x',
+      LastModified: new Date(times[input.Key])
+    });
+    return playersCaptured({ send } as unknown as S3Client, 'bucket', root);
+  };
+  assert.equal(await kept('2026-12-11T18:25:23Z', '2026-12-11T18:34:03Z'), true);
+  assert.equal(await kept('2026-12-11T18:25:23Z', '2026-12-07T18:34:03Z'), false, 'built since, or rolled back');
+  assert.equal(await kept('2026-12-11T18:25:23Z', '2026-12-11T18:25:23Z'), false, 'the same second proves nothing');
 });
